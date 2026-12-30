@@ -13,13 +13,13 @@ An `auto` column takes at least the min-content width of its items. Grid items d
 
 Spike: a Playwright Electron spec in `/tmp/spike-overflow`, run against this worktree's build with the helpers from `apps/desktop/tests/helpers/electron-app.ts`. It injects a running snapshot whose queued message has `threadMessage` set and a text of about 850 characters on one line (the same way `emitRunningSnapshot` in `queued-messages.spec.ts` does). Window 1480 px wide, `.main` clientWidth 1244 px. Variants were applied by injecting a `<style>` element.
 
-| Variant | Side panel | `.main` scrollWidth | `.topbar` right | `.composer__surface` right | text scrollWidth / clientWidth |
-| --- | --- | --- | --- | --- | --- |
-| current CSS | closed | 8597 | 6306 | 8833 | 5844 / 5844 |
-| current CSS | open | 6046 | 1040 | 6282 | 5844 / 5844 |
-| `.main` column only | closed | 6184 | 1480 | 6420 | 5844 / 5844 |
-| composer grids only | closed | 1244 | 1480 | 1318 | 5844 / 742 |
-| composer grids only | open | 1244 | 1040 | 1016 | 5844 / 578 |
+| Variant             | Side panel | `.main` scrollWidth | `.topbar` right | `.composer__surface` right | text scrollWidth / clientWidth |
+| ------------------- | ---------- | ------------------- | --------------- | -------------------------- | ------------------------------ |
+| current CSS         | closed     | 8597                | 6306            | 8833                       | 5844 / 5844                    |
+| current CSS         | open       | 6046                | 1040            | 6282                       | 5844 / 5844                    |
+| `.main` column only | closed     | 6184                | 1480            | 6420                       | 5844 / 5844                    |
+| composer grids only | closed     | 1244                | 1480            | 1318                       | 5844 / 742                     |
+| composer grids only | open       | 1244                | 1040            | 1016                       | 5844 / 578                     |
 
 Findings:
 

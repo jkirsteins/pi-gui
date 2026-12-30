@@ -1,7 +1,9 @@
 import { createContext, useContext } from "react";
 import type { AppView } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import type { RunStateAction } from "../../app/actions/use-desktop-actions";
+import { ActionErrorAlert } from "../../app/actions/action-feedback";
+import { scriptRunKey } from "../../app/actions/action-keys";
+import { useActionStatuses, type RunStateAction } from "../../app/actions/use-desktop-actions";
 import {
   formatRunDuration,
   scriptRunActivityAt,
@@ -33,6 +35,7 @@ export function ScriptRunRow({
   readonly archived?: boolean;
 }) {
   const actions = useContext(ScriptRunActionsContext);
+  const statuses = useActionStatuses([scriptRunKey(run.id)]);
   const running = run.state === "running";
   const now = useTick(running);
   const selected = actions?.activeView === "run" && actions.selectedRunId === run.id;
@@ -45,67 +48,70 @@ export function ScriptRunRow({
   const endLabel = scriptRunEndLabel(run);
   const actionLabel = running ? "Stop" : archived ? "Restore" : "Archive";
   return (
-    <div
-      className={classes}
-      data-testid="run-row"
-      data-run-id={run.id}
-      data-run-state={run.state}
-      onClick={() => actions?.select(run.id)}
-    >
-      <button
-        className="session-row__select"
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          actions?.select(run.id);
-        }}
+    <>
+      <div
+        className={classes}
+        data-testid="run-row"
+        data-run-id={run.id}
+        data-run-state={run.state}
+        onClick={() => actions?.select(run.id)}
       >
-        <span className="session-row__leading">
-          <span
-            className={`run-row__mark run-row__mark--${run.state}`}
-            data-testid="run-state-mark"
-            data-state={run.state}
-            title={endLabel}
-          >
-            {run.state === "running" ? (
-              <span className="session-row__status session-row__status--running" />
-            ) : run.state === "succeeded" ? (
-              <CheckIcon />
-            ) : (
-              <span className="run-row__dot" />
-            )}
-          </span>
-        </span>
-        <span className="session-row__body">
-          <span className="session-row__title-line">
-            <span className="session-row__title">{run.scriptName}</span>
-          </span>
-          {run.branchLabel ? (
-            <span className="session-row__context" data-testid="run-row-label">
-              {run.branchLabel}
+        <button
+          className="session-row__select"
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            actions?.select(run.id);
+          }}
+        >
+          <span className="session-row__leading">
+            <span
+              className={`run-row__mark run-row__mark--${run.state}`}
+              data-testid="run-state-mark"
+              data-state={run.state}
+              title={endLabel}
+            >
+              {run.state === "running" ? (
+                <span className="session-row__status session-row__status--running" />
+              ) : run.state === "succeeded" ? (
+                <CheckIcon />
+              ) : (
+                <span className="run-row__dot" />
+              )}
             </span>
-          ) : null}
+          </span>
+          <span className="session-row__body">
+            <span className="session-row__title-line">
+              <span className="session-row__title">{run.scriptName}</span>
+            </span>
+            {run.branchLabel ? (
+              <span className="session-row__context" data-testid="run-row-label">
+                {run.branchLabel}
+              </span>
+            ) : null}
+          </span>
+        </button>
+        <span className="session-row__trailing">
+          <span className="session-row__time" data-testid="run-row-time">
+            {time}
+          </span>
+          <span className="session-row__action-cluster">
+            <button
+              aria-label={`${actionLabel} ${run.scriptName}`}
+              className="icon-button session-row__action"
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                if (running) actions?.stop(run.id);
+                else actions?.setArchived(run.id, !archived);
+              }}
+            >
+              {running ? <StopSquareIcon /> : archived ? <RestoreIcon /> : <ArchiveIcon />}
+            </button>
+          </span>
         </span>
-      </button>
-      <span className="session-row__trailing">
-        <span className="session-row__time" data-testid="run-row-time">
-          {time}
-        </span>
-        <span className="session-row__action-cluster">
-          <button
-            aria-label={`${actionLabel} ${run.scriptName}`}
-            className="icon-button session-row__action"
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              if (running) actions?.stop(run.id);
-              else actions?.setArchived(run.id, !archived);
-            }}
-          >
-            {running ? <StopSquareIcon /> : archived ? <RestoreIcon /> : <ArchiveIcon />}
-          </button>
-        </span>
-      </span>
-    </div>
+      </div>
+      <ActionErrorAlert statuses={statuses} />
+    </>
   );
 }

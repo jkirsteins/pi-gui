@@ -38,7 +38,11 @@ The workflow board finds approval cards by `dialog.title.startsWith(DESIGN_APPRO
 - In `setStage()`, after the `closing`/`transitionError` block and before the `forward` computation, add:
 
   ```ts
-  if (!closing && (target === "discuss" || target === "design") && current.approvedSpec !== undefined) {
+  if (
+    !closing &&
+    (target === "discuss" || target === "design") &&
+    current.approvedSpec !== undefined
+  ) {
     const reason = typeof input.reason === "string" ? input.reason.trim() : "";
     if (!reason)
       return text(
@@ -49,6 +53,7 @@ The workflow board finds approval cards by `dialog.title.startsWith(DESIGN_APPRO
   ```
 
   A reason given at any other time is ignored, as today. A later move to design while the task is already in design keeps the stored reason, because `next` starts from `current`.
+
 - In `switchTaskKind()`, drop `reworkReason` together with `change` and `approvedSpec` when it rebuilds the state.
 - The `reason` parameter's description becomes: "Why the task ended without merging (required with an outcome), or why an approved spec is reopened (required with stage discuss or design after the user approved the design). The user sees the second kind on the next approval card."
 - The failure text in `buildToPr()` in `gates.ts` does not change. When the lead follows it and calls `set_stage` with stage "design" without a reason, the refusal above tells it to add one. So the gate text needs no edit and no test.
@@ -164,7 +169,7 @@ In `design-changes.ts`:
 
 ### 8. The lead prompt
 
-`plugins/lifecycle/prompts/lead.md`, Review section, the bullet that starts "If the designer reports that a fix changes what a scenario says". Replace its sentence "Call `set_stage` with `stage: "design"` and tell the designer to change the contract." with: "Call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change; the user sees it on the next approval card. Then tell the designer to change the contract." The test "the lead gives a reason when it takes an approved spec back to design" in `plugins/lifecycle/test/prompts.test.ts` reads the Review section with the file's `section()` helper and asserts one line matches `/`set_stage` with `stage: "design"` and a `reason`.*approved contract.*next approval card/`.
+`plugins/lifecycle/prompts/lead.md`, Review section, the bullet that starts "If the designer reports that a fix changes what a scenario says". Replace its sentence "Call `set_stage` with `stage: "design"` and tell the designer to change the contract." with: "Call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change; the user sees it on the next approval card. Then tell the designer to change the contract." The test "the lead gives a reason when it takes an approved spec back to design" in `plugins/lifecycle/test/prompts.test.ts` reads the Review section with the file's `section()` helper and asserts one line matches `/`set_stage`with`stage: "design"`and a`reason`.*approved contract.*next approval card/`.
 
 ### 9. The delta section (contract change)
 

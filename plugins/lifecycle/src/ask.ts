@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import type { Assignment } from "./assign.ts";
-import { parseChange, reviewBar, specFiles } from "./spec.ts";
+import { parseChange, reviewBar, scenarioChecks, specFiles } from "./spec.ts";
 
 const PROPOSAL_LIMIT = 900;
 
@@ -24,8 +24,38 @@ export function askError(
 }
 
 /** Pi shows a dialog by its title's first line; the app draws the rest as the card's context. */
-export function questionTitle(question: string, context: string): string {
-  return `${oneLine(question)}\n\n${context.trim()}`;
+export function questionTitle(
+  question: string,
+  context: string,
+  answerToReply?: string,
+  /** Set when the card shows although the type's setting is Lead decides. */
+  asked?: { readonly label: string; readonly reason: string },
+): string {
+  const answer = answerToReply?.trim();
+  const body = asked
+    ? `**Why you are asked:** ${asked.reason} (${asked.label} is set to Lead decides.)\n\n${context.trim()}`
+    : context.trim();
+  if (!answer) return `${oneLine(question)}\n\n${body}`;
+  return `${oneLine(question)}\n\n### Answer to your reply\n\n${answer}\n\n---\n\n${body}`;
+}
+
+export const ANSWER_FIRST_RULE =
+  "Answer what they said first, in plain text or in answer_to_reply, before you put the next decision to them.";
+
+export function answerReplyFirst(
+  question: string,
+  option: string | undefined,
+  typed: boolean,
+): string {
+  const q = oneLine(question);
+  const later = "it reaches you when you end your turn.";
+  const reply =
+    option === undefined
+      ? `Your question "${q}" got a reply: the user's message. That message is the whole reply. Nothing is missing. If it is not in the thread yet, ${later}`
+      : typed
+        ? `On your question "${q}" the user picked "${option}" and also typed a message. The pick and that message are the whole reply. Nothing is missing. If the message is not in the thread yet, ${later}`
+        : `On your question "${q}" the user picked "${option}". That pick is the whole reply. Nothing is missing.`;
+  return `${reply} Answer it before you ask again: put your answer in answer_to_reply, or answer in plain text in your reply and end your turn.`;
 }
 
 export function oneLine(text: string): string {
@@ -47,10 +77,12 @@ export function answerText(
       "Do not ask the same question again unless it asks you to.",
     ].join(" ");
   }
-  if (answer !== undefined) return `The user answered "${question}" with: ${answer}`;
+  if (answer !== undefined)
+    return `The user answered "${question}" with: ${answer}. ${ANSWER_FIRST_RULE}`;
   return [
     `The user closed the question "${question}" without picking an option.`,
     "If a reply from them follows as a message, act on that reply.",
+    ANSWER_FIRST_RULE,
     "If none follows, end your turn and wait for them.",
     "Do not ask the same question again unless they ask you to.",
   ].join(" ");
@@ -125,9 +157,11 @@ export interface DesignTab {
 /** Each capability's requirements and scenarios as groups, items and details, without the spec boilerplate. */
 export function specOutline(changeDir: string): DesignOutline {
   const specsDir = join(changeDir, "specs");
+  const checks = scenarioChecks(changeDir);
   const groups = specFiles(specsDir)
     .sort()
     .map((path) => {
+      const title = relative(specsDir, dirname(path)).split(sep).join("/");
       const group = { text: [] as string[], items: [] as OutlineDraft[] };
       let open: OutlineDraft | undefined;
       let section = "";
@@ -185,13 +219,22 @@ export function specOutline(changeDir: string): DesignOutline {
       }
       const join = (text: string[]) => text.join("\n").trim();
       return {
-        title: relative(specsDir, dirname(path)),
+        title,
         markdown: join(group.text),
-        items: group.items.map(({ title, badge, text, details }) => ({
-          title,
-          ...(badge ? { badge } : {}),
-          markdown: join(text),
-          details: details.map((d) => ({ title: d.title, markdown: join(d.text) })),
+        items: group.items.map((item) => ({
+          title: item.title,
+          ...(item.badge ? { badge: item.badge } : {}),
+          markdown: join(item.text),
+          details: item.details.map((d) => {
+            const check = checks.find(
+              (c) =>
+                c.capability === title && c.requirement === item.title && c.scenario === d.title,
+            );
+            const text = join(d.text);
+            if (!check) return { title: d.title, markdown: text };
+            const line = `- **Check:** ${codeSpan(check.command)}`;
+            return { title: d.title, markdown: text ? `${text}\n${line}` : line };
+          }),
         })),
       };
     });
@@ -242,7 +285,7 @@ export function designTabs(changeDir: string): DesignTab[] {
 
 /**
  * What the user is shown when asked to approve a design: what changes, and every scenario with
- * the command that proves it. Markdown.
+ * the command that tasks.md maps to it. Markdown.
  */
 export function designSummary(changeDir: string, change: string): string {
   const proposalPath = join(changeDir, "proposal.md");

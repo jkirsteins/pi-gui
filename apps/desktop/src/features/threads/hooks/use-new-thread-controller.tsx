@@ -16,7 +16,6 @@ import {
   type ComposerAttachment,
   type DesktopAppState,
   type NewThreadEnvironment,
-  type StartThreadInput,
   type WorkspaceRecord,
 } from "../../../../contracts/desktop-state";
 import { acceptComposerAttachments } from "../../../../contracts/composer-attachments";
@@ -39,17 +38,23 @@ import {
   extractImageFilesFromClipboardData,
   readComposerAttachmentsFromFiles,
 } from "../../conversation/composer-attachments";
-import { buildModelOptions, parseTreeComposerCommand } from "../../conversation/composer-commands";
+import { parseTreeComposerCommand } from "../../conversation/composer-commands";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import { deriveModelOnboardingState } from "../../settings/model-onboarding";
-import { getEffectiveModelRuntime } from "../../settings/model-settings";
+import { getEffectiveModelRuntime } from "../../../../contracts/model-runtime";
 import type { SettingsSection } from "../../settings/settings-view";
 import { useMentionMenu } from "../../conversation/hooks/use-mention-menu";
 import { useSlashMenu } from "../../conversation/hooks/use-slash-menu";
 import { resolveRepoWorkspaceId } from "../../../../contracts/workspace-roots";
-import { TASK_KIND_FLAG } from "../../../../contracts/extension-flags";
 import { usePromptRefine } from "./use-prompt-refine";
-import { showsTaskKindChoice, type TaskKind } from "../task-kind-choice";
+import {
+  newThreadDefaults,
+  pickerFlags,
+  newThreadStartInput,
+  lifecycleBlock,
+  type ThreadProcess,
+} from "../../../../contracts/new-thread";
+import type { ModelSelection } from "../../../../contracts/model-options";
 
 interface UseNewThreadControllerParams {
   readonly api: PiDesktopApi | undefined;
@@ -85,12 +90,19 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const [environmentChoice, setEnvironment] = useState<NewThreadEnvironment>("worktree");
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
-  const [provider, setProvider] = useState<string | undefined>();
-  const [modelId, setModelId] = useState<string | undefined>();
+  // The user's pick: provider, model and billing type change together.
+  const [picked, setPicked] = useState<ModelSelection>({});
+  const { provider, modelId, billing } = picked;
+  const setModel = useCallback(
+    (provider: string, modelId: string, billing?: ModelSelection["billing"]) => {
+      setPicked({ provider, modelId, billing });
+    },
+    [],
+  );
   const [thinkingLevel, setThinkingLevel] = useState<string | undefined>();
   // Flag edits on this surface, laid over the workspace's remembered defaults.
   const [extensionFlagEdits, setExtensionFlagEdits] = useState<ExtensionFlagValues>({});
-  const [taskKind, setTaskKind] = useState<TaskKind>("spec");
+  const [threadProcess, setThreadProcess] = useState<ThreadProcess>("lifecycle");
   const [composerError, setComposerError] = useState<string | undefined>();
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const previousActiveViewRef = useRef<AppView | null>(null);
@@ -103,16 +115,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const canUseWorktree = workspace?.isGitRepository ?? false;
   const environment: NewThreadEnvironment = canUseWorktree ? environmentChoice : "local";
   const runtime = snapshot ? getEffectiveModelRuntime(snapshot, workspace) : undefined;
-  const defaultEnabled = buildModelOptions(runtime).some(
-    (m) =>
-      m.providerId === runtime?.settings.defaultProvider &&
-      m.modelId === runtime?.settings.defaultModelId,
-  );
-  const resolvedProvider =
-    provider ?? (defaultEnabled ? runtime?.settings.defaultProvider : undefined);
-  const resolvedModelId =
-    modelId ?? (defaultEnabled ? runtime?.settings.defaultModelId : undefined);
-  const resolvedThinkingLevel = thinkingLevel ?? runtime?.settings.defaultThinkingLevel;
+  const defaults = newThreadDefaults(runtime);
+  const resolvedProvider = provider ?? defaults.provider;
+  const resolvedModelId = modelId ?? defaults.modelId;
+  const resolvedThinkingLevel = thinkingLevel ?? defaults.thinkingLevel;
   const workspaceFlagDefaults = workspace
     ? snapshot?.extensionFlagsByWorkspace[workspace.id]
     : undefined;
@@ -120,7 +126,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     () => ({ ...workspaceFlagDefaults, ...extensionFlagEdits }),
     [workspaceFlagDefaults, extensionFlagEdits],
   );
-  const taskKindChoiceShown = showsTaskKindChoice({
+  const lifecycleBlocked = lifecycleBlock({
     environment,
     usesOpenSpec: workspace?.usesOpenSpec ?? false,
     runtime,
@@ -132,16 +138,27 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     () => ({
       extensionFlags,
       onSetExtensionFlag: setExtensionFlag,
-      showTaskKindChoice: taskKindChoiceShown,
-      taskKind,
-      onSelectTaskKind: setTaskKind,
+      lifecycleBlocked,
+      threadProcess,
+      onSelectProcess: setThreadProcess,
     }),
-    [extensionFlags, setExtensionFlag, taskKind, taskKindChoiceShown],
+    [extensionFlags, setExtensionFlag, threadProcess, lifecycleBlocked],
   );
   const modelOnboarding = deriveModelOnboardingState(runtime, {
     provider: resolvedProvider,
     modelId: resolvedModelId,
+    billing,
   });
+
+  const defaultControls = useMemo(
+    () => ({
+      modelIsDefault: modelId === undefined,
+      thinkingIsDefault: thinkingLevel === undefined,
+      onSetModelDefault: () => setPicked({}),
+      onSetThinkingDefault: () => setThinkingLevel(undefined),
+    }),
+    [modelId, thinkingLevel],
+  );
 
   const focusComposer = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -222,11 +239,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setEnvironment("worktree");
       setPrompt("");
       setAttachments([]);
-      setProvider(undefined);
-      setModelId(undefined);
+      setPicked({});
       setThinkingLevel(undefined);
       setExtensionFlagEdits({});
-      setTaskKind("spec");
+      setThreadProcess("lifecycle");
       setComposerError(undefined);
       resetPromptRefine();
     },
@@ -250,11 +266,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     setRootWorkspaceId(workspaceId);
     setEnvironment("worktree");
     setAttachments([]);
-    setProvider(undefined);
-    setModelId(undefined);
+    setPicked({});
     setThinkingLevel(undefined);
     setExtensionFlagEdits({});
-    setTaskKind("spec");
+    setThreadProcess("lifecycle");
     setComposerError(undefined);
   }, []);
 
@@ -276,10 +291,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     openSettings,
     allowTreeCommand: false,
     immediateCommandMode: "prefill",
-    onSelectModelOption: (nextProvider, nextModelId) => {
-      setProvider(nextProvider);
-      setModelId(nextModelId);
-    },
+    onSelectModelOption: setModel,
     onSelectThinkingOption: setThinkingLevel,
     onSelectLoginProvider: (providerId) => {
       if (!api || !workspace) {
@@ -355,20 +367,18 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setComposerError("/tree is only available inside an existing session.");
       return;
     }
-    const flags =
-      taskKindChoiceShown && taskKind === "plan"
-        ? { ...extensionFlags, [TASK_KIND_FLAG]: "plan" }
-        : extensionFlags;
-    const input: StartThreadInput = {
+    const input = newThreadStartInput({
       rootWorkspaceId,
       environment,
       prompt,
       attachments,
       provider: resolvedProvider,
       modelId: resolvedModelId,
+      billing,
       thinkingLevel: resolvedThinkingLevel,
-      ...(Object.keys(flags).length > 0 ? { extensionFlags: flags } : {}),
-    };
+      flags: { ...extensionFlags, ...pickerFlags({ modelId, thinkingLevel }) },
+      freeform: !lifecycleBlocked && threadProcess === "freeform",
+    });
     const key = newThreadStartKey(generation);
     void runStateAction({ key, label: "Starting thread...", run: () => api.startThread(input) })
       .then((outcome) => {
@@ -383,11 +393,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         if (surfaceGenerationRef.current !== generation) return;
         setPrompt("");
         setAttachments([]);
-        setProvider(undefined);
-        setModelId(undefined);
+        setPicked({});
         setThinkingLevel(undefined);
         setExtensionFlagEdits({});
-        setTaskKind("spec");
+        setThreadProcess("lifecycle");
         setEnvironment("worktree");
         resetPromptRefine();
       })
@@ -395,8 +404,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   }, [
     api,
     attachments,
+    billing,
     environment,
     extensionFlags,
+    modelId,
     modelOnboarding.requiresModelSelection,
     prompt,
     resetPromptRefine,
@@ -405,8 +416,9 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     resolvedThinkingLevel,
     rootWorkspaceId,
     runStateAction,
-    taskKind,
-    taskKindChoiceShown,
+    threadProcess,
+    lifecycleBlocked,
+    thinkingLevel,
   ]);
 
   const handleComposerPaste = useCallback(
@@ -503,7 +515,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     const entering =
       snapshot.activeView === "new-thread" && previousActiveViewRef.current !== "new-thread";
     // Every way into New thread starts on Spec, including main opening it after an archive.
-    if (entering) setTaskKind("spec");
+    if (entering) setThreadProcess("lifecycle");
     if (entering && !openedInAppRef.current) {
       const nextRootWorkspaceId = resolveRepoWorkspaceId(
         snapshot.workspaces,
@@ -546,9 +558,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       mentionMenu,
       setPrompt,
       setEnvironment,
-      setProvider,
-      setModelId,
+      billing,
+      setModel,
       setThinkingLevel,
+      defaultControls,
       setPendingWorkspaceId,
       selectWorkspace,
       addAttachments,
@@ -576,6 +589,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,
+      defaultControls,
       flagControls,
       modelOnboarding,
       slashMenu,

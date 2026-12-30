@@ -5,16 +5,19 @@
 - The sidebar row (`apps/desktop/src/features/threads/sidebar.tsx`) has `thread.session.config.provider` only for sessions this app run has opened: `SessionRecord.config` comes from an in-memory map filled by session events. Sessions listed at launch from `SessionManager.list` carry no model, so without more work a child thread shows no mark until it is opened.
 
 Checked before design:
+
 - `pi -p --mode json --model openai-codex/gpt-6.2-sol --thinking high` answered, and the response named provider `openai-codex`, model `gpt-6.2-sol`. The same works with the pi copy in pi-gui's dependencies (`node_modules/@earendil-works/pi-coding-agent/dist/cli.js`, version 1.8.0), on this machine's existing ChatGPT sign-in. So no new sign-in is needed here.
 - `SessionManager` has `appendModelChange(provider, modelId)`, so tests can seed a session's model, and a session file records each selection as a `model_change` entry.
 
 ## Goals / Non-Goals
 
 **Goals:**
+
 - One place decides the reviewer's fallback: the role table.
 - The draft rule is enforced by the gates, not only by the lead's instructions.
 
 **Non-Goals:**
+
 - No routing model and no switch during a running review.
 - No change to how the lead or other workers pick models.
 
@@ -30,6 +33,7 @@ Checked before design:
 8. **Core test.** New `apps/desktop/tests/core/sidebar-model-mark.spec.ts` and the script `test:core:sidebar-model-mark`, shaped like `test:core:sidebar-hierarchy`. Launch scenario: seed sessions with `appendModelChange` and nest them through `orchestrationChildren`. Live scenario: seed an agent dir with `models.json` providers named `anthropic` and `openai` (scripted models), select the child, switch the model in the composer picker, and check the row.
 
 Research summary (Codex CLI web search, 2026-12-06; sources: OpenAI Codex review rubric and docs, OpenAI model selection guide, team reports from Souvanlasy and Sno, arXiv 2607.21656):
+
 - OpenAI starts general work on GPT-6.2 Sol and recommends `high` reasoning for reviewers. Astra costs about 4x and is for demanding engineering.
 - Report only new P0/P1 defects caused by the diff; leave out style and nitpicks; require the triggering input, expected vs actual behaviour and evidence; an empty result is valid.
 - Give the spec and acceptance criteria and review one fixed commit; cap fix rounds and escalate to a human.

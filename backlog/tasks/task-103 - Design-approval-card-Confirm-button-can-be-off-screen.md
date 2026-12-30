@@ -1,10 +1,10 @@
 ---
 id: TASK-103
 title: 'Design approval card: Confirm button can be off screen'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T15:43:29Z'
-updated_date: '2026-12-15T16:19:19Z'
+updated_date: '2026-12-15T17:34:26Z'
 labels:
   - lifecycle
   - desktop
@@ -35,3 +35,9 @@ Related: change long-dialogs-keep-actions-visible (PR #9, merged 2026-12-06) mad
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: approval-card-confirm-on-screen. Spike at e807c5a9 reproduced the bug: at 1000x600 the Confirm checkbox of a confirm card with tabs (folded Specs outline, Changes, long Proposal/Design) is squeezed into a 2px options row and covered. Two-panes layout passes. Existing long-dialogs test misses it because it checks bounding boxes only, not a hit test. Candidate fix: .question-card[data-question-card="confirm"] > .question-card__options { flex-shrink: 0; }
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #155 merged. A confirm card's options row no longer shrinks (`flex-shrink: 0`), so Confirm, Send, Cancel and the message box stay visible and clickable on the design approval card at 1000x600. The long-dialogs Electron test now checks that controls are not covered and fit inside the window in both directions, scrolls with the mouse wheel, and checks that the answer was Confirm. It failed without the fix.
+<!-- SECTION:FINAL_SUMMARY:END -->

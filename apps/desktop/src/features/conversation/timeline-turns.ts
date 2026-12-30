@@ -2,18 +2,8 @@ import type { TurnChangeSummary } from "../../../contracts/review";
 import type {
   DisplayTimelineItem,
   TimelineTranscriptItem,
-  TimelineTurnMarker,
 } from "../../../contracts/timeline-types";
-
-const MIN_WORKED_DURATION_MS = 1_000;
-
-/** A turn starts at a user message, or at a message another thread sent. */
-function startsTurn(item: TimelineTranscriptItem | undefined): boolean {
-  return (
-    (item?.kind === "message" && item.role === "user") ||
-    (item?.kind === "custom" && item.threadMessage !== undefined)
-  );
-}
+import { turnMarkerPositions } from "../../../contracts/turn-markers";
 
 /**
  * Insert "Worked for Ns" turn markers, derived purely from real message/tool
@@ -41,77 +31,28 @@ export function buildDisplayTimelineItems(
     /** When the running turn started; shown as elapsed time on the "Working" line. */
     readonly runningSince?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
-    /** Questions whose card is still open in this render; their record waits for the card. */
+    /** Questions whose card is open in this render; their record is drawn open, without an outcome. */
     readonly openQuestionIds?: ReadonlySet<string>;
   } = {},
 ): readonly DisplayTimelineItem[] {
-  // A question with no outcome, or whose card is still open, is drawn as the live card only.
+  // An open question's record has no outcome. A record with no outcome whose question is not
+  // open is left out: the short gap between a card closing and its outcome arriving.
+  const isOpen = (item: TimelineTranscriptItem) =>
+    item.kind === "question" && options.openQuestionIds?.has(item.requestId) === true;
   const hidden = (item: TimelineTranscriptItem) =>
-    item.kind === "question" && (!item.outcome || options.openQuestionIds?.has(item.requestId));
-  const transcript = fullTranscript.some(hidden)
-    ? fullTranscript.filter((item) => !hidden(item))
+    item.kind === "question" && !item.outcome && !isOpen(item);
+  const reopened = (item: TimelineTranscriptItem) =>
+    item.kind === "question" && item.outcome !== undefined && isOpen(item);
+  const transcript = fullTranscript.some((item) => hidden(item) || reopened(item))
+    ? fullTranscript
+        .filter((item) => !hidden(item))
+        .map((item) => {
+          if (!reopened(item) || item.kind !== "question") return item;
+          const { outcome: _outcome, ...open } = item;
+          return open;
+        })
     : fullTranscript;
-  // Marker to emit immediately before the transcript item at that index.
-  // Index `transcript.length` means "after the last item".
-  const markersBefore = new Map<number, TimelineTurnMarker>();
-
-  for (let start = 0; start < transcript.length; start += 1) {
-    const prompt = transcript[start];
-    if (!prompt || !startsTurn(prompt)) {
-      continue;
-    }
-
-    let end = start + 1;
-    while (end < transcript.length && !startsTurn(transcript[end])) {
-      end += 1;
-    }
-    if (end === transcript.length && options.lastTurnRunning) {
-      break;
-    }
-
-    const startMs = Date.parse(prompt.createdAt);
-    if (Number.isNaN(startMs)) {
-      continue;
-    }
-
-    let endMs: number | null = null;
-    let finalReplyIndex: number | null = null;
-    for (let index = start + 1; index < end; index += 1) {
-      const item = transcript[index];
-      if (!item) {
-        continue;
-      }
-      if (item.kind === "message" && item.role === "assistant") {
-        finalReplyIndex = index;
-      }
-      // An extension can post into the thread long after the run settled, and a keyed card
-      // carries its latest write's time; a message steered into the run is already covered
-      // by the reply that follows it. A shell command is the person's own, not the agent's work.
-      if (
-        item.kind === "custom" ||
-        item.kind === "card" ||
-        item.kind === "question" ||
-        item.kind === "shell" ||
-        item.kind === "mcp-card"
-      ) {
-        continue;
-      }
-      const itemMs = Date.parse(item.createdAt);
-      if (!Number.isNaN(itemMs)) {
-        endMs = endMs == null ? itemMs : Math.max(endMs, itemMs);
-      }
-    }
-
-    if (endMs == null || endMs - startMs < MIN_WORKED_DURATION_MS) {
-      continue;
-    }
-
-    markersBefore.set(finalReplyIndex ?? end, {
-      kind: "turn-marker",
-      id: `turn-marker:${prompt.id}`,
-      durationMs: endMs - startMs,
-    });
-  }
+  const markersBefore = turnMarkerPositions(transcript, options.lastTurnRunning === true);
 
   const cardsAfter = turnChangeCardPositions(transcript, options.turnChanges ?? []);
   if (markersBefore.size === 0 && cardsAfter.size === 0 && !options.lastTurnRunning) {

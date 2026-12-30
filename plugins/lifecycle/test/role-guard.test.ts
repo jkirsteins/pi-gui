@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
-import { planPath, writeState } from "../src/state.ts";
+import { writeState } from "../src/state.ts";
 
 function worktree(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-roleguard-")));
@@ -30,6 +30,7 @@ function load(cwd: string) {
   const pi = new Proxy(
     {
       on: (event: string, handler: Handler) => handlers.set(event, handler),
+      sendMessage: () => {},
       registerTool: () => undefined,
       setSessionName: (name: string) => {
         session.name = name;
@@ -44,7 +45,11 @@ function load(cwd: string) {
   const ctx = {
     cwd,
     hasUI: false,
-    sessionManager: { getEntries: () => [], getSessionId: () => "s" },
+    sessionManager: {
+      getEntries: () => [],
+      getSessionId: () => "s",
+      buildSessionProjection: () => ({ messages: [] }),
+    },
     modelRegistry: { find: () => ({}) },
   };
   return {
@@ -63,9 +68,9 @@ function load(cwd: string) {
   };
 }
 
-async function thread(first: string, stage: Stage, kind?: "plan") {
+async function thread(first: string, stage: Stage) {
   const wt = worktree();
-  writeState(wt, kind ? { stage, taskName: "x", kind } : { stage, taskName: "x", change: "x" });
+  writeState(wt, { stage, taskName: "x", change: "x" });
   const app = load(wt);
   await app.firstMessage(first);
   return { wt, app };
@@ -89,7 +94,7 @@ test("a lead thread's edit and write calls are blocked with a reason naming who 
 
 test("a designer thread may edit the spec and is refused elsewhere in the worktree", async () => {
   const { wt, app } = await thread(
-    "Role: designer | Effort: high | Task: Fix x\n\nDesign it.",
+    "Role: designer | Effort: medium | Task: Fix x\n\nDesign it.",
     "design",
   );
   assert.equal(
@@ -111,24 +116,11 @@ test("an implementer thread can edit code in build", async () => {
 
 test("a designer brief makes a designer thread with the designer instructions", async () => {
   const { app } = await thread(
-    "Role: designer | Effort: high | Task: Fix x\n\nDesign it.",
+    "Role: designer | Effort: medium | Task: Fix x\n\nDesign it.",
     "design",
   );
   assert.equal(app.session.name, "Designer: Fix x");
   const prompt = await app.systemPrompt();
   assert.match(prompt, /# Your role: designer/);
   assert.doesNotMatch(prompt, /# Your role: task lead/);
-});
-
-test("a designer thread in a Plan task may write the plan file and is refused elsewhere", async () => {
-  const { wt, app } = await thread(
-    "Role: designer | Effort: high | Task: Fix x\n\nDesign it.",
-    "design",
-    "plan",
-  );
-  assert.equal(await app.tool("write", planPath(wt)), undefined);
-  const r = await app.tool("edit", join(wt, "src", "a.ts"));
-  assert.equal(r?.block, true);
-  assert.match(r?.reason ?? "", /openspec\//);
-  assert.ok((r?.reason ?? "").includes(relative(wt, planPath(wt))));
 });

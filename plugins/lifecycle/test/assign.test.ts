@@ -142,3 +142,26 @@ test("a Reason line in backticks or bold is still read", () => {
     assert.deepEqual(a, { kind: "role", role: "implementer", task: "x", effort: "high" }, line);
   }
 });
+
+test("a designer brief at high needs a Reason line and a designer at medium does not", () => {
+  const error = blockedError("Role: designer | Effort: high | Task: x");
+  assert.match(error, /high/);
+  assert.match(error, /Reason:/);
+  const withReason = nextAssignment(
+    none,
+    "Role: designer | Effort: high | Task: x\nReason: the design touches every role and the gate",
+  );
+  assert.deepEqual(withReason.assignment, {
+    kind: "role",
+    role: "designer",
+    effort: "high",
+    task: "x",
+  });
+  const medium = nextAssignment(none, "Role: designer | Effort: medium | Task: x");
+  assert.deepEqual(medium.assignment, {
+    kind: "role",
+    role: "designer",
+    effort: "medium",
+    task: "x",
+  });
+});

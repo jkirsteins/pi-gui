@@ -15,6 +15,8 @@ import {
   makeWorkspace,
   readMainIpcCalls,
   releaseMainIpc,
+  seedAgentDir,
+  seedGpt5Model,
   slowMainIpc,
   stubNextOpenDialog,
   waitForMainIpcCalls,
@@ -32,7 +34,12 @@ async function captureProof(window: Page, filename: string): Promise<void> {
 
 async function launchThread(name: string) {
   const workspacePath = await makeWorkspace(name);
-  const harness = await launchDesktop(await makeUserDataDir(), {
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir);
+  await seedGpt5Model(agentDir);
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
     initialWorkspaces: [workspacePath],
     testMode: "background",
   });
@@ -329,6 +336,75 @@ test("a held stop shows progress, runs once and reports a failure while a follow
     await releaseMainIpc(harness, desktopIpc.cancelCurrentRun);
     await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
     await expect(actionStatus(window, /^Stopping/)).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a stopping thread says so at once and a failed stop says Working again", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchThread("composer-stopping");
+  try {
+    await installControlledDriver(harness, window);
+    const composer = window.getByTestId("composer");
+    const working = window.getByTestId("timeline-working");
+    const status = window.locator(".chat-header__status");
+    const stop = window.getByRole("button", { name: "Stop run" });
+
+    await composer.fill("first message");
+    await sendButton(window).click();
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Stop run");
+    await expect(working).toContainText("Working");
+
+    await hold(harness, desktopIpc.cancelCurrentRun, "forced stop failure");
+    await window.evaluate(() => {
+      const record: { click?: number; working?: number; status?: number } = {};
+      (globalThis as { __stopTimes?: typeof record }).__stopTimes = record;
+      document.addEventListener("click", () => (record.click = performance.now()), {
+        capture: true,
+        once: true,
+      });
+      const says = (selector: string) =>
+        document.querySelector(selector)?.textContent === "Stopping...";
+      new MutationObserver(() => {
+        if (says('[data-testid="timeline-working"]')) record.working ??= performance.now();
+        if (says(".chat-header__status")) record.status ??= performance.now();
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    await stop.click();
+    await expect(working).toHaveText("Stopping...");
+    await expect(status).toHaveText("Stopping...");
+    const times = await window.evaluate(
+      () =>
+        (globalThis as { __stopTimes?: { click: number; working: number; status: number } })
+          .__stopTimes!,
+    );
+    expect(times.working - times.click).toBeLessThanOrEqual(100);
+    expect(times.status - times.click).toBeLessThanOrEqual(100);
+
+    await expect(stop).toBeDisabled();
+    await composer.press("Enter");
+    await ping(window);
+    expect(await readMainIpcCalls(harness, desktopIpc.cancelCurrentRun)).toBe(1);
+    await composer.fill("kept text");
+    await expect(composer).toHaveValue("kept text");
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
+    await expect(sendButton(window)).toBeEnabled();
+
+    await composer.fill("");
+    await releaseMainIpc(harness, desktopIpc.cancelCurrentRun);
+    await expect(working).toContainText("Working");
+    await expect(status).toContainText("Working");
+    await expect(stop).toBeEnabled();
+    await expect(actionErrors(window).getByRole("alert")).toContainText("forced stop failure");
+
+    await hold(harness, desktopIpc.cancelCurrentRun);
+    await stop.click();
+    await expect(working).toHaveText("Stopping...");
+    await releaseMainIpc(harness, desktopIpc.cancelCurrentRun);
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
+    await expect(working).toHaveCount(0);
+    await expect(window.getByText("Stopping...", { exact: true })).toHaveCount(0);
   } finally {
     await harness.close();
   }

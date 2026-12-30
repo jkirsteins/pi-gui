@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import type { BacklogTaskDetail, BacklogTaskSummary } from "../../../contracts/backlog";
+import type { BacklogTaskFull, BacklogTaskSummary } from "../../../contracts/backlog";
 import { formatRelativeTime } from "../../lib/string-utils";
 import { BacklogMarkdown } from "./backlog-markdown";
 import { splitStageTitle } from "../../../contracts/stage-title";
 import { StageBadge } from "../threads/sidebar";
 import { CloseIcon } from "../../ui/icons";
-import type { BacklogDetailState, BacklogProblem } from "./use-backlog-data";
-import { doneStatus } from "./backlog-view-model";
+import type { BacklogDetailState, BacklogLoadProblem } from "./use-backlog-data";
+import { doneStatus, sortTasks } from "../../../contracts/backlog-view-model";
 
 export interface BacklogThread {
   readonly repositoryId: string;
@@ -74,7 +74,41 @@ function Property({ label, children }: { readonly label: string; readonly childr
   );
 }
 
-function ProblemNotice({ problem }: { readonly problem: BacklogProblem }) {
+function TaskLinks({
+  ids,
+  tasks,
+  done,
+  onSelectTask,
+}: {
+  readonly ids: readonly string[];
+  readonly tasks: readonly BacklogTaskSummary[];
+  readonly done: string | undefined;
+  readonly onSelectTask: (taskId: string) => void;
+}) {
+  if (ids.length === 0) return <>None</>;
+  return (
+    <span className="backlog-detail__labels">
+      {ids.map((id) => {
+        const found = tasks.find((task) => task.id.toLowerCase() === id.toLowerCase());
+        const open = found !== undefined && found.status !== done;
+        return (
+          <button
+            className={`backlog-dependency${open ? " backlog-dependency--open" : ""}`}
+            type="button"
+            key={id}
+            disabled={!found}
+            title={open ? "Not done yet" : undefined}
+            onClick={() => found && onSelectTask(found.id)}
+          >
+            {id}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+function ProblemNotice({ problem }: { readonly problem: BacklogLoadProblem }) {
   return (
     <p className="backlog-detail__problem" role="alert">
       {problem.message}
@@ -93,10 +127,18 @@ export function BacklogDetail({
   onOpenThread,
   onStartThread,
 }: BacklogDetailProps) {
-  const full: BacklogTaskDetail | undefined =
+  const full: BacklogTaskFull | undefined =
     detail?.status === "ready" && detail.taskId === summary.id ? detail.task : undefined;
   const done = doneStatus(statuses);
   const hasThreads = threads.length > 0;
+  const subtaskIds = sortTasks(
+    tasks.filter(
+      (task) =>
+        task.parentTaskId !== undefined &&
+        task.parentTaskId.toLowerCase() === summary.id.toLowerCase(),
+    ),
+    "id",
+  ).map((task) => task.id);
   return (
     <aside
       className="backlog-detail"
@@ -159,31 +201,28 @@ export function BacklogDetail({
             )}
           </Property>
           <Property label="Depends on">
-            {summary.dependencies.length > 0 ? (
-              <span className="backlog-detail__labels">
-                {summary.dependencies.map((dependency) => {
-                  const found = tasks.find(
-                    (task) => task.id.toLowerCase() === dependency.toLowerCase(),
-                  );
-                  const open = found !== undefined && found.status !== done;
-                  return (
-                    <button
-                      className={`backlog-dependency${open ? " backlog-dependency--open" : ""}`}
-                      type="button"
-                      key={dependency}
-                      disabled={!found}
-                      title={open ? "Not done yet" : undefined}
-                      onClick={() => found && onSelectTask(found.id)}
-                    >
-                      {dependency}
-                    </button>
-                  );
-                })}
-              </span>
-            ) : (
-              "None"
-            )}
+            <TaskLinks
+              ids={summary.dependencies}
+              tasks={tasks}
+              done={done}
+              onSelectTask={onSelectTask}
+            />
           </Property>
+          {summary.parentTaskId ? (
+            <Property label="Parent">
+              <TaskLinks
+                ids={[summary.parentTaskId]}
+                tasks={tasks}
+                done={done}
+                onSelectTask={onSelectTask}
+              />
+            </Property>
+          ) : null}
+          {subtaskIds.length > 0 ? (
+            <Property label="Subtasks">
+              <TaskLinks ids={subtaskIds} tasks={tasks} done={done} onSelectTask={onSelectTask} />
+            </Property>
+          ) : null}
           <Property label="Created">
             <DateValue value={summary.createdAt} />
           </Property>

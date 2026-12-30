@@ -16,7 +16,7 @@ Non-goals: refining later messages, refining on Send, a model setting, repositor
 
 All spikes ran outside the worktree, in `/tmp/refine-spike/`, against the built packages of this worktree.
 
-1. **The small-model helper works with no selected model from plain Node.** `spike.mjs` called `runSmallModelPrompt(workspace, { systemPrompt, userPrompt, skippedLabel }, { agentDir })` with no `model`. `models.json` in a temp agent dir routed `anthropic/claude-haiku-5-5` to a local OpenAI-compatible stub, and `auth.json` held an `anthropic` key. Result: one request to `claude-haiku-5-5`, and the helper returned the stub's text unchanged, including a surrounding ```` ```json ```` fence. So the parser must strip a fence.
+1. **The small-model helper works with no selected model from plain Node.** `spike.mjs` called `runSmallModelPrompt(workspace, { systemPrompt, userPrompt, skippedLabel }, { agentDir })` with no `model`. `models.json` in a temp agent dir routed `anthropic/claude-haiku-5-5` to a local OpenAI-compatible stub, and `auth.json` held an `anthropic` key. Result: one request to `claude-haiku-5-5`, and the helper returned the stub's text unchanged, including a surrounding ` ```json ` fence. So the parser must strip a fence.
 2. **No credentials -> `null`, no request.** Same spike with an empty `auth.json`: the helper logged `Prompt refine skipped: no usable title model (selected: none).`, returned `null`, and the stub got no request.
 3. **A failed request -> empty text, no exception.** `spike-500.mjs`: the stub answered HTTP 500. The helper returned `""` and did not throw. So the refiner treats empty text as a failure, separate from `null` (no model).
 4. **`QuestionCard` renders without a session.** `card/render.tsx` was bundled with esbuild and rendered with `react-dom/server`, passing a hand-built record `{ kind: "select", requestId: "refine-q-1", title, options: ["a.ts", "b.ts"] }` and an `onRespond` callback, with no provider around it. Result: the card rendered its title, one button per option, and a "Dismiss" button. Its only context use (`OpenImageContext` in `message-markdown.tsx`) has a default value. It has no free-text field today.
@@ -35,7 +35,11 @@ export interface PromptRefineQuestion {
   readonly options: readonly string[];
 }
 export type PromptRefineResult =
-  | { readonly ok: true; readonly prompt: string; readonly questions: readonly PromptRefineQuestion[] }
+  | {
+      readonly ok: true;
+      readonly prompt: string;
+      readonly questions: readonly PromptRefineQuestion[];
+    }
   | { readonly ok: false; readonly reason: "no-model" | "failed" };
 
 export async function refinePrompt(
@@ -53,7 +57,7 @@ Why not pass the thread's model like titles do: the user chose the cheap list al
 
 Parsing steps:
 
-1. Trim the text. If it starts with ```` ``` ````, drop the first line and a final line that is ```` ``` ````.
+1. Trim the text. If it starts with ` ``` `, drop the first line and a final line that is ` ``` `.
 2. `JSON.parse`. On error -> failure.
 3. `prompt` must be a string that is not empty after trimming -> else failure. Use it trimmed.
 4. `questions`: if not an array, use `[]`. Keep entries whose `question` is a non-empty string after trimming. `options` is the entry's `options` filtered to non-empty strings (trimmed), or `[]` when it is not an array. Keep the first 3 kept entries.
@@ -123,7 +127,7 @@ New `apps/desktop/src/features/threads/hooks/use-prompt-refine.ts`, used by `use
 - `refining`: `usePendingKeys([key]).has(key)`.
 - New action key in `apps/desktop/src/app/actions/action-keys.ts`: `newThreadRefineKey = (workspaceId: string) => \`new-thread-refine:${workspaceId}\``.
 
-The current card is `questions[questionIndex]` when it exists. It becomes a dialog record `{ kind: "select", requestId: \`prompt-refine-${questionIndex}\`, title: question, options }`. `QuestionCard`'s `onRespond` maps `{ value }` to `answer(value)` and `{ cancelled: true }` to `skip()`.
+The current card is `questions[questionIndex]` when it exists. It becomes a dialog record `{ kind: "select", requestId: \`prompt-refine-${questionIndex}\`, title: question, options }`. `QuestionCard`'s `onRespond`maps`{ value }`to`answer(value)`and`{ cancelled: true }`to`skip()`.
 
 Why answers are appended with no second model call: nothing is invented, and the result is deterministic.
 

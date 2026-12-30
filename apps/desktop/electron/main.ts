@@ -19,8 +19,10 @@ import {
   findClaudeExecutable,
   isValidHttpBaseUrl,
 } from "@pi-gui/pi-sdk-driver";
+import { EndOfRunLog } from "./diagnostics/end-of-run-log";
 import { createMainHostHandlers } from "./runtime/main-host-handlers";
 import { createRuntimeSpawner } from "./runtime/spawn-runtime";
+import { RUNTIME_ONLY_ENV } from "./runtime/runtime-config";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -34,7 +36,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { withActionErrorScope } from "./application/action-error-scope";
-import { DesktopAppStore } from "./application/app-store";
+import { DesktopAppStore, resolveGlobalSettingsPath } from "./application/app-store";
+import { ProviderApiKeyStore, moveAuthFileApiKeys } from "./providers/provider-api-keys";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { LOCAL_IMAGE_SCHEME } from "../contracts/local-images";
 import { localImageResponse } from "./conversation/local-images";
@@ -47,9 +50,17 @@ import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
+import { imageBufferSize } from "./ipc/composer-attachment-pixels";
+import { readState } from "../../../plugins/lifecycle/src/state";
+import { isTaskWorkspace } from "../contracts/task-threads";
+import { TaskStateWatcher } from "./workbench/task-state-watcher";
+import { readThreadIntent } from "./workbench/thread-intent";
+import { archiveIfLive } from "./remote/phone-commands";
 import { PhoneView } from "./remote/phone-view";
-import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
+import { phoneBadgeSink, watchPhoneBadge } from "./remote/phone-badge";
+import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
+import { readRemotePhones, writeRemotePhones } from "./remote/remote-phones-file";
 import { projectOf } from "./mcp/project-dir";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
 import { startProcessGuard, type ProcessGuard } from "./platform/process-guard";
@@ -63,6 +74,7 @@ import {
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
 import { lifecycleRoot } from "./extensions/lifecycle-builtin";
+import { bootstrapRoot } from "./extensions/project-bootstrap";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
@@ -89,6 +101,8 @@ import { listWorkspaceFiles, readWorkspaceFile } from "./platform/files/app-stor
 import { resolveExistingWorkspacePath } from "./platform/files/workspace-paths";
 import { MAIN_DEV_RELOAD_MARKER } from "./dev-reload-main-probe";
 import { NotificationManager } from "./platform/notification-manager";
+import { ThreadNotifier } from "./platform/thread-notifier";
+import { isSessionActivelyViewed } from "./conversation/session-visibility";
 import { NotificationPermissionService } from "./platform/notification-permission";
 import { checkForUpdate, initUpdateChecker, openReleasesPage } from "./platform/update-checker";
 import { ThemeManager } from "./platform/theme-manager";
@@ -124,6 +138,10 @@ import type {
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import type { GenerateThreadTitleOptions, PickWorkspaceIconOptions } from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+
+// This process is main however it was started: an app started by a thread's command must not
+// take itself for a runtime process, which may not write the catalog.
+for (const name of RUNTIME_ONLY_ENV) delete process.env[name];
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -167,6 +185,12 @@ let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
 let applicationRelaunchRequested = false;
+
+/** Test mode only: how long a pairing secret lasts, from PI_APP_TEST_PAIRING_TTL_MS. */
+function testPairingTtlMs(): number | undefined {
+  const value = Number(process.env.PI_APP_TEST_PAIRING_TTL_MS);
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
 
 function requestApplicationRelaunch(): void {
   if (applicationRelaunchRequested) {
@@ -228,6 +252,7 @@ async function runScheduledTaskRuntimeToolForTest(
 }
 
 let stopNotifications: (() => void) | undefined;
+let threadNotifier: ThreadNotifier | undefined;
 let stopUpdateChecker: (() => void) | undefined;
 let stopPruningTerminals: (() => void) | undefined;
 let retainedTerminalWorkspacePathSignature = "";
@@ -249,10 +274,36 @@ const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(
 );
 const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
+async function deliverMergeNotice(target: SessionRef, body: string): Promise<void> {
+  await store.initialize();
+  const state = await store.getState();
+  threadNotifier?.notifyMerge(target, body, state);
+}
+
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
     muteNotifications: (ctx) => {
       silentSessionIds.add(ctx.sessionManager.getSessionId());
+    },
+    decisionPolicy: async (ctx) => {
+      await store.initialize();
+      return store.decisionPolicyOf(sessionRefFromExtensionContext(ctx));
+    },
+    mergeNotice: (ctx, body) => {
+      void deliverMergeNotice(sessionRefFromExtensionContext(ctx), body).catch((error: unknown) => {
+        console.error("[merge-notice] delivery failed", error);
+      });
+    },
+    archiveTaskPending: async (ctx) => {
+      const sessionRef = sessionRefFromExtensionContext(ctx);
+      // Before any await: main applies the run's end after this request.
+      store.noteTaskArchivePending(sessionRef);
+      await store.initialize();
+      // Run inside a window's action so that window moves off the thread now.
+      const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
+      await withActionErrorScope(() =>
+        windowOwner.runStateAction(window, () => store.moveOffPendingArchive(sessionRef)),
+      );
     },
     archiveTask: async (ctx) => {
       // Before any await: main applies the run's end after this request, and the answer waits for the archive.
@@ -268,16 +319,24 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         taskArchiveWaiting = false;
       }
       const state = await withActionErrorScope(() =>
-        windowOwner.runStateAction(window, () =>
-          gate?.failWith !== undefined
-            ? store.withError(new Error(gate.failWith))
-            : store.archiveSession(sessionRef),
-        ),
+        windowOwner.runStateAction(window, () => {
+          if (gate?.failWith === undefined) return store.archiveSession(sessionRef);
+          store.clearArchivePending(sessionRef);
+          return store.withError(new Error(gate.failWith));
+        }),
       );
       if (state.actionError !== undefined) {
         store.settleQuickAnswer(sessionRef, state.actionError);
         throw new Error(state.actionError);
       }
+    },
+    joinMergeQueue: async (ctx, input) => {
+      await store.initialize();
+      await store.joinMergeQueue(sessionRefFromExtensionContext(ctx), input);
+    },
+    runParentCommand: async (ctx, command) => {
+      await store.initialize();
+      await store.runParentCommand(sessionRefFromExtensionContext(ctx), command);
     },
     standDownTask: async (ctx) => {
       await store.initialize();
@@ -468,12 +527,12 @@ function openMcpSignInUrl(url: string): void {
     console.error(
       `Refusing to open an MCP sign-in URL${parsed ? ` on ${parsed.origin}` : " that is not http or https"}`,
     );
-    showMcpSignInUrl(url, "pi-gui opens only https links, or http links on this computer.");
+    showMcpSignInUrl(url, "The app opens only https links, or http links on this computer.");
     return;
   }
   shell.openExternal(parsed.toString()).catch((error: unknown) => {
     console.error(`Failed to open an MCP sign-in URL on ${parsed.origin}`, error);
-    showMcpSignInUrl(parsed.toString(), "pi-gui could not open your browser.");
+    showMcpSignInUrl(parsed.toString(), "The app could not open your browser.");
   });
 }
 
@@ -482,7 +541,7 @@ function showMcpSignInUrl(url: string, reason: string): void {
   const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
   const options: MessageBoxOptions = {
     type: "warning",
-    title: "pi-gui",
+    title: app.getName(),
     message: "Open this MCP sign-in link yourself",
     detail: `${reason} Check the link before you open it:\n\n${url}`,
     buttons: ["Copy link", "Close"],
@@ -897,7 +956,7 @@ async function runManualUpdateCheck(): Promise<void> {
       // be silently suppressed if the OS permission is denied.
       const choice = await showDialog({
         type: "info",
-        title: "pi-gui",
+        title: app.getName(),
         message: `Version ${result.latestVersion} is available.`,
         detail: `You have ${result.currentVersion}.`,
         buttons: ["Download", "Later"],
@@ -913,7 +972,7 @@ async function runManualUpdateCheck(): Promise<void> {
     if (result.status === "up-to-date") {
       await showDialog({
         type: "info",
-        title: "pi-gui",
+        title: app.getName(),
         message: `You're up to date on version ${result.currentVersion}.`,
         buttons: ["OK"],
       });
@@ -922,7 +981,7 @@ async function runManualUpdateCheck(): Promise<void> {
 
     await showDialog({
       type: "warning",
-      title: "pi-gui",
+      title: app.getName(),
       message: "Could not check for updates right now.",
       detail: result.message,
       buttons: ["OK"],
@@ -931,7 +990,7 @@ async function runManualUpdateCheck(): Promise<void> {
     console.error("pi-gui: manual update check failed:", error);
     await showDialog({
       type: "warning",
-      title: "pi-gui",
+      title: app.getName(),
       message: "Could not check for updates right now.",
       detail: error instanceof Error ? error.message : String(error),
       buttons: ["OK"],
@@ -1045,6 +1104,8 @@ app.setName("pi");
 // Tests never touch the real Keychain: safeStorage still runs, against a mock one.
 if (process.env.PI_APP_TEST_MODE) {
   app.commandLine.appendSwitch("use-mock-keychain");
+  // Linux CI has no keyring: the basic store lets safeStorage run there, as the mock keychain does on macOS.
+  if (process.platform === "linux") app.commandLine.appendSwitch("password-store", "basic");
 }
 // Chromium writes its bounce-tracking database last at shutdown; under load that held quit for up to a minute.
 const disabledFeatures = app.commandLine.getSwitchValue("disable-features");
@@ -1062,6 +1123,7 @@ const reportClaudeCodeCheckFailure = (error: unknown) =>
 
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);
+const endOfRunLog = new EndOfRunLog(configuredUserDataDir);
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
@@ -1253,6 +1315,11 @@ app
           resourcesPath: process.resourcesPath,
           appPath: app.getAppPath(),
         }),
+        bootstrapRoot: bootstrapRoot({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
         claudeBridgeBundled,
         bundledTools,
         execPath: process.execPath,
@@ -1264,6 +1331,7 @@ app
       // including one waiting behind another run's capture in the same checkout.
       recordBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       openUrl: openMcpSignInUrl,
+      recordSlowEndOfRunStep: (step) => endOfRunLog.record(step),
       turnGate: {
         acquire: (request, signal) => store.acquireTurnSlot(request, signal),
         release: (sessionRef, messageId) => store.releaseTurnSlot(sessionRef, messageId),
@@ -1281,8 +1349,11 @@ app
         },
         workflowOf: (caller) => store.workflowOf(caller),
         changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
+        decisionValues: (caller) => store.decisionPolicyOf(caller).values,
+        decidesPlanChanges: (caller) => store.decidesPlanChanges(caller),
         answerQuestion: (caller, input) =>
-          store.answerWorkflowQuestion(caller, input.questionId, input.answer),
+          store.answerWorkflowQuestion(caller, input.questionId, input.answer, input.decision),
+        putQuestion: (caller, input) => store.putWorkflowQuestion(caller, input),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>
@@ -1293,8 +1364,20 @@ app
     endServices();
     const endStore = beginSection("startup.store");
     blockStartupForTest();
+    const providerApiKeys = new ProviderApiKeyStore(configuredUserDataDir);
+    try {
+      await providerApiKeys.load();
+      await moveAuthFileApiKeys(
+        path.join(path.dirname(resolveGlobalSettingsPath()), "auth.json"),
+        providerApiKeys,
+      );
+    } catch (error) {
+      console.error("[provider-api-keys] saved API keys are not available", error);
+    }
     store = new DesktopAppStore({
       userDataDir: configuredUserDataDir,
+      providerApiKeys,
+      recordEndOfRunStep: (step) => endOfRunLog.record(step),
       initialWorkspacePaths: resolveInitialWorkspacePaths(),
       getWindow: () => mainWindow,
       shouldKeepSessionDialogs: (sessionRef) =>
@@ -1313,7 +1396,7 @@ app
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
-      ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
+      ...(appTestMode ? {} : { turnLoadSampleMs: 5000, diskSampleMs: 5000 }),
       ...(appTestMode && process.env.PI_APP_TEST_HOLD_STARTUP_REFRESH === "1"
         ? {
             holdStartupRefresh: () =>
@@ -1349,6 +1432,11 @@ app
       },
     });
     store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
+    store.setThreadStartHandOver(async (id, ref) => {
+      for (const window of windowOwner.windowsShowingThreadStart(id)) {
+        await windowOwner.runStateAction(window, () => store.openStartedThread(id, ref));
+      }
+    });
     endStore();
     await store.initialize();
     milestone("store-ready");
@@ -1401,11 +1489,57 @@ app
             window.webContents.send(desktopIpc.claudeCodeStatusChanged, status);
           }
         }
+        // "off" may be the user's own bridge, and "failed" found nothing out.
+        void store
+          .setClaudeCodeReady(status.state !== "missing" && status.state !== "logged-out")
+          .catch(reportClaudeCodeCheckFailure);
       },
     });
     claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
     themeManager.setMode(store.snapshot().themeMode);
     let phoneView: PhoneView | undefined;
+    let heldPhoneMessages: Parameters<PhoneView["receive"]>[0][] | undefined;
+    let phoneSubscribeDelayMs = 0;
+    const threadIntents = {
+      read: (ref: SessionRef) =>
+        readThreadIntent(store.snapshot(), ref, {
+          transcript: (target) => store.getThreadTranscript(target),
+          taskState: (workspacePath) => readState(workspacePath),
+        }),
+    };
+    const taskStateWatcher = new TaskStateWatcher((root) => {
+      for (const workspace of store.getWorkspaceRecords()) {
+        if (workspace.path === root) store.bumpTaskStateRevision(workspace.id);
+      }
+    });
+    store.subscribe((state) => {
+      taskStateWatcher.sync(
+        state.workspaces.filter((workspace) => isTaskWorkspace(workspace)).map((w) => w.path),
+      );
+    });
+    app.on("will-quit", () => taskStateWatcher.dispose());
+    // webContents ids are positive, so the phone's backlog watch cannot clash with a window's.
+    const PHONE_BACKLOG_SUBSCRIBER = -1;
+    let phoneBacklogChanged: (() => void) | undefined;
+    const backlogOwner = new BacklogOwner({
+      command: bundledTools?.backlog,
+      repositories: () =>
+        store
+          .snapshot()
+          .workspaces.filter((workspace) => workspace.kind === "primary")
+          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
+      onChanged: (webContentsId, repositoryId) => {
+        if (webContentsId === PHONE_BACKLOG_SUBSCRIBER) {
+          phoneBacklogChanged?.();
+          return;
+        }
+        const target = windowOwner
+          .allWindows()
+          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
+        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
+      },
+    });
+
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,
@@ -1413,22 +1547,104 @@ app
       setStatus: (status) => store.setPhoneAccessStatus(status),
       launch: launchBridgeProcess,
       loadIdentity: loadOrCreateRemoteIdentity,
+      loadPhones: readRemotePhones,
+      savePhones: writeRemotePhones,
+      setPhones: (phones) => store.setPhoneAccessPhones(phones),
+      pairingTtlMs: appTestMode ? testPairingTtlMs() : undefined,
       log: (message, error) => console.error(message, error),
       phone: {
-        connected: () => {
+        connected: (version) => {
           phoneView?.dispose();
           phoneView = new PhoneView({
+            ...(version === undefined ? {} : { phoneVersion: version }),
             snapshot: () => store.snapshot(),
             subscribe: (listener) => store.subscribe(listener),
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
             getThreadTranscript: (sessionRef) => store.getThreadTranscript(sessionRef),
+            threadIntent: (sessionRef) => threadIntents.read(sessionRef),
             send: (message) => bridgeOwner.sendToPhone(message),
+            uploads: {
+              root: path.join(configuredUserDataDir, "remote-uploads"),
+              measure: imageBufferSize,
+            },
             commands: {
               snapshot: () => store.snapshot(),
-              sendBlock: (sessionRef) => store.phoneSendBlock(sessionRef),
-              submit: (sessionRef, text, deliverAs) =>
-                store.submitPhoneMessage(sessionRef, text, deliverAs),
-              stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              queuedMessages: (sessionRef) => store.getQueuedComposerMessages(sessionRef),
+              steerQueued: (sessionRef, messageId) =>
+                store.steerQueuedComposerMessage(sessionRef, messageId),
+              removeQueued: (sessionRef, messageId) =>
+                store.removeQueuedComposerMessage(sessionRef, messageId),
+              editQueued: (sessionRef, messageId, text) =>
+                store.replaceQueuedMessageTextFromPhone(sessionRef, messageId, text),
+              submit: (sessionRef, text, deliverAs, attachments, messageId) =>
+                store.submitPhoneMessage(sessionRef, text, deliverAs, attachments, messageId),
+              hasMessage: (sessionRef, messageId) => store.hasPhoneMessage(sessionRef, messageId),
+              // Not in the window action queue, which a long command can hold.
+              stop: (sessionRef) => withActionErrorScope(() => store.cancelCurrentRun(sessionRef)),
+              archive: (sessionRef) =>
+                withActionErrorScope(() =>
+                  windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
+                    archiveIfLive(
+                      {
+                        snapshot: () => store.snapshot(),
+                        archivingThreads: () => store.archivingThreadRefs(),
+                        archiveSession: (ref) => store.archiveSession(ref),
+                      },
+                      sessionRef,
+                    ),
+                  ),
+                ),
+              leaveMergeQueue: (sessionRef) => store.leaveMergeQueue(sessionRef),
+              isSubThread: (sessionRef) => store.isSubThread(sessionRef),
+              answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
+              mcpWait: (sessionRef, server, action) =>
+                store.runMcpWaitAction(sessionRef, server, action),
+              setModel: (sessionRef, provider, modelId, billing) =>
+                store.setSessionModelFromPhone(sessionRef, provider, modelId, billing),
+              setThinkingLevel: (sessionRef, level) =>
+                store.setSessionThinkingLevelFromPhone(sessionRef, level),
+              setThreadDecision: (sessionRef, type, pick) =>
+                store.setThreadLeadDecision(sessionRef, type, pick),
+            },
+            readProjectIcon: (workspaceId) => store.readWorkspaceIcon(workspaceId),
+            start: {
+              snapshot: () => store.snapshot(),
+              startThread: (input) => store.startThreadFromPhone(input),
+            },
+            create: store.phoneCreateHost(),
+            mergeQueue: {
+              snapshot: () => store.snapshot(),
+              resumeLane: (laneId) => store.resumeMergeLane(laneId),
+            },
+            projects: {
+              snapshot: () => store.snapshot(),
+              runAction: (action) =>
+                withActionErrorScope(() => windowOwner.runStateAction(undefined, action)),
+              renameWorkspace: (id, name) => store.renameWorkspace(id, name),
+              hideWorkspaceIcon: (id) => store.hideWorkspaceIcon(id),
+              detectWorkspaceIcon: (id) => store.detectWorkspaceIcon(id),
+              removeWorkspace: (id) => store.removeWorkspace(id),
+              removeWorktree: (input) => store.removeWorktree(input),
+              listProjectScripts: (id) => store.listProjectScripts(id),
+              setLeadDecisionDefault: (id, type, value) =>
+                store.setLeadDecisionDefault(id, type, value),
+              startScriptRun: (id, script) => store.startScriptRunFromPhone(id, script),
+              stopScriptRun: (runId) => store.stopScriptRun(runId),
+            },
+            runs: {
+              snapshot: () => store.snapshot(),
+              subscribe: (listener) => store.subscribe(listener),
+              runOutput: (runId) => store.getScriptRunOutput(runId),
+              subscribeToOutput: (listener) => store.subscribeToScriptRunOutput(listener),
+            },
+            backlog: {
+              listRepositories: () => backlogOwner.listRepositories({ counts: false }),
+              getTasks: (repositoryId) => backlogOwner.getTasks(repositoryId),
+              getTask: (repositoryId, taskId) => backlogOwner.getTask(repositoryId, taskId),
+              watch: (repositoryId, onChanged) => {
+                phoneBacklogChanged = repositoryId === null ? undefined : onChanged;
+                backlogOwner.watch(PHONE_BACKLOG_SUBSCRIBER, repositoryId);
+              },
             },
           });
         },
@@ -1436,7 +1652,13 @@ app
           phoneView?.dispose();
           phoneView = undefined;
         },
-        received: (message) => phoneView?.receive(message),
+        received: (message) => {
+          if (heldPhoneMessages && message.type === "command") heldPhoneMessages.push(message);
+          else if (phoneSubscribeDelayMs > 0 && message.type === "subscribe") {
+            const view = phoneView;
+            setTimeout(() => view?.receive(message), phoneSubscribeDelayMs);
+          } else phoneView?.receive(message);
+        },
       },
     });
     remoteBridgeOwner = bridgeOwner;
@@ -1473,8 +1695,24 @@ app
             ...remoteBridgePaths,
           }),
           remoteIdentity: () => readRemoteIdentity(configuredUserDataDir),
-          createRemotePairing: () => bridgeOwner.createPairing(),
+          createRemotePairing: async () => (await bridgeOwner.createPairing()).payload,
           simulateResume: handlePowerResume,
+          holdPhoneCommands: () => {
+            heldPhoneMessages ??= [];
+          },
+          heldPhoneCommands: () => heldPhoneMessages?.length ?? 0,
+          releasePhoneCommands: () => {
+            const held = heldPhoneMessages ?? [];
+            heldPhoneMessages = undefined;
+            for (const message of held) phoneView?.receive(message);
+          },
+          delayPhoneSubscribes: (ms: number) => {
+            phoneSubscribeDelayMs = ms;
+          },
+          resyncPhone: () => {
+            const thread = phoneView?.openThread();
+            phoneView?.receive({ type: "subscribe", content: { thread } });
+          },
           startupRefreshHeld: () => startupRefreshHeld,
           releaseStartupRefresh: () => releaseStartupRefresh?.(),
           pendingAutoTitleCount: () => store.pendingAutoTitleCountForTest(),
@@ -1497,6 +1735,9 @@ app
             releaseTaskArchiveGate();
           },
           failNextRuntimeAnswer: (message: string) => store.failNextRuntimeAnswerForTest(message),
+          failArchive: (sessionId: string, message: string) =>
+            store.failArchiveForTest(sessionId, message),
+          failNextFork: (message: string) => store.failNextForkForTest(message),
           holdHubRestarts: () => {
             hubRestartGate = new Promise<void>((resolve) => {
               releaseHubRestarts = () => {
@@ -1510,16 +1751,30 @@ app
           emitSessionEventsInOnePublish: (events: readonly SessionDriverEvent[]) =>
             store.emitTestSessionEvents(events),
           runtimeProcesses: () => store.runtimeProcesses(),
+          orchestrationChildren: () => store.snapshot().orchestrationChildren,
+          queuedMessages: (sessionRef: SessionRef) => store.getQueuedComposerMessages(sessionRef),
           feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
+          feedDiskFree: (bytes: number) => store.feedDiskFree(bytes),
           childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
+          sendUnheard: (sessionRef: SessionRef, text: string) =>
+            store.sendUnheardForTest(sessionRef, text),
           sessionEventsReceived: (sessionRef: SessionRef) =>
             store.sessionEventsReceivedForTest(sessionRef),
           holdSessionEvents: () => {
             releaseSessionEvents = store.holdSessionEventsForTest();
           },
           releaseSessionEvents: () => releaseSessionEvents?.(),
+          holdStateRefreshes: () => store.holdStateRefreshesForTest(),
+          stateRefreshHeld: () => store.stateRefreshHeldForTest(),
+          releaseStateRefreshes: () => store.releaseStateRefreshesForTest(),
+          holdSlowSteps: () => store.holdSlowStepsForTest(),
+          slowStepHeld: () => store.slowStepHeldForTest(),
+          releaseSlowSteps: () => store.releaseSlowStepsForTest(),
+          holdSelectionHydrations: () => store.holdSelectionHydrationsForTest(),
+          selectionHydrationHeld: () => store.selectionHydrationHeldForTest(),
+          releaseSelectionHydrations: () => store.releaseSelectionHydrationsForTest(),
           startingPromptWaits: (sessionRef: SessionRef) =>
             store.startingPromptWaitsForTest(sessionRef),
           holdStartThreadPrompts: () => store.holdStartThreadPromptsForTest(),
@@ -1543,6 +1798,7 @@ app
           runScheduledTaskRuntimeTool: (input: ScheduledTaskRuntimeToolTestInput) =>
             runScheduledTaskRuntimeToolForTest(scheduledTaskRuntimeBridge, input),
           tickWorkflows: () => store.tickWorkflows(),
+          tickMergeQueue: () => store.tickMergeQueue(),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
           setDeferredThreadTitleMode: () => {
@@ -1596,25 +1852,32 @@ app
       },
       silentSessionIds,
     );
-    stopNotifications = notificationManager.start();
+    const manager = notificationManager;
+    const stopManager = manager.start();
+    threadNotifier = new ThreadNotifier({
+      store,
+      isMuted: (id) => silentSessionIds.has(id),
+      isActivelyViewed: (state, target) => {
+        const window = mainWindow;
+        return !!window && !window.isDestroyed() && isSessionActivelyViewed(state, target, window);
+      },
+      showOnDesktop: (notification) => manager.showThreadNotification(notification),
+      pushToPhone: phonePushSink(() => remoteBridgeOwner),
+    });
+    const stopThreadNotifier = threadNotifier.start();
+    const stopPhoneBadge = watchPhoneBadge(
+      store,
+      phoneBadgeSink(() => remoteBridgeOwner),
+    );
+    stopNotifications = () => {
+      stopPhoneBadge();
+      stopThreadNotifier();
+      threadNotifier = undefined;
+      stopManager();
+    };
     if (!isDev) {
       stopUpdateChecker = initUpdateChecker();
     }
-
-    const backlogOwner = new BacklogOwner({
-      command: bundledTools?.backlog,
-      repositories: () =>
-        store
-          .snapshot()
-          .workspaces.filter((workspace) => workspace.kind === "primary")
-          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
-      onChanged: (webContentsId, repositoryId) => {
-        const target = windowOwner
-          .allWindows()
-          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
-        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
-      },
-    });
 
     installLagProbeIpc();
     registerDesktopIpc({
@@ -1622,6 +1885,7 @@ app
       owners: {
         state: store,
         workbench: store,
+        threadIntent: threadIntents,
         backlog: backlogOwner,
         extensionViews,
         review: new ReviewOwner({
@@ -1631,12 +1895,7 @@ app
           isTaskCheckout: (checkoutId) =>
             store
               .getWorkspaceRecords()
-              .some(
-                (workspace) =>
-                  workspace.id === checkoutId &&
-                  workspace.kind === "worktree" &&
-                  workspace.usesOpenSpec,
-              ),
+              .some((workspace) => workspace.id === checkoutId && isTaskWorkspace(workspace)),
           validateTask: (target) =>
             store
               .getWorkspaceRecords()
@@ -1652,6 +1911,7 @@ app
         scheduledTasks: store,
         scriptRuns: store,
         settings: store,
+        phonePairing: bridgeOwner,
         mcp: mcpStatusOwner,
         mcpCards: store,
         claudeCode: claudeCodeCheck,
@@ -1697,6 +1957,19 @@ app
               window.setVibrancy(enabled ? "under-window" : null);
             }
           }
+        },
+        pickNewProjectBaseFolder: async (window) => {
+          const parent = resolveDialogWindow(window);
+          const options = {
+            properties: ["openDirectory", "createDirectory"] as (
+              "openDirectory" | "createDirectory"
+            )[],
+            title: "Choose where to create the project",
+          };
+          const result = parent
+            ? await dialog.showOpenDialog(parent, options)
+            : await dialog.showOpenDialog(options);
+          return result.canceled || result.filePaths.length === 0 ? undefined : result.filePaths[0];
         },
         pickComposerAttachments: async (window, existing = []) => {
           const parent = resolveDialogWindow(window);
@@ -1795,7 +2068,7 @@ async function askToPauseThreads(quittingStore: DesktopAppStore): Promise<void> 
   const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
   const options = {
     type: "question" as const,
-    message: runningThreadsQuitMessage(quittingStore.runningThreadCount()),
+    message: runningThreadsQuitMessage(quittingStore.workingThreadCount()),
     detail:
       "Running threads will finish their current step and be paused. You can resume them after restart.",
     buttons: ["Pause and quit", "Quit now", "Cancel"],
@@ -1904,7 +2177,7 @@ app.on("before-quit", (event) => {
     event.preventDefault();
     return;
   }
-  if (store && quitThreads === "idle" && store.runningThreadCount() > 0) {
+  if (store && quitThreads === "idle" && store.workingThreadCount() > 0) {
     event.preventDefault();
     quitThreads = "asking";
     askToPauseThreads(store).catch((error: unknown) => {
@@ -2169,7 +2442,7 @@ async function promptForText(
     maximizable: false,
     fullscreenable: false,
     autoHideMenuBar: process.platform !== "darwin",
-    title: "pi-gui",
+    title: app.getName(),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
 

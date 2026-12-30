@@ -33,23 +33,23 @@ Today the task folder is `<worktree>/.pi/task/`. The new folder is `<worktree>/.
 
 The user chose to fix every main spec whose prose names a lifecycle path or task file, so that a future move needs no spec change. Each requirement below is copied whole from `origin/jk`. Only the path wording changes, to "the task state", "the worker record", "the check ledger", "the review log", "the approved copy", "the plan file" or "the lifecycle's task folder". Every scenario, every test name and every `Verified by` line stays exactly as it is. Their tests keep passing, because the fixtures switch to the new folder (tasks.md 1.5).
 
-| Spec / requirement | Scenarios |
-| --- | --- |
-| backlog-task-close / The backlog update never blocks the stage change | 3 |
-| backlog-task-link / The lead records the backlog task | 5 |
-| build-gate / Check runs are recorded on clean code | 1 |
-| design-gate / Each approval keeps a copy of the approved specs | 4 |
-| edit-guard / No code edits before approval | 3 |
-| edit-guard / The task state file is protected | 3 |
-| edit-guard / The lead edits nothing | 2 |
-| edit-guard / The designer edits only the spec | 5 |
-| epic-workflow / Each started subtask runs as a normal task lead | 2 |
-| plan-gates / A Plan task needs a written plan before build | 2 |
-| review-gate / Review is clear when no blocking finding is open | 1 |
-| role-instructions / The reviewer reviews one commit and only reports | 1 |
-| task-kind / The kind is shown to agents and to the user | 1 |
-| task-pull-requests / Only lifecycle tasks are tracked | 1 |
-| task-workers / The worker record survives restarts and compaction | 2 |
+| Spec / requirement                                                    | Scenarios |
+| --------------------------------------------------------------------- | --------- |
+| backlog-task-close / The backlog update never blocks the stage change | 3         |
+| backlog-task-link / The lead records the backlog task                 | 5         |
+| build-gate / Check runs are recorded on clean code                    | 1         |
+| design-gate / Each approval keeps a copy of the approved specs        | 4         |
+| edit-guard / No code edits before approval                            | 3         |
+| edit-guard / The task state file is protected                         | 3         |
+| edit-guard / The lead edits nothing                                   | 2         |
+| edit-guard / The designer edits only the spec                         | 5         |
+| epic-workflow / Each started subtask runs as a normal task lead       | 2         |
+| plan-gates / A Plan task needs a written plan before build            | 2         |
+| review-gate / Review is clear when no blocking finding is open        | 1         |
+| role-instructions / The reviewer reviews one commit and only reports  | 1         |
+| task-kind / The kind is shown to agents and to the user               | 1         |
+| task-pull-requests / Only lifecycle tasks are tracked                 | 1         |
+| task-workers / The worker record survives restarts and compaction     | 2         |
 
 `plan-gates` and `task-kind` name the file `plan.md` in the task folder, so the same rule covers them. After this change, no requirement prose in the change names `.pi/task` or the new folder; the paths appear only in `Verified by` lines. No requirement on `origin/jk` that this change leaves untouched names a lifecycle path or task file. The only `.json` names left in main specs are `ui-state.json` and its backups in `ui-state-persistence`, which are app files.
 
@@ -76,11 +76,13 @@ All spikes ran in `/tmp/ujf`, in scratch checkouts of `origin/jk`. The ones for 
    - "a refused forced git command does not run" (3.5 s): after "Refuse", the reply showed "The user refused this forced git command", no reply contained `staged`, and nothing was staged.
    - After a rebuild without the built-in, both failed.
 10. **Thread kinds with UI.** These ran in the same build as throwaway spike tests, not as contract tests.
-   - Normal thread: the card shows. This is test 9.
-   - Child thread: `create_child_thread` with the prompt `tool bash {"command":"git add -f child.md"}` put a pending dialog "Allow a forced git command?" on the child session.
-   - Scheduled-task thread: a new-thread scheduled task whose instruction calls `bash` with `git add -f sched.md`, fired with the `fireDueScheduledTasks` test hook, put the same pending dialog on its new session. The hook waits for the run, so the spike fires it without awaiting.
-   - Workflow lead: the existing test "a lead's cards are answered in the workflow thread" passed on this build. It shows that a lead's select and confirm cards from an extension appear in the workflow thread, so a lead's guard card is answered there.
-   - No thread kind lacks a UI, so a refusal with no one to ask happens only outside pi-gui's threads (scenario 3 covers it with `hasUI: false`).
+
+- Normal thread: the card shows. This is test 9.
+- Child thread: `create_child_thread` with the prompt `tool bash {"command":"git add -f child.md"}` put a pending dialog "Allow a forced git command?" on the child session.
+- Scheduled-task thread: a new-thread scheduled task whose instruction calls `bash` with `git add -f sched.md`, fired with the `fireDueScheduledTasks` test hook, put the same pending dialog on its new session. The hook waits for the run, so the spike fires it without awaiting.
+- Workflow lead: the existing test "a lead's cards are answered in the workflow thread" passed on this build. It shows that a lead's select and confirm cards from an extension appear in the workflow thread, so a lead's guard card is answered there.
+- No thread kind lacks a UI, so a refusal with no one to ask happens only outside pi-gui's threads (scenario 3 covers it with `hasUI: false`).
+
 11. **No regressions in runtime-process.spec.** With the guard, 41 tests passed and 2 failed. "queued messages go back to the composer after a crash and are not sent" also fails on plain `jk` in this scratch setup. "a family runtime crash leaves shared MCP servers and other families' calls working" failed 3 of 4 times on plain `jk` and 2 of 3 times with the guard, so it is flaky either way.
 12. **Who uses force today.** `git grep` on `jk` finds no `git add -f`, `push --force`, `--force-with-lease` or `+refspec` outside the archive and backlog. The user's global `~/.agents/skills/ship-it/SKILL.md` uses `git push --force-with-lease`, which agents in pi-gui can now run only after the user allows it on a card.
 
@@ -96,6 +98,7 @@ The fix plan for the review of PR #122 at 080d4c7c is in `tasks.md`, section "Re
 ## Review fix round 2
 
 The fix plan for the second review of PR #122, at 74edd804, is in `tasks.md`, section "Review fix round 2". All 3 BLOCKING findings were accepted, and none changes the contract.
+
 - While a task still uses the old folder, the edit guard protects the same three files there.
 - In `git push`, a short-option group that ends in `o` takes the next word as its value.
 - A push whose repository is named by `--git-dir` or `--work-tree` is skipped by the push guard, in line with its fail-open rule, instead of being judged by the current checkout.

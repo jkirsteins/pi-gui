@@ -11,14 +11,14 @@ interface LeadTaskState {
 
 /**
  * A subtask's result: merged once its lead is done without closing it, failed when closed.
- * A saved merged result never changes; a saved failed one becomes merged when its lead is done
- * without closing.
+ * A saved merged or skipped result never changes; a saved failed one becomes merged when its lead
+ * is done without closing.
  */
 export function subtaskResult(
   saved: WorkflowNodeStatus,
   lead: LeadTaskState | undefined,
 ): WorkflowNodeStatus {
-  if (saved === "merged") return "merged";
+  if (saved === "merged" || saved === "skipped") return saved;
   if (lead?.stage === "done") return lead.outcome === "closed" ? "failed" : "merged";
   return saved === "failed" ? "failed" : "running";
 }

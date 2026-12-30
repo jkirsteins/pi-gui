@@ -22,7 +22,7 @@ PR #73 first built a larger version: a facts layer built by the plugin, pull req
    - At done with no outcome, `{ stage: "done" }` succeeded with no `gh` call.
    - At done with outcome completed, repeating `outcome: "completed"` needed a `reason`, ran the close gate and was refused.
    - Dropping the outcome ran the merged gate and was refused.
-   So a plain same-stage call is already gate-free at monitor and at a merged done. A refresh at done with an outcome runs the close gate; that is existing behaviour and stays.
+     So a plain same-stage call is already gate-free at monitor and at a merged done. A refresh at done with an outcome runs the close gate; that is existing behaviour and stays.
 3. **The app-to-plugin push over the real bus.** Spike `/tmp/recap-spike/bus/spike.mjs`, outside the worktree.
    - **Setup:** a real pi `AgentSession` from `createAgentSession`, with a `DefaultResourceLoader` given one `createEventBus()`, as `packages/pi-sdk-driver/src/desktop-extension-bridge.ts` does for each session. Three inline extensions: a scripted provider; a stand-in for the app's extension, which waits 30 ms for a fake `callMain` and then emits `pi-gui:pull-requests` with its session id; and a stand-in for the plugin, which keeps the latest list for its own session and reads it in `agent_settled`.
    - **The bus works:** a push reaches the other extension. `EventBus.emit` is a plain `EventEmitter.emit`, so the listener has stored the list before `emit` returns. A push for another session id was ignored.
@@ -72,7 +72,10 @@ PR #73 first built a larger version: a facts layer built by the plugin, pull req
    const GITHUB_URL = /^https:\/\/github\.com\/[^\s()<>\\]+$/;
 
    /** The pull requests in an app push for `sessionId`; undefined for another thread or no list. */
-   export function pushedPullRequests(data: unknown, sessionId: string): PullRequestLink[] | undefined;
+   export function pushedPullRequests(
+     data: unknown,
+     sessionId: string,
+   ): PullRequestLink[] | undefined;
 
    /** A card's body: the task's pull request as a link, then the summary. Empty when both are missing. */
    export function cardBody(
@@ -93,6 +96,7 @@ PR #73 first built a larger version: a facts layer built by the plugin, pull req
      - Nothing is awaited between reading and `select`, and no `gh` is called.
    - Without the app (plain pi), nothing is pushed, so the cards show the summary alone.
    - The summary is trusted markdown and is not escaped. The pull request link carries no title, so nothing in it needs escaping.
+
 4. **Readiness check** (`refreshMergeReady`):
    - It asks `gh pr view --json number,state,isDraft,mergeable,statusCheckRollup`, as before this PR, and returns `number` as before this PR.
    - After `gh` returns, it reads the state again as `latest`.
@@ -105,6 +109,7 @@ PR #73 first built a larger version: a facts layer built by the plugin, pull req
    ```
 
    The Review, Monitor (done call) and Ending without merging sentences that say "and a `summary`" stay as they are. `prompts/lead-backlog.md` stays as it is.
+
 6. **App side.** The app pushes; the plugin never asks.
    - `apps/desktop/electron/orchestration/orchestration-runtime.ts`:
      - Export `pullRequestsEvent = "pi-gui:pull-requests"`.
@@ -142,6 +147,7 @@ PR #73 first built a larger version: a facts layer built by the plugin, pull req
 What the implementer does to the code on the branch (head `9749c180`).
 
 **Remove**
+
 - `plugins/lifecycle/src/recap.ts` and `plugins/lifecycle/test/recap.test.ts`.
 - In `src/gates.ts`: `MergedGate`, the `recap.ts` import, and the extra `--json` fields. `merged()` goes back to its base form: `Promise<GateResult>`, `gh pr view --json state`.
 - In `src/state.ts`: `pullRequest`, `toPullRequest` and the `recap.ts` import.
@@ -158,6 +164,7 @@ What the implementer does to the code on the branch (head `9749c180`).
   - `archive-offer.test.ts`: the `pullRequest` option of `startThread`.
 
 **Change**
+
 - `setStage` summary checks and the `summary` description: Decision 1. `SUMMARY_LIMIT` replaces `RECAP_LIMIT`.
 - The cards: Decision 3. `offerMerge(ctx, number: number, body: string)`. New `src/card-body.ts`, and the plugin's listener for `pi-gui:pull-requests`.
 - `refreshMergeReady`: Decision 4. The one new behaviour is the name from `latest.taskName ?? task`, which closes the open finding at review log line 22.
@@ -175,6 +182,7 @@ What the implementer does to the code on the branch (head `9749c180`).
   - `prompts.test.ts`: "the lead passes a short summary at monitor and done" checks the scenario's words. It drops "at the current stage" and "the same `outcome`".
 
 **Add on the app side**
+
 - Decision 6: `pullRequestsEvent`, `OrchestrationRuntimeBridge.pullRequests`, and the session start and `agent_end` pushes in `orchestration-runtime.ts`. Also `CallMain` options, the runtime bridge and the host handler in `runtime-bridges.ts`, the main bridge member in `main.ts`, and `AppStore.pullRequestsForSession`.
 - New `apps/desktop/tests/unit/pull-request-push.spec.ts`, with the test "the orchestration extension pushes the thread's pull requests". Its fake `pi` uses pi's `createEventBus` for `events`, collects `on` handlers by event name, and calls them directly.
 - In `apps/desktop/tests/core/merge-card.spec.ts`, add the test "the merge card shows the pull request the app tracks":
@@ -183,12 +191,14 @@ What the implementer does to the code on the branch (head `9749c180`).
   - Poll the lead's `pullRequests` the way `task-pull-requests.spec.ts` does, send one message, wait for the reply, then check the card body's link (`getByRole("link", { name: "#21" })` with that `href`) and the text "Ships it.".
 
 **Keep as is**
+
 - `prompts/lead-backlog.md`, the `add("lead-backlog")` line, and the test "the lead keeps the backlog in step with the task".
 - The re-read in `refreshMergeReady`, the dropped result when the task left monitor, and the test "the readiness check keeps a summary written while it runs".
 - `summary` in task state, the `summary` passed by `test/task-done.test.ts` and by `apps/desktop/tests/core/task-done-stand-down.spec.ts`, and the wrong-stage case without a summary in "ending without merging is refused when it does not apply".
 - The four existing merge card scenarios in `task-stages`.
 
 **Removed from the contract** (these were ADDED in this change and never reached `openspec/specs`, so they are deleted from the delta, not marked REMOVED):
+
 - task-recap: "The recap body lists the known facts, then the summary" with both its scenarios, and "Entering done as merged stores the pull request".
 - task-stages: the MODIFIED copy of "Ending without merging is refused where it does not apply". The main spec stays as it is.
 - The archive scenario's checks for endings, the stored pull request, and the PR title.

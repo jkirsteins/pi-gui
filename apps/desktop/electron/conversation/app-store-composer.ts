@@ -1,12 +1,17 @@
+import type { SessionModelSelection } from "@pi-gui/session-driver";
+import type { BillingType } from "@pi-gui/session-driver/billing";
+import { modelLabel } from "../../contracts/model-options";
 import { randomUUID } from "node:crypto";
 import {
   isSessionBusyError,
   parseShellCommand,
+  QUEUED_MESSAGE_GONE_ERROR,
   sessionKey,
   shellDraftMode,
 } from "@pi-gui/session-driver";
 import type {
   HostUiResponse,
+  QuestionRecordOutcome,
   SessionConfig,
   SessionQueuedMessage,
   SessionRef,
@@ -23,8 +28,16 @@ import type {
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
+import type { PickerKind, SessionPicks } from "../../contracts/extension-flags";
+import type { ThreadDefault } from "../orchestration/thread-default";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
-import { composerDelivery } from "../../contracts/question-dialogs";
+import { composerDelivery, isQuestionDialog } from "../../contracts/question-dialogs";
+import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
+import { recordSendError } from "../application/action-error-scope";
+import { describeStoreError } from "../application/describe-store-error";
+import { phoneSubmitOptions } from "../remote/phone-commands";
+import { SentMessages, type SendAttempt, type SendOutcomeListener } from "./sent-messages";
+import { CardClaims, lostMessage, type CardAnswerer, type CardClaim } from "./card-claims";
 import {
   formatSessionConfigStatus,
   composerSubmitNeedsSenderView,
@@ -42,6 +55,7 @@ import {
   toSessionQueuedMessages,
   toTranscriptAttachments,
 } from "../application/app-store-utils";
+import { phoneQueueFlags } from "../remote/phone-queue-rules";
 import { isTurnStartPaused, isTurnStartWithdrawn } from "../turn-gate/turn-gate";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import type { PendingRuntimeCommandExecution } from "./extension-command-compatibility";
@@ -52,6 +66,7 @@ type ConversationMutableState = Pick<
   | "activeAssistantMessageBySession"
   | "composerAttachmentsBySession"
   | "composerDraftsBySession"
+  | "endedComposerEditsBySession"
   | "loadedTranscriptKeys"
   | "sessionCommandsBySession"
   | "sessionConfigBySession"
@@ -63,6 +78,7 @@ type ConversationDriver = Pick<
   RuntimeDriver,
   | "cancelCurrentRun"
   | "compactSession"
+  | "hasUserMessage"
   | "reloadSession"
   | "renameSession"
   | "replaceQueuedMessages"
@@ -83,16 +99,16 @@ interface ConversationOwnerHost {
     sessionRef: SessionRef,
     requestId: string,
   ): SessionExtensionDialogRecord | undefined;
-  respondToHostUiRequest(
-    sessionRef: SessionRef,
-    response: HostUiResponse,
-  ): Promise<DesktopAppState>;
+  /** Drops the card and sends the response to the runtime; rejects when the runtime does. */
+  sendHostUiResponse(sessionRef: SessionRef, response: HostUiResponse): Promise<void>;
+  /** Lets only the first answer to a question card act. */
+  readonly cardClaims: CardClaims;
   /** Answers a sidebar quick answer: the runtime first, then returns when the outcome lands. */
   answerQuickQuestion(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
-  /** Why the thread's MCP card keeps its composer from sending, if it does. */
-  mcpSendBlock(sessionRef: SessionRef): string | undefined;
   runtimeAcceptsCommands(sessionRef: SessionRef): boolean;
   closePendingQuestions(sessionRef: SessionRef): Promise<void>;
+  /** Stop's question close: every open question of the thread, a workflow lead's too. */
+  closeQuestionsForStop(sessionRef: SessionRef): Promise<void>;
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -146,6 +162,11 @@ interface ConversationOwnerHost {
     attachments: readonly ComposerAttachment[],
   ): Promise<void>;
   schedulePersistUiState(): void;
+  /** What "Default" means for this thread now. */
+  threadDefault(sessionRef: SessionRef): ThreadDefault;
+  picksOf(sessionRef: SessionRef): SessionPicks;
+  /** Saves the user's pick of one picker; `undefined` puts that picker back on Default. */
+  recordPick(sessionRef: SessionRef, picker: PickerKind, value: boolean | string | undefined): void;
   recordUserMessageRecency(sessionRef: SessionRef): boolean;
   getQueuedComposerMessages(sessionRef: SessionRef): readonly QueuedComposerMessage[];
   setQueuedComposerEditState(
@@ -167,6 +188,10 @@ interface ConversationOwnerHost {
   ): Promise<void>;
   /** The thread is in a pausing or paused tree: no message starts a run in it before Resume. */
   isThreadPaused(sessionRef: SessionRef): boolean;
+  /** True while a card shown again after the app stopped is open in the thread. */
+  hasRestoredCard(sessionRef: SessionRef): boolean;
+  /** The disk level; at "critical" a user message to an idle thread waits in the queue. */
+  diskLevel(): "normal" | "low" | "critical";
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
   /** Set while a thread that start_thread started waits for its prompt; the user's sends wait for it. */
@@ -180,9 +205,11 @@ interface ConversationOwnerHost {
 type ComposerStore = ConversationOwnerHost;
 
 export interface ConversationOwner {
+  clearAnsweredComposerDraft(sessionRef: SessionRef, sentDraft: string): Promise<DesktopAppState>;
   updateComposerDraft(
     sessionRef: SessionRef | undefined,
     composerDraft: string,
+    editedMessageId?: string,
   ): Promise<DesktopAppState>;
   addComposerAttachments(
     sessionRef: SessionRef | undefined,
@@ -206,11 +233,25 @@ export interface ConversationOwner {
     sessionRef: SessionRef | undefined,
     messageId: string,
   ): Promise<DesktopAppState>;
+  /** Replaces a queued message's text in place for the phone; the composer and its edit stay as they are. */
+  /** Ends the edit of a delivered message and keeps what the user typed and attached. */
+  overtakeEdit(sessionRef: SessionRef, messageId: string): Promise<void>;
+  replaceQueuedMessageText(
+    sessionRef: SessionRef,
+    messageId: string,
+    text: string,
+  ): Promise<DesktopAppState>;
   submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp" },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly messageId?: string;
+      readonly editedMessageId?: string;
+    },
   ): Promise<DesktopAppState>;
+  /** True when the thread has this message: being sent, accepted, queued or in its session. */
+  hasMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
   composerSubmitNeedsSenderView(sessionRef: SessionRef | undefined, textInput: string): boolean;
   /** Sends a question card: its ticked option, its typed text, or both. */
   answerQuestionCard(
@@ -219,8 +260,26 @@ export interface ConversationOwner {
       readonly requestId: string;
       readonly option?: string;
       readonly text?: string;
+      readonly withAttachments?: boolean;
       readonly untilOutcome?: boolean;
     },
+    attachmentsFrom?: SessionRef,
+  ): Promise<DesktopAppState>;
+  /** Dismisses a choice or cancels a confirmation from the window. */
+  closeQuestionCard(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
+  /** Answers or closes a card for the phone with the same effect as the window. */
+  answerCardFromPhone(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
+  /** Rejects when the runtime refuses the change. */
+  setSessionModelFromPhone(
+    sessionRef: SessionRef,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ): Promise<DesktopAppState>;
+  /** Rejects when the runtime refuses the change. */
+  setSessionThinkingLevelFromPhone(
+    sessionRef: SessionRef,
+    thinkingLevel: string,
   ): Promise<DesktopAppState>;
   /**
    * Runs an extension command for a card button. It is not a user message: nothing is added
@@ -228,6 +287,13 @@ export interface ConversationOwner {
    * extension command. Throws on failure so the caller shows one kind of error.
    */
   runExtensionCommand(sessionRef: SessionRef, command: string): Promise<DesktopAppState>;
+  submitPhoneMessage(
+    sessionRef: SessionRef,
+    text: string,
+    deliverAs: "steer" | "followUp" | undefined,
+    attachments: readonly ComposerAttachment[],
+    messageId?: string,
+  ): Promise<void>;
   submitComposerToSession(
     sessionRef: SessionRef,
     textInput: string,
@@ -240,14 +306,19 @@ export interface ConversationOwner {
       /** Runs at once when the turn gate holds the start. */
       readonly onHeld?: () => void;
       readonly sentFrom?: "phone";
+      /** The sender's id for this message; a repeat of it is not sent again. */
+      readonly messageId?: string;
     },
   ): Promise<DesktopAppState>;
   setSessionModel(
     target: WorkspaceSessionTarget,
     provider: string,
     modelId: string,
+    billing?: BillingType,
   ): Promise<DesktopAppState>;
   setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<DesktopAppState>;
+  /** Puts one picker back on Default and sets the value pi-gui would use for the thread now. */
+  setSessionDefault(target: WorkspaceSessionTarget, picker: PickerKind): Promise<DesktopAppState>;
   cancelCurrentRun(sessionRef: SessionRef | undefined): Promise<DesktopAppState>;
   sendMessageToSession(
     sessionRef: SessionRef,
@@ -279,7 +350,10 @@ export interface ConversationOwner {
 
 export function createConversationOwner(store: ConversationOwnerHost): ConversationOwner {
   return {
-    updateComposerDraft: (sessionRef, draft) => updateComposerDraft(store, sessionRef, draft),
+    updateComposerDraft: (sessionRef, draft, editedMessageId) =>
+      updateComposerDraft(store, sessionRef, draft, editedMessageId),
+    clearAnsweredComposerDraft: (sessionRef, sentDraft) =>
+      clearAnsweredComposerDraft(store, sessionRef, sentDraft),
     addComposerAttachments: (sessionRef, attachments) =>
       addComposerAttachments(store, sessionRef, attachments),
     removeComposerAttachment: (sessionRef, attachmentId) =>
@@ -291,9 +365,20 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       removeQueuedComposerMessage(store, sessionRef, messageId),
     steerQueuedComposerMessage: (sessionRef, messageId) =>
       steerQueuedComposerMessage(store, sessionRef, messageId),
+    overtakeEdit: (sessionRef, messageId) => overtakeEdit(store, sessionRef, messageId),
+    replaceQueuedMessageText: (sessionRef, messageId, text) =>
+      replaceQueuedMessageText(store, sessionRef, messageId, text),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
+    hasMessage: (sessionRef, messageId) => hasMessage(store, sessionRef, messageId),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
-    answerQuestionCard: (sessionRef, answer) => answerQuestionCard(store, sessionRef, answer),
+    answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
+      answerQuestionCard(store, sessionRef, answer, attachmentsFrom),
+    closeQuestionCard: (sessionRef, response) => closeQuestionCard(store, sessionRef, response),
+    answerCardFromPhone: (sessionRef, answer) => answerCardFromPhone(store, sessionRef, answer),
+    setSessionModelFromPhone: (sessionRef, provider, modelId, billing) =>
+      setSessionModelFromPhone(store, sessionRef, provider, modelId, billing),
+    setSessionThinkingLevelFromPhone: (sessionRef, thinkingLevel) =>
+      setSessionThinkingLevelFromPhone(store, sessionRef, thinkingLevel),
     composerSubmitNeedsSenderView: (sessionRef, text) =>
       sessionRef
         ? composerSubmitNeedsSenderView(
@@ -302,12 +387,15 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
             store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)),
           )
         : text.trimStart().startsWith("/"),
+    submitPhoneMessage: (sessionRef, text, deliverAs, attachments, messageId) =>
+      submitPhoneMessage(store, sessionRef, text, deliverAs, attachments, messageId),
     submitComposerToSession: (sessionRef, text, attachments, options) =>
       submitComposerToSession(store, sessionRef, text, attachments, options),
-    setSessionModel: (target, provider, modelId) =>
-      setSessionModel(store, target, provider, modelId),
+    setSessionModel: (target, provider, modelId, billing) =>
+      setSessionModel(store, target, provider, modelId, billing),
     setSessionThinkingLevel: (sessionRef, thinkingLevel) =>
       setSessionThinkingLevel(store, sessionRef, thinkingLevel),
+    setSessionDefault: (target, picker) => setSessionDefault(store, target, picker),
     cancelCurrentRun: (sessionRef) => cancelCurrentRun(store, sessionRef),
     sendMessageToSession: (sessionRef, text, attachments, options) =>
       sendMessageToSession(store, sessionRef, text, attachments, options),
@@ -322,13 +410,41 @@ async function updateComposerDraft(
   store: ComposerStore,
   sessionRef: SessionRef | undefined,
   composerDraft: string,
+  editedMessageId?: string,
 ): Promise<DesktopAppState> {
   await store.initialize();
   if (!sessionRef || !store.sessionFromState(sessionRef)) {
     return store.emit();
   }
-  store.setComposerDraftForSession(sessionRef, composerDraft, "persist");
+  // A save of an edit that a delivery overtook must not drop the draft from before the edit.
+  const ended =
+    editedMessageId === undefined
+      ? undefined
+      : store.conversationState.endedComposerEditsBySession.get(sessionKey(sessionRef));
+  const draft =
+    ended?.overtaken && ended.messageId === editedMessageId
+      ? overtakenDraft(ended, composerDraft)
+      : composerDraft;
+  store.setComposerDraftForSession(sessionRef, draft, "persist");
   store.clearConversationError();
+  store.schedulePersistUiState();
+  return store.emit();
+}
+
+async function clearAnsweredComposerDraft(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  sentDraft: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  if (
+    !store.sessionFromState(sessionRef) ||
+    (store.conversationState.composerDraftsBySession.get(sessionKey(sessionRef)) ?? "") !==
+      sentDraft
+  ) {
+    return store.emit();
+  }
+  store.setComposerDraftForSession(sessionRef, "", "persist");
   store.schedulePersistUiState();
   return store.emit();
 }
@@ -396,8 +512,11 @@ async function editQueuedComposerMessage(
     return store.emit();
   }
 
+  store.conversationState.endedComposerEditsBySession.delete(key);
   store.setQueuedComposerEditState(sessionRef, {
     messageId,
+    queuedText: message.text,
+    queuedAttachmentIds: message.attachments.map((attachment) => attachment.id),
     restoreDraft: currentDraft || store.conversationState.composerDraftsBySession.get(key) || "",
     restoreAttachments: cloneComposerAttachments(
       store.conversationState.composerAttachmentsBySession.get(key) ?? [],
@@ -447,6 +566,79 @@ async function cancelQueuedComposerEdit(
     clearLastError: true,
     markSelectedSessionViewed: false,
   });
+}
+
+/** What the composer shows after a delivery took the edited message: nothing typed is lost. */
+function overtakenDraft(edit: QueuedComposerEditState, text: string): string {
+  if (text.trim() === edit.queuedText.trim()) return edit.restoreDraft;
+  return [text, edit.restoreDraft].filter((part) => part.trim() !== "").join("\n\n");
+}
+
+async function keepLateEdit(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  edit: QueuedComposerEditState,
+  text: string,
+  attachments: readonly ComposerAttachment[],
+): Promise<void> {
+  const key = sessionKey(sessionRef);
+  // The delivered message's attachments are gone; those from before the edit come back.
+  const dropped = new Set([
+    ...edit.queuedAttachmentIds,
+    ...edit.restoreAttachments.map((attachment) => attachment.id),
+  ]);
+  const next = cloneComposerAttachments([
+    ...edit.restoreAttachments,
+    ...attachments.filter((attachment) => !dropped.has(attachment.id)),
+  ]);
+  if (store.getQueuedComposerEditState(sessionRef)?.messageId === edit.messageId) {
+    store.setQueuedComposerEditState(sessionRef, undefined);
+  }
+  store.conversationState.endedComposerEditsBySession.set(key, { ...edit, overtaken: true });
+  store.setComposerDraftForSession(sessionRef, overtakenDraft(edit, text), "queued-message-edit");
+  if (next.length > 0) {
+    store.conversationState.composerAttachmentsBySession.set(key, next);
+  } else {
+    store.conversationState.composerAttachmentsBySession.delete(key);
+  }
+  await store.persistComposerAttachments(key, next);
+}
+
+/** The open edit of a message, or the one a queue update already ended. */
+function editOfMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+): QueuedComposerEditState | undefined {
+  const open = store.getQueuedComposerEditState(sessionRef);
+  if (open?.messageId === messageId) return open;
+  return endedEditOf(store, sessionRef, messageId);
+}
+
+function endedEditOf(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+): QueuedComposerEditState | undefined {
+  const ended = store.conversationState.endedComposerEditsBySession.get(sessionKey(sessionRef));
+  return ended?.messageId === messageId ? ended : undefined;
+}
+
+async function overtakeEdit(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+): Promise<void> {
+  const edit = editOfMessage(store, sessionRef, messageId);
+  if (!edit || edit.overtaken) return;
+  const key = sessionKey(sessionRef);
+  await keepLateEdit(
+    store,
+    sessionRef,
+    edit,
+    store.conversationState.composerDraftsBySession.get(key) ?? "",
+    store.conversationState.composerAttachmentsBySession.get(key) ?? [],
+  );
 }
 
 async function removeQueuedComposerMessage(
@@ -544,6 +736,33 @@ async function steerQueuedComposerMessage(
   });
 }
 
+async function replaceQueuedMessageText(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+  text: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  if (!store.sessionFromState(sessionRef)) return store.emit();
+  await serializeQueueWrite(store, sessionRef, () => {
+    const current = store.getQueuedComposerMessages(sessionRef);
+    const existing = current.find((message) => message.id === messageId);
+    if (!existing) throw new Error("The queued message is gone.");
+    if (!phoneQueueFlags(existing).canEdit) {
+      throw new Error("This message cannot be edited on the phone.");
+    }
+    const next = replaceQueuedComposerMessage(current, messageId, {
+      ...existing,
+      text: text.trim(),
+      updatedAt: new Date().toISOString(),
+    });
+    return store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next), {
+      editedMessageId: messageId,
+    });
+  });
+  return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+}
+
 async function submitComposer(
   store: ComposerStore,
   sessionRef: SessionRef | undefined,
@@ -551,6 +770,9 @@ async function submitComposer(
   options: {
     readonly deliverAs?: "steer" | "followUp";
     readonly allowCommands?: boolean;
+    readonly messageId?: string;
+    /** The queued message the sender was editing when it pressed Enter. */
+    readonly editedMessageId?: string;
   } = {},
 ): Promise<DesktopAppState> {
   await store.initialize();
@@ -562,26 +784,33 @@ async function submitComposer(
     return store.emit();
   }
   if (!sessionRef || !store.sessionFromState(sessionRef)) {
-    return store.withError("Create or select a session before sending a message.");
+    const error = "Create or select a session before sending a message.";
+    recordSendError(error);
+    return store.withError(error);
   }
-  // Only the person's own composer is held back; a message from another thread or a schedule
-  // goes through submitComposerToSession, so a thread waiting on a worker cannot deadlock.
-  const blocked = store.mcpSendBlock(sessionRef);
-  if (blocked) {
-    store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
-    return store.withSessionError(sessionRef, blocked);
+  const ended = store.conversationState.endedComposerEditsBySession?.get(sessionKey(sessionRef));
+  if (ended?.overtaken && ended.messageId === options.editedMessageId) {
+    await keepLateEdit(store, sessionRef, ended, textInput, attachments);
+    return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
   }
   // A slash command needs the thread's commands from a ready pi. Refuse it instead of waiting,
   // so it never holds the window queue; the text stays for the user to send again.
   if (text.startsWith("/") && !store.runtimeAcceptsCommands(sessionRef)) {
     store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
+    recordSendError(SLASH_COMMAND_BEFORE_READY_ERROR);
     return store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
   }
 
-  return submitComposerToSession(store, sessionRef, textInput, attachments, {
+  let sendError: string | undefined;
+  const state = await submitComposerToSession(store, sessionRef, textInput, attachments, {
     ...options,
     userSubmit: true,
+    onOutcome: (error) => {
+      sendError = error;
+    },
   });
+  if (sendError !== undefined) recordSendError(sendError);
+  return state;
 }
 
 const queueWrites = new WeakMap<ComposerStore, Map<string, Promise<unknown>>>();
@@ -614,27 +843,93 @@ function serializeQueueWrite<T>(
   return result;
 }
 
-async function submitComposerToSession(
+const sentMessages = new WeakMap<ComposerStore, SentMessages>();
+
+function sentMessagesOf(store: ComposerStore): SentMessages {
+  let sent = sentMessages.get(store);
+  if (!sent) {
+    sent = new SentMessages();
+    sentMessages.set(store, sent);
+  }
+  return sent;
+}
+
+async function hasMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+): Promise<boolean> {
+  return (
+    sentMessagesOf(store).has(sessionRef, messageId) ||
+    store.getQueuedComposerMessages(sessionRef).some((message) => message.id === messageId) ||
+    store.driver.hasUserMessage(sessionRef, messageId)
+  );
+}
+
+interface SubmitOptions {
+  readonly deliverAs?: "steer" | "followUp";
+  readonly allowCommands?: boolean;
+  /** Set for the user's own composer submit, never for a message from another agent. */
+  readonly userSubmit?: boolean;
+  /** The person's own action that is not a composer submit; it skips the turn gate only. */
+  readonly startedBy?: "user";
+  readonly onHeld?: () => void;
+  /** Text typed on a question card: it leaves the composer's draft, attachments and edit alone. */
+  readonly cardText?: { readonly closesQuestions: boolean };
+  /**
+   * A message from the paired phone. It is a plain user message that leaves the composer's
+   * draft, attachments and queued edit alone, and it never restores an archived thread.
+   */
+  readonly sentFrom?: "phone";
+  readonly messageId?: string;
+  readonly editedMessageId?: string;
+  /** Told once whether the message was taken, without waiting for the reply to end. */
+  readonly onOutcome?: SendOutcomeListener;
+}
+
+/** Resolves once the phone's message is taken, and rejects with the reason when it is not. */
+function submitPhoneMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  text: string,
+  deliverAs: "steer" | "followUp" | undefined,
+  attachments: readonly ComposerAttachment[],
+  messageId?: string,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    submitComposerToSession(store, sessionRef, text, attachments, {
+      ...phoneSubmitOptions(deliverAs, messageId),
+      onOutcome: (error) => (error === undefined ? resolve() : reject(new Error(error))),
+    }).catch((error: unknown) => {
+      console.error("[main] phone message failed", error);
+    });
+  });
+}
+
+function submitComposerToSession(
   store: ComposerStore,
   sessionRef: SessionRef,
   textInput: string,
   attachments: readonly ComposerAttachment[],
-  options: {
-    readonly deliverAs?: "steer" | "followUp";
-    readonly allowCommands?: boolean;
-    /** Set for the user's own composer submit, never for a message from another agent. */
-    readonly userSubmit?: boolean;
-    /** The person's own action that is not a composer submit; it skips the turn gate only. */
-    readonly startedBy?: "user";
-    readonly onHeld?: () => void;
-    /** Text typed on a question card: it leaves the composer's draft, attachments and edit alone. */
-    readonly cardText?: { readonly closesQuestions: boolean };
-    /**
-     * A message from the paired phone. It is a plain user message that leaves the composer's
-     * draft, attachments and queued edit alone, and it never restores an archived thread.
-     */
-    readonly sentFrom?: "phone";
-  } = {},
+  options: SubmitOptions = {},
+): Promise<DesktopAppState> {
+  return sentMessagesOf(store).once(
+    sessionRef,
+    options.messageId,
+    (attempt) => sendComposerSubmit(store, sessionRef, textInput, attachments, options, attempt),
+    () => store.emit(),
+    options.onOutcome,
+  );
+}
+
+/** Every path that leaves the message unsent calls `attempt.failed()` or throws. */
+async function sendComposerSubmit(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  textInput: string,
+  attachments: readonly ComposerAttachment[],
+  options: SubmitOptions,
+  attempt: SendAttempt,
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
   const cardText = options.cardText;
@@ -647,6 +942,19 @@ async function submitComposerToSession(
   if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
     await store.ensureSessionReady(sessionRef, { refreshCommands: text.startsWith("/") });
   }
+  // Read with no await before the act it guards: a delivery can land in any of them.
+  const lateEdit = (): QueuedComposerEditState | undefined =>
+    options.editedMessageId === undefined
+      ? undefined
+      : endedEditOf(store, sessionRef, options.editedMessageId);
+  const handBack = async (edit: QueuedComposerEditState): Promise<DesktopAppState> => {
+    await keepLateEdit(store, sessionRef, edit, textInput, attachments);
+    attempt.failed();
+    return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+  };
+  // Before any command: a late Enter runs none.
+  const late = lateEdit();
+  if (late) return handBack(late);
   const runtime = store.runtimeForWorkspace(sessionRef.workspaceId);
   const sessionCommands =
     store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)) ?? [];
@@ -657,7 +965,10 @@ async function submitComposerToSession(
   if (!keepsComposer && shellDraftMode(text) !== undefined) {
     if (options.userSubmit !== true) throw new Error(SHELL_FROM_AGENT_ERROR);
     // Nothing to run: nothing is sent and the draft stays.
-    if (!shell) return store.emit();
+    if (!shell) {
+      attempt.failed();
+      return store.emit();
+    }
   }
   const runtimeSlashCommand =
     allowCommands && hasRuntimeSlashCommand(text, runtime, sessionCommands);
@@ -666,7 +977,20 @@ async function submitComposerToSession(
     : undefined;
 
   if (allowCommands && text.startsWith("/") && !runtimeSlashCommand) {
-    const handled = await runComposerCommand(store, sessionRef, text, textInput);
+    const handled = await runComposerCommand(
+      store,
+      sessionRef,
+      text,
+      textInput,
+      attempt,
+      options.editedMessageId,
+    ).catch(async (error: unknown) => {
+      const lateDuringCommand = lateEdit();
+      if (lateDuringCommand) {
+        await keepLateEdit(store, sessionRef, lateDuringCommand, textInput, attachments);
+      }
+      throw error;
+    });
     if (handled) {
       return handled;
     }
@@ -682,7 +1006,11 @@ async function submitComposerToSession(
   }
   let isRunning = selectedSession?.status === "running";
   // A paused tree starts nothing before Resume: every message waits in the queue.
-  let paused = store.isThreadPaused(sessionRef);
+  // A card shown again holds every message behind it: the driver's queue keeps it until then.
+  let paused =
+    store.isThreadPaused(sessionRef) ||
+    store.diskLevel() === "critical" ||
+    store.hasRestoredCard(sessionRef);
   // An agent's start of an idle thread waits for its turn at the gate; the thread is untouched meanwhile.
   let passedTurnGate = false;
   if (
@@ -697,15 +1025,29 @@ async function submitComposerToSession(
       passedTurnGate = true;
       isRunning = store.sessionFromState(sessionRef)?.status === "running";
     } catch (error) {
-      if (isTurnStartWithdrawn(error)) return store.emit();
+      if (isTurnStartWithdrawn(error)) {
+        attempt.failed();
+        return store.emit();
+      }
       if (!isTurnStartPaused(error)) throw error;
       paused = true;
     }
+  }
+  // The delivery can land during the waits above, so look again.
+  const lateAfterWaits = lateEdit();
+  if (lateAfterWaits) {
+    if (passedTurnGate) store.releaseTurn(sessionRef);
+    return handBack(lateAfterWaits);
   }
   const editingState = keepsComposer ? undefined : store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
   let sentAsPrompt = false;
   let draftCleared = false;
+  let taken = false;
+  const markTaken = () => {
+    taken = true;
+    attempt.taken();
+  };
   try {
     if (resolvedRuntimeSlashCommand) {
       const learnedCompatibility = store.getLearnedRuntimeCommandCompatibility(
@@ -722,6 +1064,7 @@ async function submitComposerToSession(
         }
         store.setComposerDraftForSession(sessionRef, textInput, "command");
         store.publishComposerAttachments(sessionRef, attachments);
+        attempt.failed(learnedCompatibility.message);
         return store.withSessionError(sessionRef, learnedCompatibility.message);
       }
 
@@ -743,6 +1086,14 @@ async function submitComposerToSession(
           ? false
           : delivery.closesQuestions;
       await serializeQueueWrite(store, sessionRef, async () => {
+        if (
+          editingState &&
+          !store
+            .getQueuedComposerMessages(sessionRef)
+            .some((message) => message.id === editingState.messageId)
+        ) {
+          throw new Error(QUEUED_MESSAGE_GONE_ERROR);
+        }
         const nextMessage = buildQueuedComposerMessage({
           existing: editingState
             ? store
@@ -752,6 +1103,7 @@ async function submitComposerToSession(
           text,
           attachments: shell ? [] : attachments,
           mode: deliverAs,
+          ...(options.messageId ? { id: options.messageId } : {}),
           ...(cardText ? { literal: true } : {}),
           ...(sentFrom ? { sentFrom } : {}),
         });
@@ -777,14 +1129,17 @@ async function submitComposerToSession(
           deliverAs === "steer"
             ? nextSessionQueuedMessages.find((message) => message.id === nextMessage.id)
             : undefined;
-        if (optimisticSteerMessage) {
+        const showSteer = () => {
+          if (!optimisticSteerMessage) return;
           appendQueuedUserMessage(
             store.conversationState.transcriptCache,
             sessionRef,
             optimisticSteerMessage,
           );
           store.publishSelectedTranscriptFor(sessionRef);
-        }
+        };
+        // An edit's row may be the delivered one, so it changes only once the driver took the edit.
+        if (!editingState) showSteer();
         store.recordUserMessageRecency(sessionRef);
         store.noteQueuedTurn(
           nextMessage.id,
@@ -794,7 +1149,10 @@ async function submitComposerToSession(
         // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
         await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages, {
           restoresArchived,
+          ...(editingState ? { editedMessageId: editingState.messageId } : {}),
         });
+        markTaken();
+        if (editingState) showSteer();
       });
       if (closesQuestions) {
         // The reply is queued already, so a failure here must not hand the draft back.
@@ -829,7 +1187,10 @@ async function submitComposerToSession(
           keepsComposer,
           literal: cardText !== undefined,
           ...(sentFrom ? { sentFrom } : {}),
+          ...(options.messageId ? { messageId: options.messageId } : {}),
+          onAccepted: markTaken,
         });
+        markTaken();
       } catch (error) {
         // The app showed the thread idle while pi still runs its turn: queue like a running thread.
         if (
@@ -846,6 +1207,13 @@ async function submitComposerToSession(
     const runtimeCommandOutcome = resolvedRuntimeSlashCommand
       ? store.finishRuntimeCommandExecution(sessionRef)
       : undefined;
+    // The command turned out to need a terminal, so it did not run.
+    if (runtimeCommandOutcome?.blockedMessage) {
+      attempt.failed(runtimeCommandOutcome.blockedMessage);
+    } else {
+      // Only now is an extension command known to have run; a failure past here is not a failed send.
+      markTaken();
+    }
     if (runtimeSlashCommand) {
       await store.refreshSessionCommandsFor(sessionRef);
     }
@@ -860,8 +1228,12 @@ async function submitComposerToSession(
     }
     // The message was taken and its run was cut off with the process. The crash handler already
     // moved the queue into the composer, so handing the sent text back would replace that draft.
-    // Card text still throws, so its card stays open.
-    if (sentAsPrompt && store.consumeInterruptedRun(sessionRef) && !cardText) return store.emit();
+    // A shell command reports no accept. Card text still throws, so its card stays open.
+    const interrupted = sentAsPrompt && store.consumeInterruptedRun(sessionRef);
+    if (interrupted && (taken || shell) && !cardText) return store.emit();
+    if (editingState && error instanceof Error && error.message === QUEUED_MESSAGE_GONE_ERROR) {
+      return handBack(editingState);
+    }
     if (keepsComposer) {
       // The composer was never touched, so there is nothing to hand back.
     } else if (resolvedRuntimeSlashCommand?.source === "extension") {
@@ -891,6 +1263,7 @@ async function submitComposerToSession(
       removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
     }
     if (cardText) throw error;
+    if (!taken) attempt.failed(describeStoreError(error));
     return store.withSessionError(sessionRef, error);
   }
 }
@@ -900,35 +1273,195 @@ function deliverCardText(
   store: ComposerStore,
   sessionRef: SessionRef,
   text: string,
+  attachments: readonly ComposerAttachment[],
   options: { readonly closesQuestions: boolean },
 ): Promise<DesktopAppState> {
-  return submitComposerToSession(store, sessionRef, text, [], {
+  return submitComposerToSession(store, sessionRef, text, attachments, {
     userSubmit: true,
     allowCommands: false,
     cardText: options,
   });
 }
 
+type CardAnswer = {
+  readonly requestId: string;
+  readonly option?: string;
+  readonly text?: string;
+  readonly withAttachments?: boolean;
+  readonly untilOutcome?: boolean;
+};
+type CardOutcome =
+  | { readonly state: DesktopAppState; readonly refused?: string }
+  | { readonly lost: CardClaim | undefined };
+interface CardAttempt {
+  refused?: string;
+}
+
+async function respondToCard(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  response: HostUiResponse,
+  attempt: CardAttempt,
+): Promise<DesktopAppState> {
+  try {
+    await store.sendHostUiResponse(sessionRef, response);
+  } catch (error) {
+    attempt.refused = error instanceof Error ? error.message : String(error);
+    return store.withError(error);
+  }
+  return store.refreshState({ clearLastError: true });
+}
+
+function responseOutcome(response: HostUiResponse): QuestionRecordOutcome {
+  if ("value" in response) return { type: "picked", option: response.value };
+  if ("confirmed" in response) {
+    return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
+  }
+  return response.replied ? { type: "replied" } : { type: "closed" };
+}
+
+const cardKey = (sessionRef: SessionRef, requestId: string) =>
+  `${sessionKey(sessionRef)}:${requestId}`;
+
 async function answerQuestionCard(
   store: ComposerStore,
   sessionRef: SessionRef,
-  answer: {
-    readonly requestId: string;
-    readonly option?: string;
-    readonly text?: string;
-    readonly untilOutcome?: boolean;
-  },
+  answer: CardAnswer,
+  attachmentsFrom?: SessionRef,
 ): Promise<DesktopAppState> {
+  const outcome = await answerCardAs(store, sessionRef, answer, attachmentsFrom, "desktop");
+  if ("state" in outcome) return outcome.state;
+  if (answer.text?.trim() || answer.withAttachments === true) {
+    throw new Error(CARD_CLOSED_ERROR);
+  }
+  return store.refreshState({ clearLastError: true });
+}
+
+async function closeQuestionCard(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  response: HostUiResponse,
+): Promise<DesktopAppState> {
+  const dialog = store.pendingDialog(sessionRef, response.requestId);
+  if (dialog && !isQuestionDialog(dialog)) return respondToCard(store, sessionRef, response, {});
+  const outcome = await closeCardAs(store, sessionRef, response, "desktop");
+  return "state" in outcome ? outcome.state : store.refreshState({ clearLastError: true });
+}
+
+async function closeCardAs(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  response: HostUiResponse,
+  by: CardAnswerer,
+): Promise<CardOutcome> {
+  const { requestId } = response;
+  const dialog = store.pendingDialog(sessionRef, requestId);
+  const key = cardKey(sessionRef, requestId);
+  if (!dialog || !isQuestionDialog(dialog)) return { lost: store.cardClaims.decided(key) };
+  const lost = store.cardClaims.take(key, {
+    by,
+    outcome: responseOutcome(response),
+  });
+  if (lost) return { lost };
+  const attempt: CardAttempt = {};
+  try {
+    const state = await respondToCard(store, sessionRef, response, attempt);
+    return { state, ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}) };
+  } finally {
+    finishAttempt(store, sessionRef, requestId, attempt);
+  }
+}
+
+function finishAttempt(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  requestId: string,
+  attempt: CardAttempt,
+): void {
+  const key = cardKey(sessionRef, requestId);
+  if (attempt.refused !== undefined || store.pendingDialog(sessionRef, requestId)) {
+    store.cardClaims.release(key);
+  } else {
+    store.cardClaims.finish(key);
+  }
+}
+
+async function answerCardFromPhone(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  answer: PhoneCardAnswer,
+): Promise<CardAnswerResult> {
+  const { requestId } = answer;
+  const key = cardKey(sessionRef, requestId);
+  try {
+    await store.initialize();
+    const dialog = store.pendingDialog(sessionRef, requestId);
+    if (!dialog) return { ok: false, error: lostMessage(store.cardClaims.decided(key)) };
+    if (dialog.kind !== "select" && dialog.kind !== "confirm") {
+      return { ok: false, error: "This is not a card." };
+    }
+    let outcome: CardOutcome;
+    if ("dismiss" in answer) {
+      outcome = await closeCardAs(
+        store,
+        sessionRef,
+        dialog.kind === "select" ? { requestId, cancelled: true } : { requestId, confirmed: false },
+        "phone",
+      );
+    } else {
+      const labels = dialog.kind === "select" ? dialog.options : ["Confirm"];
+      const option = answer.option === undefined ? undefined : labels[answer.option];
+      if (answer.option !== undefined && option === undefined) {
+        return { ok: false, error: "Unknown option." };
+      }
+      outcome = await answerCardAs(
+        store,
+        sessionRef,
+        {
+          requestId,
+          ...(option !== undefined ? { option } : {}),
+          ...(answer.text !== undefined ? { text: answer.text } : {}),
+        },
+        undefined,
+        "phone",
+      );
+    }
+    if ("lost" in outcome) return { ok: false, error: lostMessage(outcome.lost) };
+    if (outcome.refused !== undefined) return { ok: false, error: outcome.refused };
+    if (!store.pendingDialog(sessionRef, requestId)) return { ok: true };
+    return {
+      ok: false,
+      error:
+        store.conversationState.sessionErrorsBySession.get(sessionKey(sessionRef))?.message ??
+        "The answer did not reach the thread.",
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function answerCardAs(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  answer: CardAnswer,
+  attachmentsFrom: SessionRef | undefined,
+  by: CardAnswerer,
+): Promise<CardOutcome> {
   await store.initialize();
   const { requestId, option } = answer;
   const text = answer.text?.trim() || undefined;
+  const key = cardKey(sessionRef, requestId);
   const dialog = store.pendingDialog(sessionRef, requestId);
   if (!dialog || (dialog.kind !== "select" && dialog.kind !== "confirm")) {
-    return store.refreshState({ clearLastError: true });
+    return { lost: store.cardClaims.decided(key) };
   }
   if (option !== undefined) {
     const known = dialog.kind === "select" ? dialog.options.includes(option) : option === "Confirm";
-    if (!known) return store.withError(new Error(`"${option}" is not an option of this card.`));
+    if (!known) {
+      return {
+        state: await store.withError(new Error(`"${option}" is not an option of this card.`)),
+      };
+    }
   }
   const running = store.sessionFromState(sessionRef)?.status === "running";
   const pick: HostUiResponse | undefined =
@@ -938,55 +1471,108 @@ async function answerQuestionCard(
         ? { requestId, value: option }
         : { requestId, confirmed: true };
 
-  if (pick) {
-    if (!text && answer.untilOutcome) return store.answerQuickQuestion(sessionRef, pick);
-    if (!text) return store.respondToHostUiRequest(sessionRef, pick);
-    if (dialog.kind === "select" && dialog.takesNote === true) {
-      return store.respondToHostUiRequest(sessionRef, { ...pick, note: text });
-    }
-    if (running) {
-      // The card is answered only once its text is in the turn, so a refused write leaves it open.
-      const failed = await tryDeliverCardText(store, sessionRef, text, false);
-      if (failed) return failed;
-      return store.respondToHostUiRequest(sessionRef, pick);
-    }
-    await store.respondToHostUiRequest(sessionRef, pick);
-    return (
-      (await tryDeliverCardText(store, sessionRef, text, false)) ??
-      store.refreshState({ clearLastError: true })
+  const attachments = attachmentsFrom
+    ? [
+        ...(store.conversationState.composerAttachmentsBySession.get(sessionKey(attachmentsFrom)) ??
+          []),
+      ]
+    : [];
+  const note = pick && dialog.kind === "select" && dialog.takesNote === true ? text : undefined;
+  const messageText = note ? "" : (text ?? "");
+  const hasMessage = messageText !== "" || attachments.length > 0;
+  const deliver = (closesQuestions: boolean) =>
+    tryDeliverCardText(
+      store,
+      sessionRef,
+      messageText,
+      attachments,
+      attachmentsFrom,
+      closesQuestions,
     );
-  }
 
-  if (!text) return store.refreshState({ clearLastError: true });
-  const close = () =>
-    store.pendingDialog(sessionRef, requestId)
-      ? store.respondToHostUiRequest(sessionRef, { requestId, cancelled: true })
-      : store.refreshState({ clearLastError: true });
-  if (running) {
-    const failed = await tryDeliverCardText(store, sessionRef, text, true);
-    if (failed) return failed;
-    return close();
+  const attempt: CardAttempt = {};
+  const runCardAnswer = async (): Promise<DesktopAppState> => {
+    if (pick) {
+      const answerPick = () =>
+        note
+          ? respondToCard(store, sessionRef, { ...pick, note }, attempt)
+          : !text && answer.untilOutcome
+            ? store.answerQuickQuestion(sessionRef, pick)
+            : respondToCard(store, sessionRef, pick, attempt);
+      if (!hasMessage) return answerPick();
+      if (running) {
+        // The card is answered only once its text is in the turn, so a refused write leaves it open.
+        const failed = await deliver(false);
+        if (failed) return failed;
+        return answerPick();
+      }
+      await answerPick();
+      return (await deliver(false)) ?? store.refreshState({ clearLastError: true });
+    }
+
+    const close = () =>
+      store.pendingDialog(sessionRef, requestId)
+        ? respondToCard(store, sessionRef, { requestId, cancelled: true, replied: true }, attempt)
+        : store.refreshState({ clearLastError: true });
+    if (running) {
+      const failed = await deliver(true);
+      if (failed) return failed;
+      return close();
+    }
+    await close();
+    return (await deliver(false)) ?? store.refreshState({ clearLastError: true });
+  };
+
+  if (!pick && !hasMessage) return { state: await store.refreshState({ clearLastError: true }) };
+  const lost = store.cardClaims.take(key, {
+    by,
+    outcome: option !== undefined ? { type: "picked", option } : { type: "replied" },
+  });
+  if (lost) return { lost };
+  try {
+    const state = await runCardAnswer();
+    return { state, ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}) };
+  } finally {
+    finishAttempt(store, sessionRef, requestId, attempt);
   }
-  await close();
-  return (
-    (await tryDeliverCardText(store, sessionRef, text, false)) ??
-    store.refreshState({ clearLastError: true })
-  );
 }
 
-/** Delivers a card's text; a failure becomes the thread's error and is returned, else undefined. */
+/** Delivers a card's message; a failure becomes the thread's error and is returned, else undefined. */
 async function tryDeliverCardText(
   store: ComposerStore,
   sessionRef: SessionRef,
   text: string,
+  attachments: readonly ComposerAttachment[],
+  attachmentsFrom: SessionRef | undefined,
   closesQuestions: boolean,
 ): Promise<DesktopAppState | undefined> {
   try {
-    await deliverCardText(store, sessionRef, text, { closesQuestions });
-    return undefined;
+    await deliverCardText(store, sessionRef, text, attachments, { closesQuestions });
   } catch (error) {
     return store.withSessionError(sessionRef, error);
   }
+  if (attachmentsFrom && attachments.length > 0) {
+    await removeDeliveredAttachments(store, attachmentsFrom, attachments);
+  }
+  return undefined;
+}
+
+async function removeDeliveredAttachments(
+  store: ComposerStore,
+  from: SessionRef,
+  delivered: readonly ComposerAttachment[],
+): Promise<void> {
+  const key = sessionKey(from);
+  const ids = new Set(delivered.map((attachment) => attachment.id));
+  const existing = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
+  const next = existing.filter((attachment) => !ids.has(attachment.id));
+  if (next.length > 0) {
+    store.conversationState.composerAttachmentsBySession.set(key, next);
+  } else {
+    store.conversationState.composerAttachmentsBySession.delete(key);
+  }
+  store.publishComposerAttachments(from, next);
+  await store.persistComposerAttachments(key, next);
 }
 
 async function runExtensionCommand(
@@ -1043,15 +1629,77 @@ async function setSessionModel(
   target: WorkspaceSessionTarget,
   provider: string,
   modelId: string,
+  billing: BillingType | undefined,
 ): Promise<DesktopAppState> {
   await store.initialize();
-  const sessionRef = toSessionRef(target);
-  const key = sessionKey(sessionRef);
+  return store.withErrorHandling(() =>
+    applySessionModel(store, toSessionRef(target), provider, modelId, billing),
+  );
+}
 
-  return store.withErrorHandling(async () => {
-    await store.driver.setSessionModel(sessionRef, { provider, modelId });
-    syncSessionConfig(store, key, { provider, modelId });
-    return finishSessionChange(store, sessionRef, key, `Model set to ${provider}:${modelId}`);
+async function setSessionModelFromPhone(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  provider: string,
+  modelId: string,
+  billing: BillingType | undefined,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  return applySessionModel(store, sessionRef, provider, modelId, billing);
+}
+
+async function applySessionModel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  provider: string,
+  modelId: string,
+  billing?: BillingType,
+): Promise<DesktopAppState> {
+  const key = sessionKey(sessionRef);
+  const label = await changeSessionModel(store, sessionRef, { provider, modelId }, billing);
+  return finishSessionChange(store, sessionRef, key, `Model set to ${label}`);
+}
+
+/** Each thread's effort asked last, while its driver call is pending; no `effort` is Default. */
+const askedEfforts = new Map<string, Pick<SessionPicks, "effort">>();
+
+/** Each thread's last model Default that made no driver call; a pick started before it is not recorded. */
+const uncalledDefaults = new Map<string, symbol>();
+
+/** Sets the model the user picked and returns its name. */
+async function changeSessionModel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  model: { provider: string; modelId: string },
+  billing: BillingType | undefined,
+): Promise<string> {
+  const key = sessionKey(sessionRef);
+  const before = uncalledDefaults.get(key);
+  const label = await applyModel(store, sessionRef, [
+    { ...model, ...(billing ? { billing } : {}) },
+  ]);
+  if (uncalledDefaults.get(key) === before) store.recordPick(sessionRef, "model", true);
+  return label;
+}
+
+/**
+ * Sets the first model the driver accepts, with the picked effort, which a model change would
+ * otherwise reset. Returns the name of the model set.
+ */
+async function applyModel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  models: readonly SessionModelSelection[],
+): Promise<string> {
+  const [selection, ...fallbacks] = models as [SessionModelSelection, ...SessionModelSelection[]];
+  const config = await store.driver.setSessionModel(sessionRef, selection, {
+    fallbacks,
+    thinkingLevel: (askedEfforts.get(sessionKey(sessionRef)) ?? store.picksOf(sessionRef)).effort,
+  });
+  store.conversationState.sessionConfigBySession.set(sessionKey(sessionRef), config);
+  return modelLabel(store.runtimeForWorkspace(sessionRef.workspaceId), {
+    ...selection,
+    ...config,
   });
 }
 
@@ -1061,12 +1709,78 @@ async function setSessionThinkingLevel(
   thinkingLevel: string,
 ): Promise<DesktopAppState> {
   await store.initialize();
-  const key = sessionKey(sessionRef);
+  return store.withErrorHandling(() => applySessionThinkingLevel(store, sessionRef, thinkingLevel));
+}
+
+async function setSessionDefault(
+  store: ComposerStore,
+  target: WorkspaceSessionTarget,
+  picker: PickerKind,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  const sessionRef = toSessionRef(target);
   return store.withErrorHandling(async () => {
-    await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
-    syncSessionConfig(store, key, { thinkingLevel });
-    return finishSessionChange(store, sessionRef, key, `Thinking set to ${thinkingLevel}`);
+    const key = sessionKey(sessionRef);
+    let line: string | undefined;
+    if (picker === "effort") {
+      const level = await changeSessionThinking(store, sessionRef, undefined);
+      line = `Thinking set to Default (${level})`;
+    } else {
+      const { models } = store.threadDefault(sessionRef);
+      if (models.length > 0) {
+        line = `Model set to Default (${await applyModel(store, sessionRef, models)})`;
+      } else {
+        uncalledDefaults.set(key, Symbol());
+      }
+      store.recordPick(sessionRef, "model", undefined);
+    }
+    if (line) return finishSessionChange(store, sessionRef, key, line);
+    return store.emit();
   });
+}
+
+async function setSessionThinkingLevelFromPhone(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  thinkingLevel: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  return applySessionThinkingLevel(store, sessionRef, thinkingLevel);
+}
+
+async function applySessionThinkingLevel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  thinkingLevel: string,
+): Promise<DesktopAppState> {
+  const key = sessionKey(sessionRef);
+  await changeSessionThinking(store, sessionRef, thinkingLevel);
+  return finishSessionChange(store, sessionRef, key, `Thinking set to ${thinkingLevel}`);
+}
+
+/**
+ * Changes the effort to the user's pick, or without one to Default, and returns the level now
+ * shown. The driver ends a thread's calls in order, so the last one it accepts is recorded last.
+ */
+async function changeSessionThinking(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  pick: string | undefined,
+): Promise<string> {
+  const level = pick ?? store.threadDefault(sessionRef).thinkingLevel;
+  const key = sessionKey(sessionRef);
+  const asked = { effort: pick };
+  askedEfforts.set(key, asked);
+  let set: string;
+  try {
+    set = await store.driver.setSessionThinkingLevel(sessionRef, level);
+  } finally {
+    if (askedEfforts.get(key) === asked) askedEfforts.delete(key);
+  }
+  store.recordPick(sessionRef, "effort", pick);
+  const shown = pick ?? set;
+  syncSessionConfig(store, key, { thinkingLevel: shown });
+  return shown;
 }
 
 async function cancelCurrentRun(
@@ -1079,9 +1793,15 @@ async function cancelCurrentRun(
   }
 
   try {
-    // A tool waiting on a question would keep the run alive, so Stop answers it with "no".
-    await store.closePendingQuestions(sessionRef);
-    await store.driver.cancelCurrentRun(sessionRef);
+    // A tool waiting on a question would keep the run alive, so Stop answers it with "no". The
+    // abort goes out first, so the closed question cannot start another model request.
+    const cancelled = store.driver.cancelCurrentRun(sessionRef);
+    await Promise.all([cancelled, store.closeQuestionsForStop(sessionRef)]);
+    // Stop cleared the queue, so no start will follow: the edit's text is the user's to send.
+    const key = sessionKey(sessionRef);
+    if (!store.conversationState.endedComposerEditsBySession.get(key)?.overtaken) {
+      store.conversationState.endedComposerEditsBySession.delete(key);
+    }
     // The queued message-end event owns this clear, so a delayed host event queue
     // can still associate the partial live row with its persisted Pi entry.
     store.conversationState.sessionErrorsBySession.delete(sessionKey(sessionRef));
@@ -1095,6 +1815,8 @@ async function cancelCurrentRun(
 
 /* ── Internal helpers ───────────────────────────────────── */
 
+const CARD_CLOSED_ERROR =
+  "This question was closed before your answer reached it. Your message was not sent.";
 const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
 
 const SLASH_COMMAND_BEFORE_READY_ERROR = "pi is not ready yet. Send the command again once it is.";
@@ -1132,7 +1854,11 @@ async function deliverBackgroundInstruction(
   const startedBy = options.startedBy ?? "agent";
   let passedTurnGate = false;
   // A paused tree starts nothing before Resume: the message waits in the thread's queue.
-  let queueOnly = options.alwaysQueue === true || store.isThreadPaused(sessionRef);
+  // A card shown again holds every message behind it, as a paused tree does.
+  let queueOnly =
+    options.alwaysQueue === true ||
+    store.isThreadPaused(sessionRef) ||
+    store.hasRestoredCard(sessionRef);
   if (session.status !== "running" && !queueOnly && startedBy !== "user") {
     try {
       await store.passTurnGate(sessionRef, startedBy, options.onHeld);
@@ -1170,10 +1896,15 @@ async function deliverBackgroundInstruction(
         throw error;
       }
     });
-    await store.refreshState({
-      clearLastError: true,
-      markSelectedSessionViewed: false,
-    });
+    // The message is queued, so a failed refresh must not make the caller send it again.
+    try {
+      await store.refreshState({
+        clearLastError: true,
+        markSelectedSessionViewed: false,
+      });
+    } catch (error) {
+      console.error("[composer] refresh after a queued message failed", error);
+    }
     return undefined;
   }
 
@@ -1238,13 +1969,18 @@ async function sendMessageToSession(
     /** The text is never run as a shell or extension command. */
     readonly literal?: boolean;
     readonly sentFrom?: "phone";
+    readonly messageId?: string;
+    /** Called once the message is handed to the driver, before the driver's answer. */
+    readonly onDispatched?: () => void;
+    /** Called once pi took the message. */
+    readonly onAccepted?: () => void;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
   const rollbackOptimisticMessageOnError = options.rollbackOptimisticMessageOnError ?? true;
   // A shell command is no chat message: the timeline shows its card instead, and the
   // attachments stay in the composer for the next message.
-  const shell = parseShellCommand(text) !== undefined;
+  const shell = options.literal !== true && parseShellCommand(text) !== undefined;
   if (!store.conversationState.loadedTranscriptKeys.has(key)) {
     await store.ensureSessionReady(sessionRef);
   }
@@ -1261,6 +1997,7 @@ async function sendMessageToSession(
         text,
         toTranscriptAttachments(attachments),
         options.sentFrom,
+        options.messageId,
       );
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
@@ -1285,13 +2022,20 @@ async function sendMessageToSession(
     await store.persistComposerAttachments(key, attachments);
   }
   try {
-    await store.driver.sendUserMessage(sessionRef, {
-      text,
-      attachments: shell ? [] : toSessionAttachments(attachments),
-      ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
-      ...(options.literal === true ? { literal: true } : {}),
-      ...(options.sentFrom ? { sentFrom: options.sentFrom } : {}),
-    });
+    const sending = store.driver.sendUserMessage(
+      sessionRef,
+      {
+        text,
+        attachments: shell ? [] : toSessionAttachments(attachments),
+        ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
+        ...(options.literal === true ? { literal: true } : {}),
+        ...(options.sentFrom ? { sentFrom: options.sentFrom } : {}),
+        ...(options.messageId && !shell ? { messageId: options.messageId } : {}),
+      },
+      options.onAccepted ? { onAccepted: options.onAccepted } : undefined,
+    );
+    options.onDispatched?.();
+    await sending;
   } catch (error) {
     if (rollbackOptimisticMessageOnError && optimisticMessageId) {
       const transcript = store.conversationState.transcriptCache.get(key) ?? [];
@@ -1313,10 +2057,11 @@ function buildQueuedComposerMessage(options: {
   readonly literal?: boolean;
   readonly sentFrom?: "phone";
   readonly existing?: QueuedComposerMessage;
+  readonly id?: string;
 }): QueuedComposerMessage {
   const timestamp = new Date().toISOString();
   return {
-    id: options.existing?.id ?? randomUUID(),
+    id: options.existing?.id ?? options.id ?? randomUUID(),
     text: options.text,
     mode: options.mode,
     attachments: cloneComposerAttachments(options.attachments),
@@ -1361,6 +2106,8 @@ async function runComposerCommand(
   sessionRef: SessionRef,
   commandText: string,
   draftText: string,
+  attempt: SendAttempt,
+  editedMessageId: string | undefined,
 ): Promise<DesktopAppState | undefined> {
   const parsed = parseComposerCommand(commandText);
   if (!parsed) {
@@ -1368,6 +2115,7 @@ async function runComposerCommand(
     if (message) {
       // A refused command hands its text back, like any failed send.
       store.setComposerDraftForSession(sessionRef, draftText, "command");
+      attempt.failed(message);
       return store.withSessionError(sessionRef, message);
     }
     return undefined;
@@ -1376,23 +2124,24 @@ async function runComposerCommand(
   const key = sessionKey(sessionRef);
 
   if (parsed.type === "model") {
-    await store.driver.setSessionModel(sessionRef, {
-      provider: parsed.provider,
-      modelId: parsed.modelId,
-    });
-    syncSessionConfig(store, key, { provider: parsed.provider, modelId: parsed.modelId });
+    const label = await changeSessionModel(
+      store,
+      sessionRef,
+      { provider: parsed.provider, modelId: parsed.modelId },
+      undefined,
+    );
+    return finishComposerCommand(store, sessionRef, key, editedMessageId, `Model set to ${label}`);
+  }
+
+  if (parsed.type === "thinking") {
+    await changeSessionThinking(store, sessionRef, parsed.thinkingLevel);
     return finishComposerCommand(
       store,
       sessionRef,
       key,
-      `Model set to ${parsed.provider}:${parsed.modelId}`,
+      editedMessageId,
+      `Thinking set to ${parsed.thinkingLevel}`,
     );
-  }
-
-  if (parsed.type === "thinking") {
-    await store.driver.setSessionThinkingLevel(sessionRef, parsed.thinkingLevel);
-    syncSessionConfig(store, key, { thinkingLevel: parsed.thinkingLevel });
-    return finishComposerCommand(store, sessionRef, key, `Thinking set to ${parsed.thinkingLevel}`);
   }
 
   if (parsed.type === "status") {
@@ -1400,7 +2149,11 @@ async function runComposerCommand(
       store,
       sessionRef,
       key,
-      formatSessionConfigStatus(store.conversationState.sessionConfigBySession.get(key)),
+      editedMessageId,
+      formatSessionConfigStatus(
+        store.conversationState.sessionConfigBySession.get(key),
+        store.runtimeForWorkspace(sessionRef.workspaceId),
+      ),
     );
   }
 
@@ -1412,32 +2165,53 @@ async function runComposerCommand(
       session ? `Workspace ${session.workspaceName}` : undefined,
       session ? `Status ${session.status}` : undefined,
     ].filter(Boolean);
-    return finishComposerCommand(store, sessionRef, key, parts.join(" · "));
+    return finishComposerCommand(store, sessionRef, key, editedMessageId, parts.join(" · "));
   }
 
   if (parsed.type === "name") {
     store.clearPendingAutoTitle(sessionRef);
     await store.driver.renameSession(sessionRef, parsed.title);
-    return finishComposerCommand(store, sessionRef, key, `Session renamed to ${parsed.title}`, {
-      sessionTitle: parsed.title,
-    });
+    return finishComposerCommand(
+      store,
+      sessionRef,
+      key,
+      editedMessageId,
+      `Session renamed to ${parsed.title}`,
+      {
+        sessionTitle: parsed.title,
+      },
+    );
   }
 
   if (parsed.type === "compact") {
     await store.driver.compactSession(sessionRef, parsed.customInstructions);
     await store.reloadTranscriptFromDriver(sessionRef);
-    return finishComposerCommand(store, sessionRef, key, "Compacted session context");
+    return finishComposerCommand(
+      store,
+      sessionRef,
+      key,
+      editedMessageId,
+      "Compacted session context",
+    );
   }
 
   if (parsed.type === "reload") {
     store.clearExtensionUiForSession(sessionRef);
     await store.driver.reloadSession(sessionRef);
     await store.refreshSessionCommandsFor(sessionRef);
-    return finishComposerCommand(store, sessionRef, key, "Reloaded session resources");
+    return finishComposerCommand(
+      store,
+      sessionRef,
+      key,
+      editedMessageId,
+      "Reloaded session resources",
+    );
   }
 
   store.setComposerDraftForSession(sessionRef, draftText, "command");
-  return store.withSessionError(sessionRef, `Unsupported slash command: ${commandText}`);
+  const unsupported = `Unsupported slash command: ${commandText}`;
+  attempt.failed(unsupported);
+  return store.withSessionError(sessionRef, unsupported);
 }
 
 function appendLocalActivity(store: ComposerStore, sessionRef: SessionRef, label: string): void {
@@ -1455,10 +2229,18 @@ function finishComposerCommand(
   store: ComposerStore,
   sessionRef: SessionRef,
   key: string,
+  editedMessageId: string | undefined,
   label: string,
   options: { readonly sessionTitle?: string } = {},
 ): DesktopAppState {
-  store.setComposerDraftForSession(sessionRef, "", "command");
+  // The edited message was delivered while the command ran: only the draft from before it is left.
+  const ended =
+    editedMessageId === undefined ? undefined : endedEditOf(store, sessionRef, editedMessageId);
+  store.setComposerDraftForSession(
+    sessionRef,
+    ended?.overtaken ? ended.restoreDraft : "",
+    "command",
+  );
   return finishSessionChange(store, sessionRef, key, label, options);
 }
 

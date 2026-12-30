@@ -265,17 +265,17 @@ function stopSupervisionLoop(
   - Replace these two lines:
 
     ```ts
-      expect(loops["archived-done"]).toMatchObject({ status: "stopped" });
-      expect(loops["archived-fresh"]).toMatchObject({ status: "stopped" });
+    expect(loops["archived-done"]).toMatchObject({ status: "stopped" });
+    expect(loops["archived-fresh"]).toMatchObject({ status: "stopped" });
     ```
 
     with:
 
     ```ts
-      for (const id of ["archived-done", "archived-fresh"]) {
-        expect(loops[id]).toMatchObject({ status: "stopped", gate: "stop" });
-        expect(loops[id]?.nextRunAt).toBeUndefined();
-      }
+    for (const id of ["archived-done", "archived-fresh"]) {
+      expect(loops[id]).toMatchObject({ status: "stopped", gate: "stop" });
+      expect(loops[id]?.nextRunAt).toBeUndefined();
+    }
     ```
 
   - Change nothing else in the file. The result is already Prettier- and ESLint-clean (the designer checked).

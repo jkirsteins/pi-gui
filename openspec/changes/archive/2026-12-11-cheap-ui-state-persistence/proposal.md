@@ -34,11 +34,11 @@ None.
 
 ## Acceptance criteria of TASK-279
 
-| Backlog criterion | Covered by |
-| --- | --- |
-| 1. Typing 50 characters causes at most 2 UI state writes | "Typing 50 characters saves UI state at most twice" |
-| 2. UI state written while running is restored after a restart, with drafts | "Drafts, settings and child changes survive a quit right after the change" and "Children in an older ui-state file move into the child store" |
-| 3. No synchronous file I/O on the main thread | File I/O was already async. Reworded as measurable work: "A save writes only the children that changed" and "ui-state is compact and later writes do not read the saved file" |
+| Backlog criterion                                                                           | Covered by                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Typing 50 characters causes at most 2 UI state writes                                    | "Typing 50 characters saves UI state at most twice"                                                                                                                                                        |
+| 2. UI state written while running is restored after a restart, with drafts                  | "Drafts, settings and child changes survive a quit right after the change" and "Children in an older ui-state file move into the child store"                                                              |
+| 3. No synchronous file I/O on the main thread                                               | File I/O was already async. Reworded as measurable work: "A save writes only the children that changed" and "ui-state is compact and later writes do not read the saved file"                              |
 | 4. ui-state.write own time per hour at least 10x lower than jk in the scripted lag workload | Replaced by user decision (design D9), because it is not checkable as a command. Covered instead by "Typing 50 characters saves UI state at most twice" and "A save writes only the children that changed" |
 
 ## Impact

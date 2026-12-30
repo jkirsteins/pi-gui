@@ -10,39 +10,59 @@ const BUF: usize = 65535;
 /// Both version ranges of a handshake that found no common version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Incompatible {
+    /// The versions this side supports.
     pub local: VersionRange,
+    /// The versions the other side supports.
     pub remote: VersionRange,
 }
 
 /// Why the desktop refused a handshake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
+    /// The handshake messages did not verify.
     Handshake,
+    /// The two sides share no protocol version.
     Incompatible(Incompatible),
+    /// The phone is not paired.
     UnknownDevice(PublicKey),
+    /// The phone was revoked.
     RevokedDevice(PublicKey),
+    /// The pairing secret is wrong or expired.
     InvalidPairingSecret(PublicKey),
 }
 
 /// A handshake the desktop accepted.
 #[derive(Debug)]
 pub struct Accepted {
+    /// The encrypted session.
     pub session: Session,
+    /// The phone's public key.
     pub device: PublicKey,
+    /// Whether this handshake paired the phone.
     pub paired: bool,
+    /// The phone's display name, when it sent one.
+    pub name: Option<String>,
+    /// The relay phone id derived from the pairing secret, set only when `paired`.
+    pub phone_id: Option<String>,
 }
 
 /// The desktop's answer to a first message: bytes to send back (if any) and the result.
 #[derive(Debug)]
 pub struct Response {
+    /// The handshake reply to send to the phone, when there is one.
     pub reply: Option<Vec<u8>>,
+    /// Whether the desktop accepted the phone.
     pub outcome: Result<Accepted, Refusal>,
 }
 
+/// Why a handshake failed on the phone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InitiatorError {
+    /// The handshake messages did not verify.
     Handshake,
+    /// The two sides share no protocol version.
     Incompatible(Incompatible),
+    /// The desktop refused the phone.
     Refused,
 }
 
@@ -60,6 +80,11 @@ impl std::fmt::Debug for Initiator {
     }
 }
 
+/// Starts a handshake as the phone.
+///
+/// # Errors
+///
+/// Returns [`InitiatorError::Handshake`] when the Noise handshake cannot start.
 pub fn initiate(
     keypair: &StaticKeypair,
     desktop: &PublicKey,
@@ -67,15 +92,36 @@ pub fn initiate(
     pairing_secret: Option<&PairingSecret>,
     seed: [u8; 32],
 ) -> Result<(Initiator, Vec<u8>), InitiatorError> {
+    initiate_with_name(keypair, desktop, versions, pairing_secret, None, seed)
+}
+
+/// Starts a handshake as the phone and sends its display name.
+///
+/// # Errors
+///
+/// Returns [`InitiatorError::Handshake`] when the Noise handshake cannot start.
+///
+/// # Panics
+///
+/// Never in practice: the hello message always serializes.
+pub fn initiate_with_name(
+    keypair: &StaticKeypair,
+    desktop: &PublicKey,
+    versions: VersionRange,
+    pairing_secret: Option<&PairingSecret>,
+    name: Option<&str>,
+    seed: [u8; 32],
+) -> Result<(Initiator, Vec<u8>), InitiatorError> {
     let mut state = builder(seed)
         .local_private_key(&keypair.private_bytes())
         .and_then(|b| b.remote_public_key(&desktop.0))
         .and_then(|b| b.prologue(PROLOGUE))
-        .and_then(|b| b.build_initiator())
+        .and_then(snow::Builder::build_initiator)
         .map_err(|_| InitiatorError::Handshake)?;
     let hello = Hello {
         versions,
         pairing_secret: pairing_secret.map(|s| BASE64URL_NOPAD.encode(&s.0)),
+        name: name.map(str::to_owned),
     };
     let payload = serde_json::to_vec(&hello).expect("a hello always serializes");
     let mut out = vec![0u8; BUF];
@@ -87,6 +133,12 @@ pub fn initiate(
 }
 
 impl Initiator {
+    /// Finishes the handshake with the desktop's reply.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`InitiatorError`] when the reply does not verify, the desktop refused the phone,
+    /// or the two sides share no protocol version.
     pub fn finish(mut self, reply: &[u8]) -> Result<Session, InitiatorError> {
         let mut out = vec![0u8; BUF];
         let n = self
@@ -128,6 +180,11 @@ fn decode_secret(text: &str) -> Option<PairingSecret> {
     Some(PairingSecret(bytes.try_into().ok()?))
 }
 
+/// Answers a handshake as the desktop.
+///
+/// # Panics
+///
+/// Never in practice: a completed IK handshake always reveals the initiator's 32-byte static key.
 pub fn respond(
     keypair: &StaticKeypair,
     versions: VersionRange,
@@ -143,7 +200,7 @@ pub fn respond(
     let Ok(mut state) = builder(seed)
         .local_private_key(&keypair.private_bytes())
         .and_then(|b| b.prologue(PROLOGUE))
-        .and_then(|b| b.build_responder())
+        .and_then(snow::Builder::build_responder)
     else {
         return failed();
     };
@@ -164,6 +221,7 @@ pub fn respond(
     registry.drop_expired(now_ms);
 
     let mut paired = false;
+    let mut phone_id = None;
     let refusal = if let Some(version) = common_version(versions, hello.versions) {
         if registry.is_revoked(&device) {
             Err(Refusal::RevokedDevice(device))
@@ -172,6 +230,7 @@ pub fn respond(
                 Some(secret) if registry.take_pairing(&secret) => {
                     registry.add_known(device);
                     paired = true;
+                    phone_id = Some(secret.phone_id());
                     Ok(version)
                 }
                 _ => Err(Refusal::InvalidPairingSecret(device)),
@@ -209,6 +268,8 @@ pub fn respond(
                 session: Session::new(transport, version),
                 device,
                 paired,
+                name: hello.name,
+                phone_id,
             })
         }
         Err(refusal) => Err(refusal),

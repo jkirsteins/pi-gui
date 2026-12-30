@@ -53,8 +53,14 @@ No finding was refuted. No fix changes a scenario's WHEN, THEN or Verified by co
      ```ts
      const leadHeadings = headings(lead);
      assert.equal(leadHeadings.filter((h) => h.depth === 2 && h.text === "Merge").length, 1);
-     assert.deepEqual(leadHeadings.filter((h) => h.text === "Merge" && h.depth !== 2), []);
-     assert.deepEqual(leadHeadings.filter((h) => /^Monitor\b/.test(h.text)), []);
+     assert.deepEqual(
+       leadHeadings.filter((h) => h.text === "Merge" && h.depth !== 2),
+       [],
+     );
+     assert.deepEqual(
+       leadHeadings.filter((h) => /^Monitor\b/.test(h.text)),
+       [],
+     );
      ```
      Keep the rest of the test (`section(lead, "Merge")` and the `workflow-lead.md` checks) unchanged.
   - Why it fails before the fix: the current regex needs `#` at the start of the line, so `  ## Monitor` and a setext `Monitor` heading pass. Spike (`/tmp/mdspike/s.mjs`, marked 18.0.11): `marked.lexer` + `walkTokens` gives a depth-2 heading "Monitor" for `## Monitor ##`, `  ## Monitor`, `Monitor\n-------`, `> ## Monitor` and a heading inside a list item; it gives depth 3 for `### Merge`; it gives no heading for a 4-space indented code line or a fenced block. So each reviewer variant fails the new assertions, and code samples do not cause false failures.

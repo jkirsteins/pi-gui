@@ -64,14 +64,21 @@ The SVG goes into the DOM with `dangerouslySetInnerHTML`. Mermaid's `strict` lev
 ### 5. Markup and test hooks
 
 ```html
-<div class="message__mermaid" data-testid="mermaid-block" data-state="pending|diagram|error" data-theme="default|dark">
+<div
+  class="message__mermaid"
+  data-testid="mermaid-block"
+  data-state="pending|diagram|error"
+  data-theme="default|dark"
+>
   <div class="message__mermaid-toolbar">
     <button type="button" aria-pressed="false|true">Show source | Show diagram</button>
   </div>
   <!-- showSource or status !== "diagram": -->
   <pre><code class="language-mermaid">source</code></pre>
   <!-- status === "error": -->
-  <p class="message__mermaid-error" role="status">Diagram could not be rendered: first line of error</p>
+  <p class="message__mermaid-error" role="status">
+    Diagram could not be rendered: first line of error
+  </p>
   <!-- status === "diagram" and !showSource: -->
   <div class="message__mermaid-diagram">svg</div>
 </div>

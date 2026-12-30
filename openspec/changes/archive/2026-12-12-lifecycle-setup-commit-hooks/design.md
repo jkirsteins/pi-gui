@@ -88,6 +88,7 @@ All run in `/tmp/spike-hooks`, outside the worktree, with git 2.54.0, Node 26.4.
    - there were no new `openspec/` files.
 
    An ignored `openspec/local.txt` survived both `restore` and `git clean -fdq -- <paths>`. `restore` exits 0 even though `AGENTS.md` is not in `HEAD`.
+
 3. **`--no-verify`.** The same emulated setup, committed with `git commit --no-verify`, exits 0 past the failing hook.
 4. **Repo with no commit.** `git restore --source=HEAD` exits 128 and leaves the files staged.
 5. **Abort during `before_agent_start`.** Read the pi source cited in decision 6. Not run in a spike. The unit test proves that the extension calls `ctx.abort()`. The Electron test proves that no assistant reply appears while the recovery card is open and after it closes.

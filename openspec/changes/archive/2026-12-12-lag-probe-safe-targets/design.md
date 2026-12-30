@@ -22,14 +22,14 @@ Given the raw test id `id`:
 
 A grep of `apps/desktop/src` finds six template-literal test ids. We checked where each suffix comes from:
 
-| Test id | Suffix source | Project data? |
-|---|---|---|
-| `diff-panel-reviewed-${file.path}` | repository file path | yes |
-| `tree-row-${row.node.id}` | session tree entry id | yes (session data, unbounded) |
-| `open-in-editor-${editor.id}` | fixed editor catalog (`editor-catalog.ts`) | no |
-| `scheduled-task-filter-${entry.id}` | fixed `FILTERS` constant | no |
-| `workbench-tab-${toolId}` | `toolRefId`: a built-in kind, or for an extension `["extension",<hash of its source path>,<view id>]` | yes, for extension tabs |
-| `${textareaTestId}-surface` | `composer`, `new-thread-composer` | no |
+| Test id                             | Suffix source                                                                                         | Project data?                 |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `diff-panel-reviewed-${file.path}`  | repository file path                                                                                  | yes                           |
+| `tree-row-${row.node.id}`           | session tree entry id                                                                                 | yes (session data, unbounded) |
+| `open-in-editor-${editor.id}`       | fixed editor catalog (`editor-catalog.ts`)                                                            | no                            |
+| `scheduled-task-filter-${entry.id}` | fixed `FILTERS` constant                                                                              | no                            |
+| `workbench-tab-${toolId}`           | `toolRefId`: a built-in kind, or for an extension `["extension",<hash of its source path>,<view id>]` | yes, for extension tabs       |
+| `${textareaTestId}-surface`         | `composer`, `new-thread-composer`                                                                     | no                            |
 
 Non-literal test ids (`secondary-surface` `testId`, `resource-list` `testId`, `${customizeTab}-surface`) also come from fixed app values.
 

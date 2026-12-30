@@ -24,6 +24,7 @@ import { answerCard } from "../helpers/question-cards";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import { createStubBrowser } from "../helpers/stub-browser";
 import { installRuntimeFixtureExtension } from "../helpers/runtime-process-fixture";
+import { installSendGateExtension } from "../helpers/send-gate-extension";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import {
   startScriptedOpenAiServer,
@@ -274,7 +275,7 @@ test("pi-gui's built-in tools are offered and answered in a thread's runtime pro
   try {
     await createNamedThread(rig.window, "Built-in thread");
     await send(rig.window, "ask me");
-    await rig.window.getByRole("button", { name: "first option" }).click();
+    await answerCard(rig.window, "first option");
     await expect(reply(rig.window, "first option")).toBeVisible();
     const offered = rig.model.requests.find((request) => request.toolNames.includes("ask_user"));
     expect(offered?.toolNames).toEqual(
@@ -300,7 +301,7 @@ test("a lead and its child thread share one runtime process and another thread h
     await runTool(rig, "Other thread", "report_pid");
     const pids = await toolPids(rig);
     const state = await getDesktopState(rig.window);
-    const child = state.orchestrationChildren[0]!;
+    const child = state.childThreadLinks[0]!;
     const leadPid = pids.get(await sessionIdOf(rig.window, "Lead thread"));
     expect(pids.get(child.childSessionId)).toBe(leadPid);
     expect(pids.get(await sessionIdOf(rig.window, "Other thread"))).not.toBe(leadPid);
@@ -364,7 +365,7 @@ async function selectById(window: Page, sessionId: string): Promise<void> {
 
 async function sessionChildren(window: Page) {
   const state = await getDesktopState(window);
-  return state.orchestrationChildren.map((child) => ({
+  return state.childThreadLinks.map((child) => ({
     id: child.childSessionId,
     title: child.title,
   }));
@@ -661,6 +662,25 @@ test("a runtime crash stops the family until its next use and the running turn e
   }
 });
 
+test("a send cut off before pi took it gives the text back and shows the error", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await installSendGateExtension(rig.workspacePath, rig.file("send-gate"));
+    await withDraft(rig, "Cut off");
+    await send(rig.window, "crash me");
+    await expect(rig.window.getByTestId("composer")).toHaveValue("crash me");
+    await expect(
+      rig.window.getByRole("alert").filter({ hasText: "The pi runtime process exited" }),
+    ).toBeVisible();
+    await expect(rig.window.locator(".timeline-item--user", { hasText: "crash me" })).toHaveCount(
+      0,
+    );
+  } finally {
+    await tearDown(rig);
+  }
+});
+
 test("after a crash the family shows Restarting pi until its new process is ready", async () => {
   test.setTimeout(150_000);
   const startGate = (await makeUserDataDir("pi-gui-start-gate-")) + "/gate";
@@ -905,7 +925,7 @@ test("switching a built-in off in Settings reaches an open thread's runtime", as
     const toggle = async (enabled: boolean) => {
       await openExtensionsViaPalette(rig.window);
       const list = rig.window.getByTestId("extensions-list");
-      await expect(list.getByRole("heading", { name: /pi-gui tools/ })).toBeVisible();
+      await expect(list.getByRole("heading", { name: /Built-in tools/ })).toBeVisible();
       const scheduled = list.getByRole("switch", { name: "Enable Scheduled tasks" });
       await expect(scheduled).toBeChecked({ checked: !enabled });
       await scheduled.click();
@@ -945,7 +965,7 @@ test("a thread starts a child thread and a scheduled task from its runtime proce
     );
     await expect(reply(rig.window, "result:").last()).toBeVisible();
     await expect
-      .poll(async () => (await getDesktopState(rig.window)).orchestrationChildren.length)
+      .poll(async () => (await getDesktopState(rig.window)).childThreadLinks.length)
       .toBe(1);
     await send(
       rig.window,
@@ -959,7 +979,7 @@ test("a thread starts a child thread and a scheduled task from its runtime proce
     const state = await getDesktopState(rig.window);
     const task = state.scheduledTasks.find((entry) => entry.title === "Runtime task")!;
     expect(task.originSessionId).toBe(await sessionIdOf(rig.window, "Starter"));
-    const child = state.orchestrationChildren[0]!;
+    const child = state.childThreadLinks[0]!;
     expect(child.parentSessionId).toBe(await sessionIdOf(rig.window, "Starter"));
   } finally {
     await tearDown(rig);
@@ -1036,7 +1056,7 @@ test("an extension's question in the runtime process is answered in the window",
   try {
     await createNamedThread(rig.window, "Question A");
     await send(rig.window, "tool pick_color");
-    await rig.window.getByRole("button", { name: "blue" }).click();
+    await answerCard(rig.window, "blue");
     await expect(reply(rig.window, "result: blue")).toBeVisible();
   } finally {
     await tearDown(rig);
@@ -1051,7 +1071,7 @@ test("the first message after a crash shows the tool's question", async () => {
     await send(rig.window, "tool crash_runtime");
     await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
     await send(rig.window, "tool pick_color");
-    await rig.window.getByRole("button", { name: "blue", exact: true }).click();
+    await answerCard(rig.window, "blue");
     await expect(reply(rig.window, "result: blue")).toBeVisible();
   } finally {
     await tearDown(rig);
@@ -1151,6 +1171,23 @@ test("send, stream, a tool and stop work through a runtime process", async () =>
     await expect.poll(() => rig.model.pendingRequestCount()).toBe(0);
   } finally {
     streams.release("flow");
+    await tearDown(rig);
+  }
+});
+
+test("an app started with a thread's variables loads its projects and runs a thread", async () => {
+  test.setTimeout(120_000);
+  // A thread's commands carry its runtime's variables, and `open` hands them to the app it starts.
+  const rig = await setUp({
+    env: { PI_GUI_PROCESS_ROLE: "runtime", PI_GUI_RUNTIME_CONFIG: "{}" },
+  });
+  try {
+    await expect.poll(async () => (await getDesktopState(rig.window)).workspaces.length).toBe(1);
+    expect((await getDesktopState(rig.window)).startupDiagnostics).toEqual([]);
+    await createNamedThread(rig.window, "Started from a thread");
+    await send(rig.window, "say hello");
+    await expect(reply(rig.window, "said: hello")).toBeVisible();
+  } finally {
     await tearDown(rig);
   }
 });
@@ -1793,6 +1830,7 @@ test("a fork made in a thread with a desktop view runs in its own family", async
       userMessageIndex: 0,
       position: "after" as const,
     });
+    await expect.poll(async () => (await getDesktopState(rig.window)).threadStarts.length).toBe(0);
     const forkId = (await getDesktopState(rig.window)).selectedSessionId;
     expect(forkId).not.toBe(sourceId);
     await expect
@@ -2191,9 +2229,10 @@ test("an agent's forced git command asks the user and runs only after Allow once
       `tool bash ${JSON.stringify({ command: "git add -f a.md && echo staged-a" })}`,
     );
     const card = rig.window.locator("[data-question-card]");
+    const body = rig.window.getByTestId("question-record-body").last();
     await expect(card).toContainText("Allow a forced git command?");
-    await expect(card).toContainText("git add -f a.md && echo staged-a");
-    await expect(card).toContainText(rig.workspacePath);
+    await expect(body).toContainText("git add -f a.md && echo staged-a");
+    await expect(body).toContainText(rig.workspacePath);
     expect(staged(rig.workspacePath)).toBe("");
     await expect(card.getByRole("checkbox", { name: "Refuse" })).toBeVisible();
     await expect(card.getByRole("checkbox", { name: "Allow once" })).toBeVisible();
@@ -2201,7 +2240,8 @@ test("an agent's forced git command asks the user and runs only after Allow once
     await expect(reply(rig.window, "staged-a").first()).toBeVisible();
     expect(staged(rig.workspacePath)).toBe("a.md\n");
     await send(rig.window, `tool bash ${JSON.stringify({ command: "git add --force b.md" })}`);
-    await expect(card).toContainText("git add --force b.md");
+    await expect(card).toContainText("Allow a forced git command?");
+    await expect(body).toContainText("git add --force b.md");
     expect(staged(rig.workspacePath)).toBe("a.md\n");
   } finally {
     await tearDown(rig);

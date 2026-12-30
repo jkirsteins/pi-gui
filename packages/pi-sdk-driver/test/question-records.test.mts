@@ -249,15 +249,11 @@ await test("a question is recorded where it was asked and kept on reopen", async
         entry.data?.requestId === confirm.request.requestId,
     );
   assert.equal(entries.length, 2);
-  const raw = JSON.stringify(entries);
-  assert.ok(
-    !raw.includes("Proposal text") && !raw.includes("Design text"),
-    "tabs were saved in the raw session file",
-  );
   assert.deepEqual(entries[0]?.data?.question, {
     kind: "confirm",
     title: "Approve design: Records",
     message: "The summary",
+    tabs,
   });
 
   const items = await h.transcript();
@@ -274,8 +270,8 @@ await test("a question is recorded where it was asked and kept on reopen", async
     kind: "confirm",
     title: "Approve design: Records",
     message: "The summary",
+    tabs,
   });
-  assert.ok(!("tabs" in second!.question));
   assert.deepEqual(second!.outcome, { type: "picked", option: "Confirm" });
 
   const secondCall = h.contexts[1]!;
@@ -303,6 +299,36 @@ await test("a question is recorded where it was asked and kept on reopen", async
   assert.deepEqual(questions(reopened), questions(items));
 });
 
+await test("a card that names the thread it is about keeps its labels on reopen", async (t) => {
+  const h = await fixture(t);
+  await h.run("first");
+  const about = { subtask: { taskId: "TASK-1.2", title: "Second" }, from: "Reviewer" };
+  await h.answer(
+    () => h.ui().select("Approve design: A", ["Approve", "Send back"], about as never),
+    {
+      value: "Approve",
+    },
+  );
+  const check = async () => {
+    const found = questions(await h.transcript());
+    assert.equal(found.length, 1);
+    assert.deepEqual(found[0]!.question, {
+      kind: "select",
+      title: "Approve design: A",
+      options: ["Approve", "Send back"],
+    });
+    assert.deepEqual(found[0]!.subtask, about.subtask);
+    assert.equal(found[0]!.from, "Reviewer");
+    assert.deepEqual(found[0]!.outcome, { type: "picked", option: "Approve" });
+  };
+  await check();
+  await h.driver.closeSession(h.ref);
+  await h.driver.openSession(h.ref);
+  await check();
+  await h.sleep(200);
+  assert.deepEqual(await h.marks(), []);
+});
+
 await test("each way a question ends has its outcome", async (t) => {
   const h = await fixture(t);
   const ui = () => h.ui();
@@ -312,15 +338,21 @@ await test("each way a question ends has its outcome", async (t) => {
   const cancelled = await h.answer(() => ui().confirm("q3", "m"), { confirmed: false });
   assert.equal(cancelled.value, false);
   await h.answer(() => ui().select("q4", options), { cancelled: true });
+  // A reply in text closes the card with no pick. The card names the thread it is about.
+  const about = { subtask: { taskId: "TASK-1.2", title: "Second" }, from: "Reviewer" };
+  await h.answer(() => ui().select("q4b", options, about as never), {
+    cancelled: true,
+    replied: true,
+  });
 
   const controller = new AbortController();
   const aborted = ui().select("q5", options, { signal: controller.signal });
-  await h.nextQuestion(4);
+  await h.nextQuestion(5);
   controller.abort();
   await aborted;
 
   const timed = ui().select("q6", options, { timeout: 50 });
-  await h.nextQuestion(5);
+  await h.nextQuestion(6);
   await timed;
   await h.sleep(100);
 
@@ -332,9 +364,14 @@ await test("each way a question ends has its outcome", async (t) => {
       { type: "picked", option: "Confirm" },
       { type: "picked", option: "Cancel" },
       { type: "closed" },
+      { type: "replied" },
       { type: "closed" },
       { type: "closed" },
     ],
+  );
+  assert.deepEqual(
+    records.map((record) => [record.subtask, record.from]),
+    records.map((_, index) => (index === 4 ? [about.subtask, "Reviewer"] : [undefined, undefined])),
   );
   await h.until("the last live item", () =>
     records.every((record) =>
@@ -444,9 +481,13 @@ await test("a saved question keeps only its known fields", () => {
   });
   const [c1, c2, s1, s2] = questions(transcriptFromSession(manager));
   assert.deepEqual(c1?.question, { kind: "confirm", title: "T1", message: "M1" });
-  assert.deepEqual(c2?.question, { kind: "confirm", title: "T2", message: "M2" });
+  assert.deepEqual(c2?.question, {
+    kind: "confirm",
+    title: "T2",
+    message: "M2",
+    tabs: [{ label: "Proposal", markdown: "x" }],
+  });
   assert.ok(c1 && !("tabs" in c1.question));
-  assert.ok(c2 && !("tabs" in c2.question));
   assert.deepEqual(s1?.question, { kind: "select", title: "T3", options: ["A", "B"] });
   assert.deepEqual(s1?.outcome, { type: "picked", option: "A" });
   assert.deepEqual(s2?.outcome, { type: "closed" });

@@ -38,11 +38,15 @@ Contract change: two scenarios are reworded, and the requirement "The model's an
 
     /** One request to the first fallback model with credentials. No agent session, no tools, no working folder. */
     export async function completeWithFallbackModel(
-      options: { readonly systemPrompt: string; readonly userPrompt: string; readonly skippedLabel: string },
+      options: {
+        readonly systemPrompt: string;
+        readonly userPrompt: string;
+        readonly skippedLabel: string;
+      },
       deps: { readonly agentDir: string },
-    ): Promise<SmallModelCompletion>
+    ): Promise<SmallModelCompletion>;
     ```
-    Body: `const modelRuntime = await createSmallModelRuntime(deps.agentDir)`; `const resolved = await resolveSmallModel(modelRuntime, undefined)`; when undefined, `console.warn(\`${options.skippedLabel} skipped: no usable title model (selected: none).\`)` and return `{ status: "no-model" }`. Otherwise, in `try`, `const message = await modelRuntime.completeSimple(resolved.model, { systemPrompt: options.systemPrompt, messages: [{ role: "user", content: options.userPrompt, timestamp: Date.now() }] })`. On a thrown error return `{ status: "failed" }`. When `message.stopReason !== "stop"` return `{ status: "failed" }`. Else return `{ status: "completed", text }` where `text` is the `text` of every content part with `type === "text"`, joined with `""`. Pass no reasoning option.
+    Body: `const modelRuntime = await createSmallModelRuntime(deps.agentDir)`; `const resolved = await resolveSmallModel(modelRuntime, undefined)`; when undefined, `console.warn(\`${options.skippedLabel} skipped: no usable title model (selected: none).\`)`and return`{ status: "no-model" }`. Otherwise, in `try`, `const message = await modelRuntime.completeSimple(resolved.model, { systemPrompt: options.systemPrompt, messages: [{ role: "user", content: options.userPrompt, timestamp: Date.now() }] })`. On a thrown error return `{ status: "failed" }`. When `message.stopReason !== "stop"`return`{ status: "failed" }`. Else return `{ status: "completed", text }`where`text`is the`text`of every content part with`type === "text"`, joined with `""`. Pass no reasoning option.
   - `packages/pi-sdk-driver/src/prompt-refiner.ts`: change the signature to `refinePrompt(options: { readonly draft: string }, deps: { readonly agentDir: string }): Promise<PromptRefineResult>` (no workspace, no signal: nothing passes one). Call `completeWithFallbackModel({ systemPrompt: PROMPT_REFINE_SYSTEM_PROMPT, userPrompt: <same join as today>, skippedLabel: "Prompt refine" }, deps)`. Map `no-model` -> `{ ok: false, reason: "no-model" }`, `failed` -> `{ ok: false, reason: "failed" }`, `completed` -> `parseRefineAnswer(text) ?? { ok: false, reason: "failed" }`. Remove the `runSmallModelPrompt` and `WorkspaceRef` imports.
   - `packages/pi-sdk-driver/test/prompt-refiner.test.mts`:
     - The stub records `messages: { role: string; content: string }[]` (role plus `contentText(content)`) for each request, next to the existing fields. The `answer` callback may return `string | number | { readonly cutAfter: string } | { readonly toolCall: string }`. For `cutAfter`, write the 200 event-stream header and one chunk with `{ role: "assistant", content: cutAfter }`, then call `response.socket?.destroy()` with no finish chunk and no `[DONE]`. For `toolCall`, write one chunk with `{ role: "assistant", tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: toolCall, arguments: "{}" } }] }`, then a chunk with finish reason `"tool_calls"`, then `data: [DONE]`.
@@ -87,6 +91,7 @@ Spike (outside the worktree, `/tmp/refine-spike2/spike-cut.mjs`): the stub calle
   - Check it bites: temporarily make the user message content an array `[{ type: "text", text: <same join> }]` in the expected value. The test must fail. Then restore it.
 
 - [x] R2.2 (finding 2) Deliver the valid JSON before the disconnect. Replace the `cutAfter` branch with:
+
   ```ts
   if (typeof reply === "object" && "cutAfter" in reply) {
     response.flushHeaders();
@@ -95,13 +100,16 @@ Spike (outside the worktree, `/tmp/refine-spike2/spike-cut.mjs`): the stub calle
         id: "title",
         object: "chat.completion.chunk",
         model: payload.model,
-        choices: [{ index: 0, delta: { role: "assistant", content: reply.cutAfter }, finish_reason: null }],
+        choices: [
+          { index: 0, delta: { role: "assistant", content: reply.cutAfter }, finish_reason: null },
+        ],
       })}\n\n`,
       () => response.socket?.end(),
     );
     return;
   }
   ```
+
   `socket.end()` closes cleanly after the written data, so the chunk arrives before the stream fails. `destroy()` could drop it.
   - Check it bites: temporarily change `completeWithFallbackModel` in `packages/pi-sdk-driver/src/small-model-session.ts` to ignore `stopReason`, so it returns `completed` for any reply. Then "an unusable answer is a failure" must fail on the cut-off reply (`ok: true`). Restore the code, and confirm the test passes again.
 

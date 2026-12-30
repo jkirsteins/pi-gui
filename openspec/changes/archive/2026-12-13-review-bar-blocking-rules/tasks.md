@@ -21,7 +21,7 @@ The default review bar used by the fixtures is the text `## Review bar\n\nLogic 
     - Write `design.md` as `"## Review bar\n\nLogic only.\nRendering is not verified.\n\n## Decisions\n\nUse a map.\n"`. Take `fp = specFingerprint(root, "c1")`.
     - Write it as `"## Review bar\nLogic   only. Rendering\nis not verified.\n\n## Decisions\n\nUse a list.\n"`. Assert `specFingerprint(root, "c1") === fp`.
     - Write it as `"## Review bar\n\nLogic and rendering.\n\n## Decisions\n\nUse a list.\n"`. Assert the fingerprint differs from `fp`. Assert `buildToPr(root, "c1", fake(pushed), fp)` gives `ok: false` with a failure that matches `/specs changed after the design was approved/`.
-    - Compute `expected = createHash("sha256").update(\`specs/a/spec.md\n${twoChecks.replace(/\s+/g, " ").trim()}\n\`).digest("hex")`. After `rmSync` of `design.md`, and again after writing it as `"## Decisions\n\nUse a map.\n"`, assert `specFingerprint(root, "c1") === expected`.
+    - Compute `expected = createHash("sha256").update(\`specs/a/spec.md\n${twoChecks.replace(/\s+/g, " ").trim()}\n\`).digest("hex")`. After `rmSync`of`design.md`, and again after writing it as `"## Decisions\n\nUse a map.\n"`, assert `specFingerprint(root, "c1") === expected`.
     - It fails before section 3 because the bar is not hashed.
 - [x] 1.2 `test/ask.test.ts`: add test "the approval summary shows the review bar between what changes and the acceptance criteria".
   - Use `change({...})` with `proposal.md` = `"## Why\n\nx\n\n## What Changes\n\n- Greets people.\n"`, `specs/a/spec.md` = `spec("Hello")` (the file's existing helper), and `design.md` = `"## Review bar\n\nLogic and state only. Rendering is not verified.\n\n## Decisions\n\nUse a map.\n"`.
@@ -149,13 +149,14 @@ export function reviewBar(changeDir: string): string | undefined {
 }
 ```
 
-  Change nothing else in `src/`. `readContractTexts`, `folderFingerprint`, `designToBuild`, `designSummary` and `designChanges` already call `reviewBar` and need no edit.
+Change nothing else in `src/`. `readContractTexts`, `folderFingerprint`, `designToBuild`, `designSummary` and `designChanges` already call `reviewBar` and need no edit.
 
-  Tests in `test/gates.test.ts`. Add `saveApprovedCopy` and `approvedCopyDir` to the imports from `../src/design-changes.ts`, and `folderFingerprint` to the imports from `../src/gates.ts` if they are missing.
-  - In "design fails without a review bar and passes with one", add a fourth state to the `for` list: ``"## Decisions\n\nExample:\n\n```md\n## Review bar\n\nLogic only.\n```\n"``. The loop's assertions apply to it unchanged. It fails today because the fenced line counts as the heading, so the gate passes.
-  - In "the fingerprint covers the review bar and nothing else in design.md", append at the end:
-    1. Write `design.md` as `"## Review bar\n\nLogic only.\n\n  ## Decisions\n\nUse a map.\n"` and take `indented = specFingerprint(root, "c1")`. Write it as `"## Review bar\n\nLogic only.\n\n  ## Decisions\n\nUse a list.\n"` and assert `specFingerprint(root, "c1") === indented`. It fails today because `  ## Decisions` does not end the bar.
-    2. Write `design.md` as `"## Review bar\n    ## Literal sample\n    x\n\nLogic only.\n"`. Call `saveApprovedCopy(root, "c1")`. Assert `folderFingerprint(approvedCopyDir(root, "c1")) === specFingerprint(root, "c1")`. It fails today because the trimmed bar starts with `## Literal sample`, which ends the bar when the copy is read back.
+Tests in `test/gates.test.ts`. Add `saveApprovedCopy` and `approvedCopyDir` to the imports from `../src/design-changes.ts`, and `folderFingerprint` to the imports from `../src/gates.ts` if they are missing.
+
+- In "design fails without a review bar and passes with one", add a fourth state to the `for` list: `"## Decisions\n\nExample:\n\n```md\n## Review bar\n\nLogic only.\n```\n"`. The loop's assertions apply to it unchanged. It fails today because the fenced line counts as the heading, so the gate passes.
+- In "the fingerprint covers the review bar and nothing else in design.md", append at the end:
+  1. Write `design.md` as `"## Review bar\n\nLogic only.\n\n  ## Decisions\n\nUse a map.\n"` and take `indented = specFingerprint(root, "c1")`. Write it as `"## Review bar\n\nLogic only.\n\n  ## Decisions\n\nUse a list.\n"` and assert `specFingerprint(root, "c1") === indented`. It fails today because `  ## Decisions` does not end the bar.
+  2. Write `design.md` as `"## Review bar\n    ## Literal sample\n    x\n\nLogic only.\n"`. Call `saveApprovedCopy(root, "c1")`. Assert `folderFingerprint(approvedCopyDir(root, "c1")) === specFingerprint(root, "c1")`. It fails today because the trimmed bar starts with `## Literal sample`, which ends the bar when the copy is read back.
 
 - [x] R1.2 Finding 2 (a blank bar is hashed as present), rule 1: a run reproduced it. R1.1's `reviewBar` returns `undefined` for a blank bar, so the gate, the fingerprint, the cards and the approved copy all treat a blank bar as no bar. There is no further code change.
   - Test in `test/gates.test.ts`, "the fingerprint covers the review bar and nothing else in design.md": after the two steps of R1.1, write `design.md` as `"## Review bar\n\n## Decisions\n\nUse a map.\n"` and assert `specFingerprint(root, "c1") === expected`. `expected` is the existing no-bar hash in that test. It fails today because the blank bar adds `design.md#review-bar` to the hash.
@@ -170,7 +171,7 @@ assert.ok(what !== -1, "the summary has no What changes text");
 assert.ok(what < bar && bar < criteria);
 ```
 
-  The code is correct, so this test passes before and after. It now fails for a summary without the What changes text, where `indexOf` returns -1.
+The code is correct, so this test passes before and after. It now fails for a summary without the What changes text, where `indexOf` returns -1.
 
 - [x] R1.4 Commit the edit to Decision 1 in `openspec/changes/review-bar-blocking-rules/design.md` together with these fixes. It describes the heading rule and says that a blank bar counts as no bar. It is outside the review bar section, so the approved fingerprint does not change.
 - [x] R1.5 Run each `Verified by` command of the change, then `cd plugins/lifecycle && npm test`, then `pnpm format:check`, `pnpm lint` and `pnpm typecheck`. Push.

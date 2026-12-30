@@ -7,6 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
+import { parse } from "yaml";
 
 const requiredPackages = [
   // Keep packaging-sensitive runtime transitive deps explicit; electron-builder
@@ -102,7 +103,7 @@ const notificationHelperPath =
 const processGuardPath = macExecutablesDir && path.join(macExecutablesDir, "pi-gui-process-guard");
 const pnpmBinary = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const piCodingAgentPackageName = "@earendil-works/pi-coding-agent";
-const requiredPiCodingAgentVersion = "1.8.0";
+const requiredPiCodingAgentVersion = readLockedPiCodingAgentVersion();
 const modelChecks = [
   ...["openai", "openai-codex", "github-copilot"].flatMap((provider) =>
     ["sol", "luna"].map((variant) => ({
@@ -214,6 +215,14 @@ if (processGuardPath && !existsSync(processGuardPath)) {
 }
 
 console.log(`Verified packaged runtime dependencies in ${asarPath}`);
+
+// The lockfile holds the exact version the desktop app depends on. package.json only holds a range.
+function readLockedPiCodingAgentVersion() {
+  const lockfile = parse(readFileSync(path.resolve(desktopDir, "../../pnpm-lock.yaml"), "utf8"));
+  const locked = lockfile.importers["apps/desktop"].dependencies[piCodingAgentPackageName].version;
+  // pnpm appends the resolved peer dependencies in parentheses.
+  return locked.split("(")[0];
+}
 
 function resolveAsarPath(releaseDir, packagePlatform) {
   if (packagePlatform === "darwin") {

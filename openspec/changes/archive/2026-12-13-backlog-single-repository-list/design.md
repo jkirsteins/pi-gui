@@ -5,11 +5,13 @@
 ## Goals / Non-Goals
 
 **Goals:**
+
 - One repository list in the renderer, read by the picker, the guard and the sidebar.
 - Opening the picker refreshes that list with counts.
 - Only the answer to the newest list request replaces the list.
 
 **Non-Goals:**
+
 - Refreshing the list when pi-gui's `backlog_init` tool creates a backlog.
 - Watching other repositories for a new backlog.
 - Any change to main's count cache or the IPC contract.
@@ -29,6 +31,7 @@ All run on a copy of HEAD (`git archive HEAD` into `/tmp/spike-backlog`, `pnpm i
 3. The full existing `tests/core/backlog-viewer.spec.ts` with the design applied: 31 passed. This includes "repo picker lists repositories with and without a backlog", which checks the counts in the menu.
 
 Spike notes for the test:
+
 - The unlinked sidebar task ID is a plain `span.session-row__backlog-task`. The linked one is a button named `Open TASK-1 in Backlog`. Check the button, not the class.
 - No window-focus event refreshed the cached list during the background-mode run, so the test fails on current code.
 

@@ -25,6 +25,9 @@ import type {
   NavigateSessionTreeResult,
   SessionEventListener,
   SessionModelSelection,
+  SessionConfig,
+  SessionModelPickOptions,
+  SendMessageOptions,
   SessionMessageInput,
   SessionQueuedMessage,
   SessionRef,
@@ -113,14 +116,18 @@ export class RuntimeDriver {
     return this.forSession(ref, "unarchiveSession", ref);
   }
 
-  sendUserMessage(ref: SessionRef, input: SessionMessageInput): Promise<void> {
-    return this.forSession(ref, "sendUserMessage", ref, input);
+  sendUserMessage(
+    ref: SessionRef,
+    input: SessionMessageInput,
+    options?: SendMessageOptions,
+  ): Promise<void> {
+    return this.forSession(ref, "sendUserMessage", ref, input, options);
   }
 
   replaceQueuedMessages(
     ref: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options?: { readonly restoresArchived?: boolean },
+    options?: { readonly restoresArchived?: boolean; readonly editedMessageId?: string },
   ): Promise<void> {
     return this.forSession(ref, "replaceQueuedMessages", ref, messages, options);
   }
@@ -142,21 +149,37 @@ export class RuntimeDriver {
 
   appendThreadNote(
     ref: SessionRef,
-    note: { readonly customType: string; readonly text: string },
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void> {
     return this.forSession(ref, "appendThreadNote", ref, note);
   }
 
-  setSessionModel(ref: SessionRef, selection: SessionModelSelection): Promise<void> {
-    return this.forSession(ref, "setSessionModel", ref, selection);
+  appendThreadNoteOnce(
+    ref: SessionRef,
+    id: string,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<boolean> {
+    return this.forSession(ref, "appendThreadNoteOnce", ref, id, note);
   }
 
-  setSessionThinkingLevel(ref: SessionRef, thinkingLevel: string): Promise<void> {
+  setSessionModel(
+    ref: SessionRef,
+    selection: SessionModelSelection,
+    options?: SessionModelPickOptions,
+  ): Promise<SessionConfig> {
+    return this.forSession(ref, "setSessionModel", ref, selection, options);
+  }
+
+  setSessionThinkingLevel(ref: SessionRef, thinkingLevel: string | undefined): Promise<string> {
     return this.forSession(ref, "setSessionThinkingLevel", ref, thinkingLevel);
   }
 
-  renameSession(ref: SessionRef, title: string): Promise<void> {
-    return this.forSession(ref, "renameSession", ref, title);
+  renameSession(
+    ref: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholders?: readonly string[] },
+  ): Promise<void> {
+    return this.forSession(ref, "renameSession", ref, title, options);
   }
 
   compactSession(ref: SessionRef, customInstructions?: string): Promise<void> {
@@ -191,8 +214,16 @@ export class RuntimeDriver {
     return this.forSession(ref, "respondToHostUiRequest", ref, response);
   }
 
+  restoreQuestions(ref: SessionRef, requestIds: readonly string[]): Promise<readonly string[]> {
+    return this.forSession(ref, "restoreQuestions", ref, requestIds);
+  }
+
   closeSession(ref: SessionRef): Promise<void> {
     return this.forSession(ref, "closeSession", ref);
+  }
+
+  hasUserMessage(ref: SessionRef, messageId: string): Promise<boolean> {
+    return this.forSession(ref, "hasUserMessage", ref, messageId);
   }
 
   getTranscript(ref: SessionRef): ReturnType<PiSdkDriver["getTranscript"]> {

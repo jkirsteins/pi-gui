@@ -12,21 +12,48 @@ import type {
   TimelineMcpCardRow,
   TranscriptMessage,
 } from "../../contracts/timeline-types";
+import type { McpAttentionHost, McpServerRequestAnswer, McpUseAnswer } from "@pi-gui/pi-sdk-driver";
+import { mcpNamespace } from "./bundled-mcp-servers";
+import { callNamesServer, mcpAttentionHint, NO_MCP_ATTENTION_TEXT } from "./mcp-use";
 import type { McpSignInResult } from "./mcp-status-owner";
 import type { McpAttentionWarning } from "./mcp-attention-warning";
+import type { DesktopMcpWait } from "../../contracts/desktop-state";
+import { phoneSignInLink } from "./phone-sign-in";
 
 /** What the cards need from the app: shared MCP state, pi's commands, and a transcript publish. */
 export interface McpThreadCardsHost {
   /** The folder's shared MCP state; undefined before the app has an owner for it. */
   readonly status: (workspaceId: string) => McpWorkspaceStatus | undefined;
   readonly refresh: (workspaceId: string, mode: McpRefreshMode) => Promise<unknown>;
-  readonly signIn: (workspaceId: string, scope: McpServerScope, name: string) => void;
-  readonly cancelSignIn: (workspaceId: string, name: string) => void;
+  readonly signIn: (
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    options: { readonly onPhone?: boolean },
+  ) => void;
+  readonly finishSignIn: (
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    redirected: string,
+  ) => Promise<void>;
+  /** With `onPhone`, ends only a sign-in started on the phone. */
+  readonly cancelSignIn: (
+    workspaceId: string,
+    name: string,
+    options?: { readonly onPhone?: boolean },
+  ) => void;
   /** Runs an extension command in the thread without a user message. */
   readonly runCommand: (sessionRef: SessionRef, command: string) => Promise<void>;
   /** The thread's transcript changed; publish it if a window shows it. */
   readonly publish: (sessionRef: SessionRef) => void;
+  /** The folder's server descriptions by server name (`mcp.json` ones win over bundled ones). */
+  readonly descriptions: (workspaceId: string) => Promise<ReadonlyMap<string, string>>;
   readonly now: () => string;
+  /** Every server the thread's run waits for now; empty once it waits for none. */
+  readonly waitsChanged: (sessionRef: SessionRef, waits: readonly DesktopMcpWait[]) => void;
+  /** The thread's run started to wait for servers it did not wait for before. */
+  readonly waitStarted: (sessionRef: SessionRef, servers: readonly string[]) => void;
 }
 
 /** The transcript item a card follows. `pending`: the transcript was not read yet; `end`: lost. */
@@ -44,9 +71,17 @@ interface RowRecord {
   skipped: boolean;
   /** This thread's own pi session reconnected the server. */
   reconnected: boolean;
+  /** The last reconnect in this thread failed, whatever the folder's own probe says. */
+  reconnectFailed: boolean;
   checking: boolean;
   /** Why the last sign-in start or check did not work. */
   actionError?: string;
+}
+
+/** A tool call of the agent that waits for the named servers to be reconnected or skipped. */
+interface Hold {
+  readonly names: readonly string[];
+  readonly settle: (answer: McpUseAnswer) => void;
 }
 
 interface CardRecord {
@@ -73,6 +108,9 @@ export interface McpSessionCards {
   /** Reconnects in one thread run one after another, so each notify belongs to one command. */
   reconnects: Promise<unknown>;
   pending?: PendingReconnect;
+  holds: Hold[];
+  /** The id of each server's wait, by server name. */
+  readonly waitIds: Map<string, string>;
   placed?: {
     readonly base: readonly TranscriptMessage[];
     readonly loaded: boolean;
@@ -83,9 +121,6 @@ export interface McpSessionCards {
 
 /** How long to wait for pi's report after its reconnect command returned. */
 const REPORT_WAIT_MS = 5_000;
-
-export const MCP_SEND_BLOCKED_MESSAGE =
-  "MCP servers in this thread must be signed in, reconnected or skipped before you can send.";
 
 /**
  * The MCP cards of every thread: pi's "MCP servers need attention" warning turned into rows the
@@ -119,7 +154,7 @@ export class McpThreadCards {
     }
     for (const server of warning.servers) {
       const existing = card.rows.find((row) => row.name === server.name);
-      const fresh = { reconnected: false, checking: false };
+      const fresh = { reconnected: false, reconnectFailed: false, checking: false };
       if (existing) {
         Object.assign(existing, fresh, { kind: server.kind });
         delete existing.actionError;
@@ -135,7 +170,7 @@ export class McpThreadCards {
         });
       }
     }
-    this.host.publish(sessionRef);
+    this.changed(sessionRef);
   }
 
   /**
@@ -163,15 +198,214 @@ export class McpThreadCards {
   }
 
   forget(key: string): void {
+    const session = this.sessions.get(key);
+    if (!session) return;
+    for (const hold of session.holds) hold.settle({});
     this.sessions.delete(key);
+    this.host.waitsChanged(session.ref, []);
   }
 
-  /** Why the thread cannot send, or undefined when no card has an open row. */
-  sendBlock(sessionRef: SessionRef): string | undefined {
+  /** The thread's rows that still need the user: first row of each name. */
+  private openRows(session: McpSessionCards): RowRecord[] {
+    const rows: RowRecord[] = [];
+    for (const row of session.cards.flatMap((card) => card.rows)) {
+      if (rows.some((seen) => seen.name === row.name)) continue;
+      const { state } = this.rowState(session.ref, row);
+      if (!row.skipped && state !== "connected" && state !== "skipped") rows.push(row);
+    }
+    return rows;
+  }
+
+  private hold(
+    session: McpSessionCards,
+    names: readonly string[],
+    signal: AbortSignal,
+  ): Promise<McpUseAnswer> {
+    return new Promise<McpUseAnswer>((resolve) => {
+      const onAbort = () => {
+        session.holds = session.holds.filter((candidate) => candidate !== hold);
+        resolve({});
+        this.changed(session.ref);
+      };
+      const hold: Hold = {
+        names,
+        settle: (answer) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(answer);
+        },
+      };
+      if (signal.aborted) {
+        resolve({});
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+      const fresh = names.filter((name) => !session.waitIds.has(name));
+      session.holds.push(hold);
+      this.changed(session.ref);
+      const started = fresh.filter((name) => session.waitIds.has(name));
+      if (started.length > 0) this.host.waitStarted(session.ref, started);
+    });
+  }
+
+  /** A tool call of the agent: waits when it names a server whose row is open. */
+  async holdForUse(
+    sessionRef: SessionRef,
+    toolName: string,
+    input: unknown,
+    signal: AbortSignal,
+  ): Promise<McpUseAnswer> {
     const session = this.sessions.get(sessionKey(sessionRef));
-    return session?.cards.some((card) => !this.isResolved(sessionRef, card))
-      ? MCP_SEND_BLOCKED_MESSAGE
+    if (!session) return {};
+    const names = this.openRows(session)
+      .filter((row) => callNamesServer(row.name, toolName, input))
+      .map((row) => row.name);
+    return names.length === 0 ? {} : this.hold(session, names, signal);
+  }
+
+  /** `request_mcp_server`: waits for the named server's row through the same hold. */
+  async holdForRequest(
+    sessionRef: SessionRef,
+    server: string,
+    signal: AbortSignal,
+  ): Promise<McpServerRequestAnswer> {
+    const session = this.sessions.get(sessionKey(sessionRef));
+    const same = (name: string) =>
+      mcpNamespace(name).toLowerCase() === mcpNamespace(server).toLowerCase();
+    const skipped = session?.cards
+      .flatMap((card) => card.rows)
+      .find((row) => same(row.name) && row.skipped);
+    const row = session
+      ? this.openRows(session).find((candidate) => same(candidate.name))
       : undefined;
+    if (!session || !row) {
+      // The folder's server list may not be read yet, so an unknown name gets the same answer.
+      const first = skipped
+        ? skipText([skipped.name])
+        : `MCP server "${server}" does not need sign-in or a reconnect in this thread.`;
+      return { text: `${first}\n\n${(await this.hint(sessionRef)) ?? NO_MCP_ATTENTION_TEXT}` };
+    }
+    const answer = await this.hold(session, [row.name], signal);
+    const text = signal.aborted
+      ? "The run was stopped."
+      : (answer.block ??
+        `MCP server "${row.name}" is connected now. Search for its tools again with tool_search.`);
+    return { text };
+  }
+
+  /** What the agent's note says about the thread's open rows. */
+  async hint(sessionRef: SessionRef): Promise<string | undefined> {
+    const session = this.sessions.get(sessionKey(sessionRef));
+    if (!session) return undefined;
+    const rows = this.openRows(session);
+    if (rows.length === 0) return undefined;
+    const descriptions = await this.host.descriptions(sessionRef.workspaceId);
+    return mcpAttentionHint(
+      rows.map((row) => {
+        const { state } = this.rowState(sessionRef, row);
+        return {
+          name: row.name,
+          kind:
+            state === "failed" || state === "checking"
+              ? ("failed" as const)
+              : ("needs-auth" as const),
+          description: descriptions.get(row.name),
+        };
+      }),
+    );
+  }
+
+  /** Lets the calls that wait go on, or tells them the server is not available. */
+  private settleHolds(session: McpSessionCards): void {
+    if (session.holds.length === 0) return;
+    const rowOf = (name: string) =>
+      session.cards.flatMap((card) => card.rows).find((row) => row.name === name);
+    for (const hold of [...session.holds]) {
+      const unavailable: string[] = [];
+      let ready = true;
+      for (const name of hold.names) {
+        const row = rowOf(name);
+        if (!row) continue;
+        if (row.skipped || this.serverStatus(session.ref.workspaceId, name)?.state === "disabled") {
+          unavailable.push(name);
+        } else if (row.reconnected) {
+          continue;
+        } else {
+          ready = false;
+          if (
+            this.rowState(session.ref, row).state === "connected" &&
+            !row.checking &&
+            !row.reconnectFailed
+          ) {
+            this.reconnectInBackground(session.ref, row);
+          }
+        }
+      }
+      if (!ready) continue;
+      session.holds = session.holds.filter((candidate) => candidate !== hold);
+      hold.settle(unavailable.length === 0 ? {} : { block: skipText(unavailable) });
+    }
+  }
+
+  /** The cards changed: settle the calls that wait, then publish the thread. */
+  private changed(sessionRef: SessionRef): void {
+    const session = this.sessions.get(sessionKey(sessionRef));
+    if (session) {
+      this.settleHolds(session);
+      this.host.waitsChanged(sessionRef, this.waitsOf(session));
+    }
+    this.host.publish(sessionRef);
+  }
+
+  /** One wait for each server that a call of the thread still waits for. */
+  private waitsOf(session: McpSessionCards): DesktopMcpWait[] {
+    const waits: DesktopMcpWait[] = [];
+    const held = new Set(session.holds.flatMap((hold) => hold.names));
+    for (const name of held) {
+      const wait = this.waitFor(session, name);
+      if (wait) waits.push(wait);
+    }
+    for (const name of [...session.waitIds.keys()]) {
+      if (!waits.some((wait) => wait.server === name)) session.waitIds.delete(name);
+    }
+    return waits;
+  }
+
+  private waitFor(session: McpSessionCards, name: string): DesktopMcpWait | undefined {
+    const row = session.cards.flatMap((card) => card.rows).find((each) => each.name === name);
+    if (!row || row.skipped || row.reconnected) return undefined;
+    const view = this.rowState(session.ref, row);
+    if (view.state === "skipped") return undefined;
+    let id = session.waitIds.get(name);
+    if (!id) {
+      id = `mcp-wait:${randomUUID()}`;
+      session.waitIds.set(name, id);
+    }
+    const wait = { id, server: name };
+    const error = view.error ? { error: view.error } : {};
+    switch (view.state) {
+      // Connected in the folder, but this thread's own reconnect has not succeeded yet.
+      case "connected":
+      case "checking":
+        return { ...wait, state: "checking" };
+      case "failed":
+        return { ...wait, state: "failed", ...error };
+      case "needs-auth":
+        return { ...wait, state: view.canSignIn ? "needs-sign-in" : "failed", ...error };
+      case "signing-in": {
+        const signIn = this.host
+          .status(session.ref.workspaceId)
+          ?.signIns.find((each) => each.name === name);
+        if (!signIn?.onPhone) return { ...wait, state: "on-mac" };
+        const link = signIn.url ? phoneSignInLink(signIn.url) : undefined;
+        return link
+          ? {
+              ...wait,
+              state: "sign-in-open",
+              signIn: { url: signIn.url!, redirect: link.redirect },
+            }
+          : { ...wait, state: "starting" };
+      }
+    }
   }
 
   /**
@@ -242,19 +476,24 @@ export class McpThreadCards {
     return result;
   }
 
-  async run(sessionRef: SessionRef, name: string, action: McpCardAction): Promise<void> {
+  async run(
+    sessionRef: SessionRef,
+    name: string,
+    action: McpCardAction,
+    options: { readonly onPhone?: boolean } = {},
+  ): Promise<void> {
     const row = this.openRow(sessionRef, name);
     if (!row) return;
     switch (action) {
       case "skip":
         row.skipped = true;
-        this.host.publish(sessionRef);
+        this.changed(sessionRef);
         return;
       case "cancel-sign-in":
-        this.host.cancelSignIn(sessionRef.workspaceId, name);
+        this.host.cancelSignIn(sessionRef.workspaceId, name, options);
         return;
       case "sign-in":
-        await this.startSignIn(sessionRef, row);
+        await this.startSignIn(sessionRef, row, options);
         return;
       case "check-again":
         await this.checkAgain(sessionRef, row);
@@ -265,7 +504,7 @@ export class McpThreadCards {
   /** The shared state of a folder changed: its threads' cards may read differently now. */
   statusChanged(status: McpWorkspaceStatus): void {
     for (const session of this.sessions.values()) {
-      if (session.ref.workspaceId === status.workspaceId) this.host.publish(session.ref);
+      if (session.ref.workspaceId === status.workspaceId) this.changed(session.ref);
     }
   }
 
@@ -281,7 +520,9 @@ export class McpThreadCards {
       const row = session.cards
         .flatMap((card) => card.rows)
         .find((candidate) => candidate.name === result.name && !candidate.skipped);
-      if (!row) continue;
+      // A waiting call may have started this reconnect already; a second one would close the
+      // connection under the call that goes on after the first.
+      if (!row || row.checking || row.reconnected) continue;
       if (session.ref.workspaceId !== result.workspaceId) folders.add(session.ref.workspaceId);
       this.reconnectInBackground(session.ref, row);
     }
@@ -292,7 +533,17 @@ export class McpThreadCards {
     }
   }
 
-  private async startSignIn(sessionRef: SessionRef, row: RowRecord): Promise<void> {
+  /** Passes on the address a phone sign-in's page redirected to; rejects with the text to show. */
+  async finishSignIn(sessionRef: SessionRef, name: string, redirected: string): Promise<void> {
+    const scope = this.serverStatus(sessionRef.workspaceId, name)?.scope ?? "project";
+    await this.host.finishSignIn(sessionRef.workspaceId, scope, name, redirected);
+  }
+
+  private async startSignIn(
+    sessionRef: SessionRef,
+    row: RowRecord,
+    options: { readonly onPhone?: boolean },
+  ): Promise<void> {
     delete row.actionError;
     try {
       let server = this.serverStatus(sessionRef.workspaceId, row.name);
@@ -301,10 +552,10 @@ export class McpThreadCards {
         server = this.serverStatus(sessionRef.workspaceId, row.name);
       }
       if (!server) throw new Error(`pi has not listed MCP server "${row.name}" yet. Try again.`);
-      this.host.signIn(sessionRef.workspaceId, server.scope, row.name);
+      this.host.signIn(sessionRef.workspaceId, server.scope, row.name, options);
     } catch (error) {
       row.actionError = error instanceof Error ? error.message : String(error);
-      this.host.publish(sessionRef);
+      this.changed(sessionRef);
     }
   }
 
@@ -343,16 +594,21 @@ export class McpThreadCards {
   private async reconnectRow(sessionRef: SessionRef, row: RowRecord): Promise<boolean> {
     row.checking = true;
     delete row.actionError;
-    this.host.publish(sessionRef);
+    this.changed(sessionRef);
     let result: ReconnectResult;
     try {
       result = await this.reconnect(sessionRef, row.name);
     } finally {
       row.checking = false;
     }
-    if (result.ok) row.reconnected = true;
-    else row.actionError = result.message;
-    this.host.publish(sessionRef);
+    if (result.ok) {
+      row.reconnected = true;
+      row.reconnectFailed = false;
+    } else {
+      row.actionError = result.message;
+      row.reconnectFailed = true;
+    }
+    this.changed(sessionRef);
     return result.ok;
   }
 
@@ -401,7 +657,13 @@ export class McpThreadCards {
     const key = sessionKey(sessionRef);
     let session = this.sessions.get(key);
     if (!session) {
-      session = { ref: sessionRef, cards: [], reconnects: Promise.resolve() };
+      session = {
+        ref: sessionRef,
+        cards: [],
+        reconnects: Promise.resolve(),
+        holds: [],
+        waitIds: new Map(),
+      };
       this.sessions.set(key, session);
     }
     return session;
@@ -430,7 +692,15 @@ export class McpThreadCards {
   }
 
   private rowState(sessionRef: SessionRef, row: RowRecord): TimelineMcpCardRow {
-    const base = { name: row.name, kind: row.kind, canSignIn: true } as const;
+    const holding = this.sessions
+      .get(sessionKey(sessionRef))
+      ?.holds.some((hold) => hold.names.includes(row.name));
+    const base = {
+      name: row.name,
+      kind: row.kind,
+      canSignIn: true,
+      ...(holding ? { holding: true as const } : {}),
+    } as const;
     if (row.skipped) return { ...base, state: "skipped" };
     // A server switched off in Settings (such as a bundled one) is not connected in any thread, so
     // it no longer holds the thread up.
@@ -445,7 +715,13 @@ export class McpThreadCards {
     }
     const status = this.host.status(sessionRef.workspaceId);
     const server = this.serverStatus(sessionRef.workspaceId, row.name);
-    if (server?.state === "connected") return { ...base, state: "connected" };
+    if (server?.state === "connected") {
+      if (row.reconnectFailed && row.checking) return { ...base, state: "checking" };
+      if (row.reconnectFailed && !row.reconnected) {
+        return { ...base, state: "failed", ...(row.actionError ? { error: row.actionError } : {}) };
+      }
+      return { ...base, state: "connected" };
+    }
     const signIn = status?.signIns.find((candidate) => candidate.name === row.name);
     if (signIn) {
       return {
@@ -467,7 +743,8 @@ export class McpThreadCards {
   private itemOf(sessionRef: SessionRef, card: CardRecord): TimelineMcpCard {
     const rows = card.rows.map((row) => this.rowState(sessionRef, row));
     const resolved = rows.every((row) => row.state === "connected" || row.state === "skipped");
-    const signature = JSON.stringify([card.configLines, rows, resolved]);
+    const holding = rows.some((row) => row.holding);
+    const signature = JSON.stringify([card.configLines, rows, resolved, holding]);
     if (card.item?.signature !== signature) {
       card.item = {
         signature,
@@ -478,9 +755,17 @@ export class McpThreadCards {
           configLines: [...card.configLines],
           rows,
           resolved,
+          holding,
         },
       };
     }
     return card.item.value;
   }
+}
+
+function skipText(names: readonly string[]): string {
+  const quoted = names.map((name) => `"${name}"`).join(", ");
+  return names.length === 1
+    ? `MCP server ${quoted} is not available in this thread: the user skipped it. Continue without it.`
+    : `MCP servers ${quoted} are not available in this thread: the user skipped them. Continue without them.`;
 }

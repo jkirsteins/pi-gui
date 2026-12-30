@@ -75,7 +75,7 @@ Steps, each failure answering `new Response("Not found", { status: 404 })`:
    - JPEG: `FF D8 FF` -> `image/jpeg`
    - GIF: ASCII `GIF87a` or `GIF89a` -> `image/gif`
    - WebP: ASCII `RIFF` at 0 and `WEBP` at 8 -> `image/webp`
-   No match fails.
+     No match fails.
 6. Answer `new Response(Readable.toWeb(handle.createReadStream({ start: 0 })), { headers: { "content-type": <sniffed type> } })`. The file is streamed and never held in memory in full. On any failure close the handle.
 
 The type comes from the bytes, not the extension: a PNG named `.jpg` is served as `image/png`. Both checks must pass, as the brief asked ("check the content, not only the extension").
@@ -107,7 +107,10 @@ The brief keeps remote images out of scope "so they are not loaded, as today". S
 In `image-attachment-thumb.tsx`:
 
 ```ts
-export interface ViewerImage { readonly src: string; readonly name: string; }
+export interface ViewerImage {
+  readonly src: string;
+  readonly name: string;
+}
 
 export function ImageViewer(props: {
   readonly images: readonly ViewerImage[];
@@ -125,7 +128,7 @@ export function ImageViewer(props: {
   - `timeline-item.tsx`, tool row: `group = images.map((image, index) => ({ src: image.src, name: `${item.toolName} image ${index + 1}` }))`, built once per render.
   - `composer-surface.tsx`: the composer's image attachments, with the same `src` and `name` as each thumb.
   - User message attachments in `timeline-item.tsx` and `queued-composer-messages.tsx` pass no `group`. They keep a single-image viewer, which now shows the name. This keeps the change minimal; no scenario covers groups there.
-  If two images in a group have the same `src`, `findIndex` picks the first. This is acceptable.
+    If two images in a group have the same `src`, `findIndex` picks the first. This is acceptable.
 - Markdown group: `MessageMarkdown` keeps `viewer: { images: ViewerImage[]; startIndex: number } | null` state and a `ref` on its `.message__content` div. It provides an `openImage(button: HTMLElement)` callback to `MarkdownImage` through a React context created in `message-markdown.tsx`, so the module-level `PLAIN_MARKDOWN_COMPONENTS` stays constant. `openImage` reads `root.querySelectorAll<HTMLElement>("[data-testid=inline-image]")` in document order, keeps the clicked button and the buttons whose `img` has loaded (`complete && naturalWidth > 0`), maps each to `{ src: el.dataset.imageSrc, name: el.dataset.imageName }`, and opens at the index of the clicked button. Images that failed render as fallbacks, and images still loading are left out, so a later failure cannot leave a broken slide (review fix R1.4). When `viewer` is set, `MessageMarkdown` renders `<ImageViewer images={...} startIndex={...} onClose={() => { setViewer(null); focus the button that opened it }} />`.
 - So the group is one `MessageMarkdown` block: one message, one question card body, or one tab.
 

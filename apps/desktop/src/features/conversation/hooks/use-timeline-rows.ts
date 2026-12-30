@@ -1,20 +1,31 @@
 import { useMemo } from "react";
+import type { DesktopAppState } from "../../../../contracts/desktop-state";
+import { openQuestionIds as openQuestions } from "../../../../contracts/workflow-cards";
 import type { TimelineTranscriptItem } from "../../../../contracts/timeline-types";
-import type { SessionExtensionDialogRecord } from "../../../../contracts/desktop-state";
-import { questionRequestIds } from "../../../../contracts/question-dialogs";
 import type { TurnChangeSummary } from "../../../../contracts/review";
 import { buildDisplayTimelineItems } from "../timeline-turns";
 
-/** The timeline's display rows. A question record waits while its card is open in this render. */
+const NO_QUESTIONS: ReadonlySet<string> = new Set();
+
+/** The timeline's display rows. A question whose card is open is drawn open. */
 export function useTimelineRows(input: {
   readonly transcript: readonly TimelineTranscriptItem[];
   readonly running: boolean;
   readonly runningSince: string | undefined;
   readonly turnChanges: readonly TurnChangeSummary[];
-  readonly dialogs: readonly SessionExtensionDialogRecord[] | undefined;
+  readonly snapshot: DesktopAppState | null | undefined;
 }) {
-  const { transcript, running, runningSince, turnChanges, dialogs } = input;
-  const openQuestionIds = useMemo(() => questionRequestIds(dialogs), [dialogs]);
+  const { transcript, running, runningSince, turnChanges, snapshot } = input;
+  const openQuestionIds = useMemo(
+    () =>
+      snapshot?.selectedWorkspaceId && snapshot.selectedSessionId
+        ? openQuestions(snapshot, {
+            workspaceId: snapshot.selectedWorkspaceId,
+            sessionId: snapshot.selectedSessionId,
+          })
+        : NO_QUESTIONS,
+    [snapshot],
+  );
   return useMemo(
     () =>
       buildDisplayTimelineItems(transcript, {

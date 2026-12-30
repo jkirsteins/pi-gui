@@ -74,7 +74,7 @@ Every scenario's text and `Verified by` command stay the same. Each fix adds reg
   - `resume(W)`. Assert the RF1.4 order (`prepared` before `resumed`), and that both resumes carry `RESUMED_NOTE`.
   - `await runner.tick()`. `startLead` was called for TASK-1.2, then TASK-1.3.
   - Remove the direct `nextStarts` calls.
-  It fails before RF1.7: the pause lands during the status save, and `startLead` runs once (the reviewer's repro `pause-review-workflow.spec.ts`). It also fails if `|| paused` is removed from the runner's `nextStarts` call, because the second tick then starts a lead.
+    It fails before RF1.7: the pause lands during the status save, and `startLead` runs once (the reviewer's repro `pause-review-workflow.spec.ts`). It also fails if `|| paused` is removed from the runner's `nextStarts` call, because the second tick then starts a lead.
 
 - [x] RF1.9 (finding 9, rule 1: Pause and quit waits for trees started after the choice) In `apps/desktop/electron/application/app-store.ts`, change `quitWait` to `ReadonlySet<string> | undefined`, the keys of the threads to wait for. `pauseForQuit()` sets it, after `pauseAll()`, to the `sessionKey`s of every thread whose status is `running` at that moment. Add `private quitWaitRemaining(): number`, which counts the keys whose thread still has status `running`. `quitWaitDone()` returns `this.quitWait !== undefined && this.quitWaitRemaining() === 0`. The state projection shows `quitWait: { threads: this.quitWaitRemaining() }`. `clearQuitWait()` sets it to `undefined`. Regression test: in `apps/desktop/tests/core/thread-pause.spec.ts` test "pause and quit waits for the step, and the tree comes back paused with its queue", create a third top-level thread E before the quit request. Script E's reply to "unrelated 6" as `heldTool` on a deferred that is resolved only in the test's `finally`, after the app has exited. During the wait, after the existing sends, send "unrelated 6" in E's composer and wait until E is running. Then release A's and C's replies, and assert that the app exits on its own with code 0 while E's reply is still held. After the relaunch, E shows no pause state. The rest of the test is unchanged. It fails before the fix: the app keeps waiting for E (the reviewer's Electron repro `pause-review-quit-wait.spec.ts` was still running after 6 s).
 
@@ -82,7 +82,7 @@ Every scenario's text and `Verified by` command stay the same. Each fix adds reg
   - Rewrite `select(rig, ref)` to click the visible row. Read the state with `getDesktopState` to find `ref`'s title and its chain of ancestors (orchestration child links and workflow leads). For each ancestor from the top down, click the sidebar button whose accessible name is `Expand children of <ancestor title>`, only when its `aria-expanded` is `"false"`. Then call `clickSession(rig.window, title)` from `tests/helpers/electron-app.ts` and keep the header title check.
   - Rewrite `setSettings` as `setTurnLimit(rig, cap: number)`. Click "Settings", then "Agent turns". In the `settings-surface`, make sure the "Limit turns at once" switch is on, fill "Turns at once" with `String(cap)` and press Enter, as `turn-gate.spec.ts` does at its "Agent turns" steps. Wait until the field shows the value, then call `select` on the thread the test goes on with. Use it in "a parent and its child pause together and resume together" instead of `setSettings(rig, { capEnabled: true, cap: 1 })`.
   - Remove the `piApp.selectSession` and `piApp.setTurnSlotSettings` calls. The `electronApp.evaluate` calls that mock `dialog.showMessageBox` and call `app.quit()` stay: they stand in for the OS quit request and the native dialog, as `project-runs.spec.ts` does.
-  The check: every `apps/desktop/tests/core/thread-pause.spec.ts` scenario command passes, and `grep -n "piApp" apps/desktop/tests/core/thread-pause.spec.ts` prints nothing.
+    The check: every `apps/desktop/tests/core/thread-pause.spec.ts` scenario command passes, and `grep -n "piApp" apps/desktop/tests/core/thread-pause.spec.ts` prints nothing.
 
 - [x] RF1.11 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, plus `apps/desktop/tests/unit/workflow-runner.spec.ts`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
 
@@ -91,6 +91,7 @@ Every scenario's text and `Verified by` command stay the same. Each fix adds reg
 Every scenario's text and `Verified by` command stay the same. Write each regression assertion first, run it on the current code and see it fail, then fix the code. Use the command prefixes from round 1.
 
 - [x] RF2.1 (round 1 finding 9, still open, rule 1: the quit wait keys are taken after awaits) In `apps/desktop/electron/application/app-store.ts`, rewrite `pauseForQuit` so it takes everything before its first await, in the same synchronous run as the user's answer. `main.ts` already calls it with no await between the dialog's answer and the call; keep that.
+
   ```ts
   async pauseForQuit(): Promise<void> {
     // Taken before any await: these are the threads running when the user chose.
@@ -107,6 +108,7 @@ Every scenario's text and `Verified by` command stay the same. Write each regres
     this.emit();
   }
   ```
+
   Remove `await this.initialize()` from it: the quit prompt shows only when `runningThreadCount()` is above 0, so the store has already started. `ThreadPauseOwner.pauseAll()` already picks its roots and runs each `pause()` up to its first await when it is called (RF1.6), so the paused trees are also fixed at that moment. A tree that starts later is neither paused nor waited for, and the quit cuts it off.
   Regression test: in `apps/desktop/tests/core/thread-pause.spec.ts` test "pause and quit waits for the step, and the tree comes back paused with its queue", move E's start to before the wait notice:
   - Before the second `askToQuit`, patch `fs/promises.open` in main with `rig.harness.electronApp.evaluate`, as the reviewer's `/tmp/thread-pause-review.q2nXfZ/round1/apps/desktop/tests/core/pause-review-quit-snapshot-race.spec.ts` does. The patch holds the first `open` whose path matches `/thread-pauses\.json\..*\.tmp$/`, puts the original back, and sets `globalThis.pauseSaveHeld = true` and `globalThis.resumePauseSave`.
@@ -114,20 +116,20 @@ Every scenario's text and `Verified by` command stay the same. Write each regres
   - Move the existing E step ("unrelated 6" in E's composer, then E running) here, while the write is held. Then call `resumePauseSave()`.
   - The existing assertion that the notice reads "Waiting for 2 threads to finish their step..." must then pass. The rest of the test is unchanged: the "while waiting 4" and "agent note 7" sends, A's and C's releases, the exit on its own while E's reply is held, and the relaunch.
   - In the `finally`, call `resumePauseSave?.()` too, ignoring errors.
-  It fails before the fix: the keys are taken after `pauseAll()` resolves, so E is counted and the notice reads "Waiting for 3 threads" (the reviewer's repro got 2 for 1).
+    It fails before the fix: the keys are taken after `pauseAll()` resolves, so E is counted and the notice reads "Waiting for 3 threads" (the reviewer's repro got 2 for 1).
 
 - [x] RF2.2 (new finding, rule 1: a corrupt queue file is replaced when its thread is paused later) Close the class at the store's write boundary.
-  - In `apps/desktop/electron/thread-pause/pause-store.ts` `writeQueue`, read the file once at the top of the queued work, for every call: `const read = await readJsonWithBackup(path); if (read.corrupted) fail(\`${path} could not be read: the file is not valid JSON; it was left unchanged\`);`. Then, for a non-empty queue, call `writeFileAtomicQueued(path, contents, decodeQueueFile)` as now. That call refuses a valid JSON file that does not decode. For an empty queue, keep the existing steps after the read: return when nothing is saved, `decodeQueueFile(read.value)`, then unlink both files. All writes go through the store's `enqueue`, so nothing in the process changes the file between the read and the write. No caller can now replace a corrupt primary, with or without a valid `.bak`.
+  - In `apps/desktop/electron/thread-pause/pause-store.ts` `writeQueue`, read the file once at the top of the queued work, for every call: `const read = await readJsonWithBackup(path); if (read.corrupted) fail(\`${path} could not be read: the file is not valid JSON; it was left unchanged\`);`. Then, for a non-empty queue, call `writeFileAtomicQueued(path, contents, decodeQueueFile)`as now. That call refuses a valid JSON file that does not decode. For an empty queue, keep the existing steps after the read: return when nothing is saved,`decodeQueueFile(read.value)`, then unlink both files. All writes go through the store's `enqueue`, so nothing in the process changes the file between the read and the write. No caller can now replace a corrupt primary, with or without a valid `.bak`.
   - In `apps/desktop/electron/thread-pause/pause-owner.ts` `load()`, keep every queue error, not only those of saved members. Replace the second loop with `for (const [key, error] of loaded.queueErrors) queueErrors.set(key, error);`. A thread paused later then still fails Resume with the error that names its file. Queues that decode are still filtered by membership, as now.
   - Remove `skipUnreadableQueue` and its two calls in `saveQueues` and `queueChanged`: the store now refuses those writes, and the existing `.catch` logs the refusal.
-  Regression test: in `apps/desktop/tests/unit/thread-pause.spec.ts` test "a saved queue keeps its attachments and is never overwritten when bad", add a block from the reviewer's repro `/tmp/thread-pause-review.q2nXfZ/round1/apps/desktop/tests/unit/pause-review-corrupt-orphan.spec.ts`:
+    Regression test: in `apps/desktop/tests/unit/thread-pause.spec.ts` test "a saved queue keeps its attachments and is never overwritten when bad", add a block from the reviewer's repro `/tmp/thread-pause-review.q2nXfZ/round1/apps/desktop/tests/unit/pause-review-corrupt-orphan.spec.ts`:
   - R is in no saved tree. Write R's queue `["correct backup"]`, then `["newer primary before corruption"]`, and overwrite the primary with `{truncated`. Keep the `.bak` bytes.
   - A new owner's `load()` returns no queue for R.
   - R then runs with the queue `["new queue"]`. `pause(R)`, `queueChanged(R, [m])` and `flush()` follow.
   - The primary still reads `{truncated` and the `.bak` bytes are unchanged.
   - A direct `store.writeQueue(key(R), [m])` rejects with `/could not be read/`.
   - After R's run ends by the pause, `resume(R)` rejects with a message that contains R's queue file name.
-  It fails before the fix: after `pause(R)` the primary holds the new queue.
+    It fails before the fix: after `pause(R)` the primary holds the new queue.
 
 - [x] RF2.3 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
 
@@ -143,12 +145,12 @@ Every scenario's text and `Verified by` command stay the same. Write the regress
   - `before-quit` already holds every other quit request while `quitThreads` is `"waiting"`.
   - The quit flush (`flushPersistence`, which waits for `threadPauses.flush()`) then waits for the held pause save, inside the existing 5 s `QUIT_FLUSH_TIMEOUT_MS`, so the tree is saved before the app exits.
   - Leave `app-store.ts` `pauseForQuit` as RF2.1 made it.
-  Regression test: in `apps/desktop/tests/core/thread-pause.spec.ts`:
+    Regression test: in `apps/desktop/tests/core/thread-pause.spec.ts`:
   - Move the inline `fs/promises.open` patch of "pause and quit waits for the step, and the tree comes back paused with its queue" into a helper `holdPauseSave(rig): Promise<void>` next to `releasePauseSave`. The helper only installs the patch; each test polls for `pauseSaveHeld` itself. Use the helper in that test, with no other change to it.
   - In test "quit now during the wait leaves the tree paused and cut off", call `holdPauseSave(rig)` before `askToQuit(rig)`. Poll until `pauseSaveHeld` is true. Expect `quit-wait-now` to be visible. Start `exited = exitCodeOf(rig)`, note `clicked = Date.now()`, click `quit-wait-now`, then call `releasePauseSave(rig)`.
   - Replace `expect(await exited).toBe(0)` with `expect(await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve("still running"), 5_000))])).toBe(0)`, and keep `expect(Date.now() - clicked).toBeLessThan(5_000)`.
   - In the `finally`, call `releasePauseSave(rig)` too, ignoring errors. The rest of the test (the relaunch, A and C paused, the cut-off notes, the notice) is unchanged. It also proves that the held tree save still reached disk before the exit.
-  It fails before the fix: the click reaches main while `quitThreads` is `"asking"`, `quitNowDuringWait` returns, and after the save is released the app keeps waiting for the held replies. The race then gives "still running" (the reviewer's `/tmp/thread-pause-review.q2nXfZ/round2/apps/desktop/tests/core/pause-review-quit-now-during-save.spec.ts` still showed the notice after 6.5 s).
+    It fails before the fix: the click reaches main while `quitThreads` is `"asking"`, `quitNowDuringWait` returns, and after the save is released the app keeps waiting for the held replies. The race then gives "still running" (the reviewer's `/tmp/thread-pause-review.q2nXfZ/round2/apps/desktop/tests/core/pause-review-quit-now-during-save.spec.ts` still showed the notice after 6.5 s).
 
 - [x] RF3.2 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after the fix passes, with no rebase or force-push.
 
@@ -159,29 +161,30 @@ Every scenario's text and `Verified by` command stay the same. Write each regres
 ### Audit: from the quit prompt's answer to the exit
 
 Facts the audit rests on. They come from the code at 5c1fba82.
+
 - Pause and quit runs `pauseForQuit()`. It takes the wait keys and calls `pauseAll()` before any await (RF2.1), and main is in `waiting` from the choice on (RF3.1).
 - `pause()` sets the tree in memory and sends the pause requests synchronously. Today it then awaits the tree write, and only after that enqueues the queue writes, one after another.
 - The quit flush runs `flushPersistence()`, which ends with `threadPauses.flush()`. That awaits a Resume in progress, then `store.flush()`, which awaits one snapshot of the store's write chain. The flush runs in parallel with `shutdownRuntimes`, under the 5 s `QUIT_FLUSH_TIMEOUT_MS`.
 - Every pause file and queue write is atomic (temp file, then rename), so a write cut off by the exit leaves the old file.
 - At shutdown, the runtime host unsubscribes every watched session before it closes them (`runtime-host.ts` `closeAndExit`). So shutdown sends main no run events: no `runEnded` removes a listed thread, and no empty queue snapshot deletes a queue file. `sessionClosed` deletes main's in-memory queue directly, without a file write.
 
-| # | Case | Must be on disk at exit | Today | After RF4.1 |
-|---|---|---|---|---|
-| 1 | Pause and quit, then Quit now before the tree write starts | Tree with every running thread `cut: true`, and every member's queue | No. The flush snapshot holds only the tree write; the queue writes are enqueued later and missed | Yes. All writes are enqueued at `pause()`, and the flush waits until the chain is stable |
-| 2 | Quit now during the tree write (the reviewer's repro) | Same as 1 | No (same reason) | Yes |
-| 3 | Quit now during queue write k | Same as 1 | No. Queue writes k+1 and later are not enqueued yet | Yes |
-| 4 | Quit now after `pauseForQuit` resolved (wait notice) | Same as 1, with `cut: false` for runs already ended by the pause | Yes, except writes enqueued during the flush (row 9) | Yes |
-| 5 | Pause and quit, every run ends, the app quits on its own | Tree with `cut: false` for those runs, and the queues | Yes, except row 9 | Yes |
-| 6 | Cancel | No change: nothing was paused | Yes | Yes |
-| 7 | The tree write fails (for example, the disk is full) | Nothing more can be written. The app must not quit as if the pause were saved, and the next quit must try again | No. `pause()` swallows the error, the app quits, and the threads come back unpaused. Their queues sit in files that load as belonging to no saved pause, so they are not shown | `pause()` rejects after sending the requests and trying the queue writes. Pause and quit then shows the error and stays open, with the trees still paused in memory. Every later flush, and so every quit, tries the tree write again |
-| 8 | A queue write fails | Retry at quit; never replace a corrupt queue file (RF2.2) | No retry: the message is only in memory and lost at exit | Logged and retried at every flush. The store still refuses a corrupt file |
-| 9 | A run ends by the pause during setup or during the flush | `cut: false` if its write lands, else `cut: true`. Both are safe: a thread counts as cut off until its pause end is reported | `cut: true` if the `runEnded` write was enqueued after the flush snapshot | The flush waits for every write enqueued before the chain went quiet, within 5 s. Later ones leave `cut: true` |
-| 10 | A thread of a paused tree starts during setup (a start granted just before) | That thread listed `cut: true` | Missed if the `runStarted` write was enqueued after the snapshot | Covered like row 9 |
-| 11 | A thread of an unrelated tree starts during setup | Nothing: neither paused nor waited for, and the quit cuts it off (RF2.1) | Yes | Yes |
-| 12 | Quit now in the first prompt | Nothing new; trees paused earlier are already saved | Yes | Yes |
-| 13 | Normal quit with no running thread | Every paused tree and queue, with in-flight queue writes and a Resume in progress finished | Yes, except a write enqueued during the flush (row 9) | Yes |
-| 14 | A second quit request | Unchanged. `before-quit` holds it in `asking` and `waiting`; during the flush it joins the running flush | Yes | Yes |
-| 15 | `pauseForQuit` rejects after Quit now was pressed | Same as 1, with the tree write tried again at the flush | The app quits without retrying a failed tree write | Retried at the flush (row 7) |
+| #   | Case                                                                        | Must be on disk at exit                                                                                                      | Today                                                                                                                                                                          | After RF4.1                                                                                                                                                                                                                           |
+| --- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Pause and quit, then Quit now before the tree write starts                  | Tree with every running thread `cut: true`, and every member's queue                                                         | No. The flush snapshot holds only the tree write; the queue writes are enqueued later and missed                                                                               | Yes. All writes are enqueued at `pause()`, and the flush waits until the chain is stable                                                                                                                                              |
+| 2   | Quit now during the tree write (the reviewer's repro)                       | Same as 1                                                                                                                    | No (same reason)                                                                                                                                                               | Yes                                                                                                                                                                                                                                   |
+| 3   | Quit now during queue write k                                               | Same as 1                                                                                                                    | No. Queue writes k+1 and later are not enqueued yet                                                                                                                            | Yes                                                                                                                                                                                                                                   |
+| 4   | Quit now after `pauseForQuit` resolved (wait notice)                        | Same as 1, with `cut: false` for runs already ended by the pause                                                             | Yes, except writes enqueued during the flush (row 9)                                                                                                                           | Yes                                                                                                                                                                                                                                   |
+| 5   | Pause and quit, every run ends, the app quits on its own                    | Tree with `cut: false` for those runs, and the queues                                                                        | Yes, except row 9                                                                                                                                                              | Yes                                                                                                                                                                                                                                   |
+| 6   | Cancel                                                                      | No change: nothing was paused                                                                                                | Yes                                                                                                                                                                            | Yes                                                                                                                                                                                                                                   |
+| 7   | The tree write fails (for example, the disk is full)                        | Nothing more can be written. The app must not quit as if the pause were saved, and the next quit must try again              | No. `pause()` swallows the error, the app quits, and the threads come back unpaused. Their queues sit in files that load as belonging to no saved pause, so they are not shown | `pause()` rejects after sending the requests and trying the queue writes. Pause and quit then shows the error and stays open, with the trees still paused in memory. Every later flush, and so every quit, tries the tree write again |
+| 8   | A queue write fails                                                         | Retry at quit; never replace a corrupt queue file (RF2.2)                                                                    | No retry: the message is only in memory and lost at exit                                                                                                                       | Logged and retried at every flush. The store still refuses a corrupt file                                                                                                                                                             |
+| 9   | A run ends by the pause during setup or during the flush                    | `cut: false` if its write lands, else `cut: true`. Both are safe: a thread counts as cut off until its pause end is reported | `cut: true` if the `runEnded` write was enqueued after the flush snapshot                                                                                                      | The flush waits for every write enqueued before the chain went quiet, within 5 s. Later ones leave `cut: true`                                                                                                                        |
+| 10  | A thread of a paused tree starts during setup (a start granted just before) | That thread listed `cut: true`                                                                                               | Missed if the `runStarted` write was enqueued after the snapshot                                                                                                               | Covered like row 9                                                                                                                                                                                                                    |
+| 11  | A thread of an unrelated tree starts during setup                           | Nothing: neither paused nor waited for, and the quit cuts it off (RF2.1)                                                     | Yes                                                                                                                                                                            | Yes                                                                                                                                                                                                                                   |
+| 12  | Quit now in the first prompt                                                | Nothing new; trees paused earlier are already saved                                                                          | Yes                                                                                                                                                                            | Yes                                                                                                                                                                                                                                   |
+| 13  | Normal quit with no running thread                                          | Every paused tree and queue, with in-flight queue writes and a Resume in progress finished                                   | Yes, except a write enqueued during the flush (row 9)                                                                                                                          | Yes                                                                                                                                                                                                                                   |
+| 14  | A second quit request                                                       | Unchanged. `before-quit` holds it in `asking` and `waiting`; during the flush it joins the running flush                     | Yes                                                                                                                                                                            | Yes                                                                                                                                                                                                                                   |
+| 15  | `pauseForQuit` rejects after Quit now was pressed                           | Same as 1, with the tree write tried again at the flush                                                                      | The app quits without retrying a failed tree write                                                                                                                             | Retried at the flush (row 7)                                                                                                                                                                                                          |
 
 Two gaps besides the reported one (rows 1 to 3): a failed tree write was silent and never retried (row 7, and 15 through it), and a failed queue write was never retried (row 8). Writes enqueued while the flush runs were also missed (rows 9, 10 and 13). The fix closes all three with one shape: every write is in the store's chain the moment it is decided, the flush waits for the whole chain, and failed writes are tried again at the flush.
 
@@ -280,29 +283,29 @@ Two gaps besides the reported one (rows 1 to 3): a failed tree write was silent 
   - After the relaunch, A's composer shows "before quit 3" as queued exactly once (`queued-composer-message` rows).
   - After "Resume", A's requests hold the cut-off note exactly once, then "before quit 3" exactly once.
   - In the `finally`, release both kinds, ignoring errors. The rest of the test is unchanged.
-  It fails before the fix. The queue write is enqueued only after the tree write ends, and the flush does not wait for it. Either the app exits before the queue write is reached, and the poll fails, or it exits while that write is held. Then the relaunch shows no queued "before quit 3", as in the reviewer's repro `/tmp/thread-pause-review.q2nXfZ/round3/apps/desktop/tests/core/pause-review-quit-before-queue-save.spec.ts`, which saw a saved pause record and no queue file.
+    It fails before the fix. The queue write is enqueued only after the tree write ends, and the flush does not wait for it. Either the app exits before the queue write is reached, and the poll fails, or it exits while that write is held. Then the relaunch shows no queued "before quit 3", as in the reviewer's repro `/tmp/thread-pause-review.q2nXfZ/round3/apps/desktop/tests/core/pause-review-quit-before-queue-save.spec.ts`, which saw a saved pause record and no queue file.
 
 - [x] RF4.3 Unit, in `apps/desktop/tests/unit/thread-pause.spec.ts`.
   - Test "a pausing tree records which runs to continue and how", two new blocks, each with its own dir and owner:
     1. **The queue write starts with the pause.** R runs with one queued message. Wrap `store.writeQueue` with a spy that records the key and calls the original. Call `pause(R)` without awaiting, and assert at once that the spy recorded R's key. Then await it. It fails before the fix: `writeQueue` is called only after the tree write resolves.
     2. **A failed tree write rejects the pause and is tried again at the flush.** Wrap `store.saveTrees` so its first call rejects with `new Error("disk full")` and later calls go to the original. `pause(R)` rejects with `/The paused threads could not be saved: disk full/`. `host.requested` holds R and R's queue file exists. After `owner.flush()`, a new `ThreadPauseStore(dir).load()` returns R's tree. It fails before the fix: `pause(R)` resolves, and nothing tries the tree write again.
-  - Test "a saved queue keeps its attachments and is never overwritten when bad", two new blocks:
-    3. **The store's flush waits for writes queued while it waits.** On a fresh store, call `const flushing = store.flush()`, then at once `store.writeQueue(key(R), [m])`. Await `flushing`, then read R's queue file: it holds `m`. It fails before the fix: `flush()` awaits only the chain it saw first, so it resolves before the write reaches the disk, and reading the file fails with ENOENT.
-    4. **A failed queue write is tried again at the flush.** Tree `R -> C`, R runs, and C has the queue `["retry me"]`. Wrap `store.writeQueue` so its first call for C's key rejects with `new Error("disk full")`. `pause(R)` resolves. After `owner.flush()`, C's queue file holds "retry me". It fails before the fix: nothing tries the write again.
+  - Test "a saved queue keeps its attachments and is never overwritten when bad", two new blocks: 3. **The store's flush waits for writes queued while it waits.** On a fresh store, call `const flushing = store.flush()`, then at once `store.writeQueue(key(R), [m])`. Await `flushing`, then read R's queue file: it holds `m`. It fails before the fix: `flush()` awaits only the chain it saw first, so it resolves before the write reaches the disk, and reading the file fails with ENOENT. 4. **A failed queue write is tried again at the flush.** Tree `R -> C`, R runs, and C has the queue `["retry me"]`. Wrap `store.writeQueue` so its first call for C's key rejects with `new Error("disk full")`. `pause(R)` resolves. After `owner.flush()`, C's queue file holds "retry me". It fails before the fix: nothing tries the write again.
 
 - [x] RF4.4 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
 
 ## jk merge alignment
 
 The merge of `jk` (fe2d0332) brought jk's rule that a thread message shows only in the transcript. The user decided that a paused tree follows it. See design.md, section "jk merge alignment". The scenarios changed:
+
 - one added, the driver scenario "Resume sends waiting thread messages with the note and queued messages after them";
 - one renamed and reworded, "Messages to a paused tree wait out of sight or as queued, and arrive once on Resume";
 - three reworded: "A saved queue keeps its attachments and is never overwritten when bad", "A crash during a pause keeps the queue and Resume delivers it once" and "Pause and quit waits for the step, and the tree comes back paused with its queue".
-Write each test change first and see it fail on fe2d0332, then fix the code. Use the command prefixes from round 1.
+  Write each test change first and see it fail on fe2d0332, then fix the code. Use the command prefixes from round 1.
 
 - [x] J1 Commit the openspec state the designer left staged, as its own commit "Restore the thread-pause change for the jk merge". It moves `openspec/changes/archive/2026-12-15-thread-pause` back to `openspec/changes/thread-pause` and removes `openspec/specs/thread-pause`. It also undoes the archive's sync into `openspec/specs/{app-quit,child-completion-notice,runtime-recovery,turn-slots}`, so every file under `openspec/specs/` equals `origin/jk` (`git diff origin/jk -- openspec/specs` prints nothing). It also carries the designer's unstaged edits under `openspec/changes/thread-pause/`. Do not run `openspec archive` again; the lead archives at the end.
 
 - [x] J2 Driver: Resume puts waiting thread messages right after the note. In `packages/pi-sdk-driver/src/session-supervisor.ts` `resumeAfterPause`, after `this.abortQueuedStartWait(record)` and before `record.handQueueOnRunStart` is set, add one queue step:
+
   ```ts
   await this.queueStep(record, async (session) => {
     const waiting = record.queuedMessages.filter(
@@ -312,6 +315,7 @@ Write each test change first and see it fail on fe2d0332, then fix the code. Use
     await this.holdForNextRun(record, session, waiting);
   });
   ```
+
   The rest of `resumeAfterPause` is unchanged: the note starts the run, and pi's `_prepareRun` puts the held messages right after it, and `handQueueOnRunStart` hands the remaining follow-ups to pi. Test: add "resume sends waiting thread messages with the note and queued messages after them" to `packages/pi-sdk-driver/test/thread-pause.test.mts`, as the scenario says. Set the queue with `replaceQueuedMessages` while the session is paused, using `ThreadMessageDetails` for T1 and T2 as `thread-messages.test.mts` builds them. Read the requests from the scripted `streamFunction`. A request's user messages include custom messages converted by pi; match by text. If the test passes before the change, keep the change anyway, because the hand-over at `agent_start` races pi's first steering poll (design.md, "Why three scenarios failed").
 
 - [x] J3 Owner: save held thread messages with the queue. In `apps/desktop/electron/thread-pause/pause-owner.ts`:
@@ -319,7 +323,7 @@ Write each test change first and see it fail on fe2d0332, then fix the code. Use
   - Add `private savedQueueOf(ref): QueuedComposerMessage[]`. It returns the held messages as `QueuedComposerMessage` (`mode: "steer"`, `attachments: []`, and the other fields copied), then `host.queueOf(ref)`, skipping any message whose `threadMessage.id` is already in the list.
   - Every place that saves a queue uses `savedQueueOf(ref)`: the initial saves in `pause()`, `queueChanged`, and the retry in `flush()`. Change `queueChanged(ref, messages)` to `queueChanged(ref)`. The `unhanded` check uses `this.host.queueOf(ref).length === 0` in place of the `messages` argument.
   - In `app-store.ts`, `updateQueuedComposerMessages` calls `threadPauses.queueChanged(sessionRef)` after it updates the map, not before. `updateHeldThreadMessages` also calls it after it updates the map.
-  Test: in `apps/desktop/tests/unit/thread-pause.spec.ts` "a saved queue keeps its attachments and is never overwritten when bad", give the fake host a `held` map. Before `pause()`, set T's held list to the thread message "fourth". The saved file must then list "fourth" before "second" and "third", once each. Also call `queueChanged` with "fourth" in both the held list and the queue, and the file must still list it once.
+    Test: in `apps/desktop/tests/unit/thread-pause.spec.ts` "a saved queue keeps its attachments and is never overwritten when bad", give the fake host a `held` map. Before `pause()`, set T's held list to the thread message "fourth". The saved file must then list "fourth" before "second" and "third", once each. Also call `queueChanged` with "fourth" in both the held list and the queue, and the file must still list it once.
 
 - [x] J4 Crash in a paused tree keeps held thread messages. In `app-store.ts` `onProcessLost`, for `cause !== "stop"`, before `this.threadPauses.processLost(refs)`, take each ref with `this.threadPauses.isPaused(ref)` true. Move its `heldThreadMessagesBySession` entry into the front of its `queuedComposerMessagesBySession` list as `QueuedComposerMessage`s (`mode: "steer"`, `attachments: []`), skipping a message whose `threadMessage.id` is already in the queue. Then delete the held entry and call `threadPauses.queueChanged(ref)`. The existing `if (!this.threadPauses.isPaused(sessionRef)) this.moveQueuedMessagesToDraft(sessionRef);` stays. The check is the e2e scenario "a crash during a pause keeps the queue and Resume delivers it once" (J6).
 
@@ -328,13 +332,13 @@ Write each test change first and see it fail on fe2d0332, then fix the code. Use
   - `decodeThreadMessage` checks the keys `id, kind, senderWorkspaceId, senderSessionId, project, title, status, appSender`. `id` and `kind` are required. The other string fields are optional, but a field that is present must be a non-empty string.
   - `appSender` is optional. When present it must be `{kind:"pi-gui"}` or `{kind:"workflow", parentTask, subtask?}`, with exactly those keys and non-empty strings.
   - Return the same object shape that `readThreadMessageDetails` in `packages/session-driver/src/thread-message.ts` returns, so a round trip is exact.
-  Test: the unit scenario's "first" message marked `literal: true`, and its "third" message with `appSender: { kind: "workflow", parentTask: "TASK-1" }` and no sender ids, both round-trip exactly. Before the fix, the load reports a queue error.
+    Test: the unit scenario's "first" message marked `literal: true`, and its "third" message with `appSender: { kind: "workflow", parentTask: "TASK-1" }` and no sender ids, both round-trip exactly. Before the fix, the load reports a queue error.
 
 - [x] J6 E2e, in `apps/desktop/tests/core/thread-pause.spec.ts`:
   - Add `expectNoQueuedRows(rig, ref)`, which selects `ref` and expects `queued-composer-message` to have count 0, and `expectThreadMessageRow(rig, ref, preview)`, which expects exactly one `thread-message-row` whose `thread-message-preview` has text `preview`. Use them in place of `expectQueued` for every thread message.
   - Rename the test "messages to a paused tree wait in the queue and arrive once on Resume" to "messages to a paused tree wait out of sight or as queued, and arrive once on Resume", and rewrite it as the scenario says. B also sends "agent note A1" to A. Check C's first request after Resume by finding the first request for C after the Resume click and reading its last three user messages.
   - Rewrite the crash and Pause-and-quit tests as their scenarios say.
-  The three scenario commands pass.
+    The three scenario commands pass.
 
 - [x] J7 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`. Also run jk's checks that touch the same paths, with the commands in `openspec/specs/thread-message-rows/spec.md` ("a thread message never shows in the queued list or the composer"), `openspec/specs/runtime-recovery/spec.md` (the three "A thread message waiting at a crash ..." scenarios) and `openspec/specs/thread-messages/spec.md` ("a thread message a stopped run did not take reaches the next run", "a running thread takes thread messages as steer and follow-up, each once"), plus `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each task that passes, with no rebase or force-push.
 
@@ -353,12 +357,25 @@ Review of the jk alignment, at 1ccb17c1. Write each regression assertion first, 
     - It fails on 1ccb17c1: the repro's first resumed request ended with `[note, A, A]`.
 
 - [x] A1.2 (finding 2, rule 1: the saved queue decoder accepts thread message details that the shared reader rejects) In `apps/desktop/electron/thread-pause/pause-store.ts`, replace `decodeThreadMessage` and `decodeAppSender` with one rule: the shared reader must give back exactly the saved object.
+
   ```ts
   const THREAD_MESSAGE_KEYS = [
-    "id", "kind", "senderWorkspaceId", "senderSessionId", "project", "title", "status", "appSender",
+    "id",
+    "kind",
+    "senderWorkspaceId",
+    "senderSessionId",
+    "project",
+    "title",
+    "status",
+    "appSender",
   ] as const satisfies readonly (keyof ThreadMessageDetails)[];
   // Fails typecheck when ThreadMessageDetails gains a field this list does not name.
-  const threadMessageKeysComplete: Exclude<keyof ThreadMessageDetails, (typeof THREAD_MESSAGE_KEYS)[number]> extends never ? true : never = true;
+  const threadMessageKeysComplete: Exclude<
+    keyof ThreadMessageDetails,
+    (typeof THREAD_MESSAGE_KEYS)[number]
+  > extends never
+    ? true
+    : never = true;
 
   function decodeThreadMessage(value: unknown, path: string): ThreadMessageDetails {
     if (!isRecord(value)) fail(`${path} must be an object`);
@@ -380,18 +397,26 @@ Review of the jk alignment, at 1ccb17c1. Write each regression assertion first, 
     - It fails on 1ccb17c1: both load as valid (the reviewer's `pause-review-decoder.spec.ts`, test "queue rejects incomplete non-app sender details and app sender with one id").
 
 - [x] A1.3 (finding 3, rule 1: the decoder rejects a valid phone message) In the same file, make the queue contract's own field list the schema. Replace the hand-written key list and body of `decodeQueueFile`'s message decoding with a decoder map that typecheck forces to cover every field of `QueuedComposerMessage`:
+
   ```ts
   type FieldDecoders = {
-    [K in keyof QueuedComposerMessage]-?: (value: unknown, path: string) => QueuedComposerMessage[K];
+    [K in keyof QueuedComposerMessage]-?: (
+      value: unknown,
+      path: string,
+    ) => QueuedComposerMessage[K];
   };
   const QUEUED_MESSAGE_FIELDS: FieldDecoders = {
     id: (value, path) => text(value, path),
-    mode: (value, path) => (value === "steer" || value === "followUp" ? value : fail(`${path} is not valid`)),
+    mode: (value, path) =>
+      value === "steer" || value === "followUp" ? value : fail(`${path} is not valid`),
     text: (value, path) => (typeof value === "string" ? value : fail(`${path} must be a string`)),
     attachments: (value) => decodeAttachments(value),
-    threadMessage: (value, path) => (value === undefined ? undefined : decodeThreadMessage(value, path)),
-    literal: (value, path) => (value === undefined || typeof value === "boolean" ? value : fail(`${path} must be a boolean`)),
-    sentFrom: (value, path) => (value === undefined || value === "phone" ? value : fail(`${path} is not valid`)),
+    threadMessage: (value, path) =>
+      value === undefined ? undefined : decodeThreadMessage(value, path),
+    literal: (value, path) =>
+      value === undefined || typeof value === "boolean" ? value : fail(`${path} must be a boolean`),
+    sentFrom: (value, path) =>
+      value === undefined || value === "phone" ? value : fail(`${path} is not valid`),
     createdAt: (value, path) => text(value, path),
     updatedAt: (value, path) => text(value, path),
   };
@@ -414,10 +439,11 @@ Review of the jk alignment, at 1ccb17c1. Write each regression assertion first, 
 ### Every thread of a paused tree shows its pause state (user decision, contract change)
 
 The user decided that every thread of a pausing or paused tree shows a pause state, as in their decision 5. Before this, only the top-level thread and the listed threads did: those running at the pause, or starting during it. The contract changes:
+
 - a new requirement, "Every thread of a pausing or paused tree shows its pause state", with its unit scenario;
 - the scenarios "A parent and its child pause together and resume together", "Messages to a paused tree wait out of sight or as queued, and arrive once on Resume" and "A crash during a pause keeps the queue and Resume delivers it once" are extended;
 - the "Pause all and Resume all" requirement now says what the banner counts.
-The listed threads stay as they are internally. They decide only what Resume continues and which note it sends, never what is shown.
+  The listed threads stay as they are internally. They decide only what Resume continues and which note it sends, never what is shown.
 
 - [x] A1.6 Owner views come from tree membership. In `apps/desktop/electron/thread-pause/pause-owner.ts`:
   - In `viewOf(ref)`, remove the line `if (!isRoot && !tree.threads.has(sessionKey(ref))) return undefined;`. `treeOf(ref)` already finds a tree only for a thread whose top-level thread, through the current links (`pauseRootOf`), has one, so every member gets a view.
@@ -431,6 +457,6 @@ The listed threads stay as they are internally. They decide only what Resume con
   - "a parent and its child pause together and resume together": release C's and G's held replies first, then check that C's and G's rows have `user-paused` while A's row still has `pausing`. Then release A's reply.
   - "messages to a paused tree wait out of sight or as queued, and arrive once on Resume": after G's reply is released, G's row has `user-paused` while A's row has `pausing`. With G selected, the header chip (`thread-pause`) reads "Paused", the `thread-pause-root` link has A's title, and there is no `thread-pause-button`, `thread-stop-now` or `thread-resume`. After Resume, none of A's, C's or G's rows has `data-sidebar-indicator` `pausing` or `user-paused`.
   - "a crash during a pause keeps the queue and Resume delivers it once": the variant at `/tmp/tp-a14-variant.ts` is the base. Right after the Pause click, C's row has `user-paused` and C's header shows "Paused" with A's title as the link.
-  The messages and crash tests fail on 335db0a1 (G and C show no pause state). The parent/child steps check the existing rule for running members, and pass before and after.
+    The messages and crash tests fail on 335db0a1 (G and C show no pause state). The parent/child steps check the existing rule for running members, and pass before and after.
 
 - [x] A1.8 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit the spec edits with A1.6, and push. The lead then runs `amend_contract`.

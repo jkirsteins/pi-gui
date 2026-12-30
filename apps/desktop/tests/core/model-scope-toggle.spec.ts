@@ -11,9 +11,11 @@ import {
   makeWorkspace,
   openNewThread,
   seedAgentDir,
+  seedGpt5Model,
   selectSession,
   startThreadViaIpc,
   waitForWorkspaceByPath,
+  expectDefaultLine,
 } from "../helpers/electron-app";
 
 test("switches between app-global and per-repo model scope while worktrees inherit root repo settings", async () => {
@@ -26,6 +28,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
   await initGitRepo(workspaceA);
   await commitAllInGitRepo(workspaceA, "init");
   await seedAgentDir(agentDir);
+  await seedGpt5Model(agentDir);
 
   const harness = await launchDesktop(userDataDir, {
     agentDir,
@@ -43,7 +46,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
     });
     await expect(window.locator(".chat-header__title")).toHaveText("Repo A global session");
     await expectComposerModelState(window, {
-      activeModel: "openai:gpt-5",
+      activeModel: "OpenAI - GPT-5 - API key",
       visibleModelLabels: ["GPT-5", "GPT-4o"],
       hiddenModelLabels: ["GPT-4.1"],
     });
@@ -53,7 +56,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
     });
     await expect(window.locator(".chat-header__title")).toHaveText("Repo B global session");
     await expectComposerModelState(window, {
-      activeModel: "openai:gpt-5",
+      activeModel: "OpenAI - GPT-5 - API key",
       visibleModelLabels: ["GPT-5", "GPT-4o"],
       hiddenModelLabels: ["GPT-4.1"],
     });
@@ -75,7 +78,11 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await settingsWorkspacePicker(window).selectOption({ label: rootWorkspaceA.name });
     await expect(settingsWorkspacePicker(window)).toHaveValue(rootWorkspaceA.id);
     await expect(window.getByLabel("Default model", { exact: true })).toHaveValue("openai:gpt-5");
-    await setEnabledModels(window, ["openai/gpt-4o", "openai/gpt-4.1"], ["openai/gpt-5"]);
+    await setEnabledModels(
+      window,
+      ["GPT-4o (OpenAI - API key)", "GPT-4.1 (OpenAI - API key)"],
+      ["GPT-5 (OpenAI - API key)"],
+    );
     await window.getByLabel("Default model", { exact: true }).selectOption("openai:gpt-4o");
     await expect(window.getByLabel("Default model", { exact: true })).toHaveValue("openai:gpt-4o");
 
@@ -85,7 +92,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await window.getByRole("button", { name: "Back to app", exact: true }).click();
     await selectSession(window, "Repo B global session");
     await expectComposerModelState(window, {
-      activeModel: "openai:gpt-5",
+      activeModel: "OpenAI - GPT-5 - API key",
       visibleModelLabels: ["GPT-5", "GPT-4o"],
       hiddenModelLabels: ["GPT-4.1"],
     });
@@ -99,7 +106,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
     });
     await expect(window.locator(".chat-header__title")).toHaveText("New thread");
     await expectComposerModelState(window, {
-      activeModel: "openai:gpt-4o",
+      activeModel: "OpenAI - GPT-4o - API key",
       visibleModelLabels: ["GPT-4o", "GPT-4.1"],
       hiddenModelLabels: ["GPT-5"],
     });
@@ -107,11 +114,16 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await openNewThread(window);
     await expect(window.getByTestId("new-thread-project-picker")).toHaveText(rootWorkspaceA.name);
     await expectNewThreadModelState(window, {
-      activeModel: "openai:gpt-4o",
       visibleModelLabels: ["GPT-4o", "GPT-4.1"],
       hiddenModelLabels: ["GPT-5"],
     });
     const { selectedSessionId } = await getDesktopState(window);
+    // A shell command starts the thread without sending a model request.
+    await window.getByRole("button", { name: "Local", exact: true }).click();
+    await window.getByTestId("new-thread-composer").fill("!true");
+    await window.getByTestId("new-thread-composer").press("Enter");
+    await expect(window.getByTestId("new-thread-composer")).toHaveCount(0);
+    await expectDefaultLine(window, "OpenAI - GPT-4o - API key");
     await window
       .locator(`.sidebar .session-row[data-session-id="${selectedSessionId}"] .session-row__select`)
       .first()
@@ -119,7 +131,21 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await expect(window.getByTestId("new-thread-composer")).toHaveCount(0);
 
     await selectComposerModel(window, "GPT-4.1");
-    await expect(window.getByRole("button", { name: "openai:gpt-4.1" }).first()).toBeVisible();
+    await expect(
+      window.getByRole("button", { name: "OpenAI - GPT-4.1 - API key" }).first(),
+    ).toBeVisible();
+
+    // The worktree's Default is repo A's default, not the global one.
+    await window.locator(".composer__bar .model-selector__badge").first().click();
+    await window
+      .locator(".composer__bar .model-selector__dropdown .model-selector__item")
+      .first()
+      .click();
+    await expectDefaultLine(window, "OpenAI - GPT-4o - API key");
+    await selectComposerModel(window, "GPT-4.1");
+    await expect(
+      window.getByRole("button", { name: "OpenAI - GPT-4.1 - API key" }).first(),
+    ).toBeVisible();
 
     await openSettings(window);
     await openSettingsSection(window, "Models");
@@ -129,12 +155,18 @@ test("switches between app-global and per-repo model scope while worktrees inher
         (text) => !/Worktree/i.test(text),
       ),
     ).toBeTruthy();
-    await setEnabledModels(window, ["openai/gpt-5", "openai/gpt-4.1"], ["openai/gpt-4o"]);
+    await setEnabledModels(
+      window,
+      ["GPT-5 (OpenAI - API key)", "GPT-4.1 (OpenAI - API key)"],
+      ["GPT-4o (OpenAI - API key)"],
+    );
     await window.getByLabel("Default model", { exact: true }).selectOption("openai:gpt-5");
     await expect(window.getByLabel("Default model", { exact: true })).toHaveValue("openai:gpt-5");
 
     await window.getByRole("button", { name: "Back to app", exact: true }).click();
-    await expect(window.getByRole("button", { name: "openai:gpt-4.1" }).first()).toBeVisible();
+    await expect(
+      window.getByRole("button", { name: "OpenAI - GPT-4.1 - API key" }).first(),
+    ).toBeVisible();
     await expectComposerModelOptions(window, {
       visibleModelLabels: ["GPT-5", "GPT-4.1"],
       hiddenModelLabels: ["GPT-4o"],
@@ -163,7 +195,7 @@ async function openSettingsSection(window: Page, section: "General" | "Models"):
 }
 
 async function setEnabledModel(window: Page, pattern: string, enabled: boolean): Promise<void> {
-  const [, modelId = pattern] = pattern.split("/");
+  const [modelId = pattern] = pattern.split(" (");
   const searchInput = window.getByLabel("Search models");
   await searchInput.fill(modelId);
   const toggle = window.getByRole("switch", { name: `Enable ${pattern}`, exact: true });
@@ -196,9 +228,7 @@ async function expectComposerModelState(
     readonly hiddenModelLabels: readonly string[];
   },
 ): Promise<void> {
-  await expect(
-    window.getByRole("button", { name: expectations.activeModel }).first(),
-  ).toBeVisible();
+  await expectDefaultLine(window, expectations.activeModel);
   await expectModelOptions(window, ".composer__bar", expectations);
 }
 
@@ -215,14 +245,13 @@ async function expectComposerModelOptions(
 async function expectNewThreadModelState(
   window: Page,
   expectations: {
-    readonly activeModel: string;
     readonly visibleModelLabels: readonly string[];
     readonly hiddenModelLabels: readonly string[];
   },
 ): Promise<void> {
-  await expect(
-    window.getByRole("button", { name: expectations.activeModel }).first(),
-  ).toBeVisible();
+  await expect(window.locator(".new-thread__hint .model-selector__badge").first()).toHaveText(
+    "Default",
+  );
   await expectModelOptions(window, ".new-thread__hint", expectations);
 }
 

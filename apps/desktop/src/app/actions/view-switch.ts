@@ -5,6 +5,7 @@ import type {
   WorkspaceSessionTarget,
 } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
+import { windowCore } from "../../../contracts/client-core";
 import { ACTIVE_VIEW_KEY } from "./action-keys";
 import { activeViewPatch, selectThreadPatch, selectWorkspacePatch } from "./state-patches";
 import { logUnexpectedActionError, type RunStateAction } from "./use-desktop-actions";
@@ -48,7 +49,10 @@ export function createNavigation(deps: {
       navigate(`view:${view}`, activeViewPatch(view), () => deps.setActiveView(view)),
     selectThread: (target) =>
       navigate(`thread:${target.workspaceId}:${target.sessionId}`, selectThreadPatch(target), () =>
-        deps.selectSession(target),
+        deps.selectSession(target).then((state) => {
+          windowCore.draftOpenAnswered(target, state);
+          return state;
+        }),
       ),
     selectWorkspace: (workspaceId) =>
       navigate(`workspace:${workspaceId}`, selectWorkspacePatch(workspaceId), () =>

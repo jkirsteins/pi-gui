@@ -36,6 +36,8 @@ export interface TimelineToolCall {
   readonly createdAt: string;
   readonly input?: unknown;
   readonly output?: unknown;
+  /** The raw error of a failed setup step; only the phone projection reads it. */
+  readonly errorText?: string;
 }
 
 export interface TimelineSummary {
@@ -62,6 +64,8 @@ export interface TimelineMcpCardRow {
   readonly signIn?: { readonly phase: "starting" | "waiting"; readonly url?: string };
   /** False for a server that does not sign in with OAuth, so only Skip applies. */
   readonly canSignIn: boolean;
+  /** The agent's tool call waits for this server to be signed in, reconnected or skipped. */
+  readonly holding?: true;
 }
 
 /**
@@ -75,8 +79,10 @@ export interface TimelineMcpCard {
   /** Pi's `config: ...` lines, shown as plain text. */
   readonly configLines: readonly string[];
   readonly rows: readonly TimelineMcpCardRow[];
-  /** Every row is connected or skipped, so the thread can send. */
+  /** Every row is connected or skipped. */
   readonly resolved: boolean;
+  /** A tool call of the agent waits on one of the rows. */
+  readonly holding: boolean;
 }
 
 export type TranscriptMessage =

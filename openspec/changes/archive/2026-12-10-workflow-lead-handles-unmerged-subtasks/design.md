@@ -25,7 +25,10 @@ Before this change, a lead that ended with any outcome was saved as failed, a fa
 `subtaskResult` in `apps/desktop/electron/workflows/workflow-scheduler.ts`:
 
 ```ts
-export function subtaskResult(saved: WorkflowNodeStatus, lead: LeadTaskState | undefined): WorkflowNodeStatus {
+export function subtaskResult(
+  saved: WorkflowNodeStatus,
+  lead: LeadTaskState | undefined,
+): WorkflowNodeStatus {
   if (saved === "merged") return "merged";
   if (lead?.stage === "done") return lead.outcome === "closed" ? "failed" : "merged";
   return saved === "failed" ? "failed" : "running";
@@ -59,7 +62,10 @@ async function tell(id: string, taskId: string, ending: Ending): Promise<void> {
   const node = workflow?.nodes.find((entry) => entry.taskId === taskId);
   if (!workflow || !node) return;
   try {
-    await host.deliver({ workspaceId: workflow.workspaceId, sessionId: workflow.sessionId }, endingNotice(workflow, node, ending));
+    await host.deliver(
+      { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId },
+      endingNotice(workflow, node, ending),
+    );
   } catch (error) {
     console.error("[workflows] could not tell the workflow thread", error);
   }
@@ -130,7 +136,10 @@ export interface PlanChange {
   readonly seen: Readonly<Record<string, WorkflowNodeStatus>>;
 }
 
-export function changePlan<N extends WorkflowNodeView>(nodes: readonly N[], change: PlanChange): N[] | string;
+export function changePlan<N extends WorkflowNodeView>(
+  nodes: readonly N[],
+  change: PlanChange,
+): N[] | string;
 ```
 
 `changePlan` ignores `seen`. It returns the first problem:
@@ -173,17 +182,17 @@ The owner's `changeWorkflow(ref, change)` reads the workflow, refuses with `A su
 
 Review of PR #69 at e1c7bf10, `.pi/task/review-log.md`. After the user dropped retry: (Round 2 below replaces `deliverWithoutWaiting` and its test with always queuing; where they differ, round 2 wins.)
 
-| Finding | Status | Fix | Proof |
-| --- | --- | --- | --- |
-| 1. A retry is overwritten by an old copy of the node | No longer applies: there is no retry. Nothing else changes a running or failed node during a pass (Decision 2). | None | - |
-| 2. A detached brief failure and a pass both fail a node and send two messages | No longer applies: the brief is awaited inside the serial pass (Decision 4). No code outside a pass fails a node. | Decision 4 | "a failed subtask wakes the workflow thread once" (TASK-1.5: one message) |
-| 3. Two notices at once lose one | Applies | Every `tell` is awaited in the serial pass, and `host.deliver` is `deliverWithoutWaiting` (Decisions 2, 3) | "a failed subtask wakes the workflow thread once" (none sent before the previous one was taken), "a message to an idle thread returns once its run started" |
-| 4. A restart before the lead has its brief strands the node running | Applies | The lead is saved only after it has its brief, so the existing cut-off rule handles a restart (Decision 4) | "a lead cut off before it has its first message fails after a restart" |
-| 5. An outdated card still saves a full `edges` list | Applies | `seen` (Decisions 7, 9), kept from 4f084477 | "plan changes that are refused, declined or out of date change nothing" |
-| 6. The completed test does not check that the notice names TASK-1.5 | Applies | Kept from 03eea76f | "a completed subtask counts as merged, also in a record saved before" |
-| 7. The approved-change test does not check unchanged nodes | Applies | Assert TASK-1.4 and TASK-1.5 waiting and TASK-1.1, TASK-1.3, TASK-1.7 equal to their values before | "an approved plan change is saved" |
-| 8. The refusal test checks only IDs | Applies | Assert each reason text | "plan changes that are refused, declined or out of date change nothing" |
-| NOTE: the main spec forbids a second lead | No longer applies: without retry the main spec's sentence holds, so the requirement is not in the delta | None | - |
+| Finding                                                                       | Status                                                                                                            | Fix                                                                                                        | Proof                                                                                                                                                       |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A retry is overwritten by an old copy of the node                          | No longer applies: there is no retry. Nothing else changes a running or failed node during a pass (Decision 2).   | None                                                                                                       | -                                                                                                                                                           |
+| 2. A detached brief failure and a pass both fail a node and send two messages | No longer applies: the brief is awaited inside the serial pass (Decision 4). No code outside a pass fails a node. | Decision 4                                                                                                 | "a failed subtask wakes the workflow thread once" (TASK-1.5: one message)                                                                                   |
+| 3. Two notices at once lose one                                               | Applies                                                                                                           | Every `tell` is awaited in the serial pass, and `host.deliver` is `deliverWithoutWaiting` (Decisions 2, 3) | "a failed subtask wakes the workflow thread once" (none sent before the previous one was taken), "a message to an idle thread returns once its run started" |
+| 4. A restart before the lead has its brief strands the node running           | Applies                                                                                                           | The lead is saved only after it has its brief, so the existing cut-off rule handles a restart (Decision 4) | "a lead cut off before it has its first message fails after a restart"                                                                                      |
+| 5. An outdated card still saves a full `edges` list                           | Applies                                                                                                           | `seen` (Decisions 7, 9), kept from 4f084477                                                                | "plan changes that are refused, declined or out of date change nothing"                                                                                     |
+| 6. The completed test does not check that the notice names TASK-1.5           | Applies                                                                                                           | Kept from 03eea76f                                                                                         | "a completed subtask counts as merged, also in a record saved before"                                                                                       |
+| 7. The approved-change test does not check unchanged nodes                    | Applies                                                                                                           | Assert TASK-1.4 and TASK-1.5 waiting and TASK-1.1, TASK-1.3, TASK-1.7 equal to their values before         | "an approved plan change is saved"                                                                                                                          |
+| 8. The refusal test checks only IDs                                           | Applies                                                                                                           | Assert each reason text                                                                                    | "plan changes that are refused, declined or out of date change nothing"                                                                                     |
+| NOTE: the main spec forbids a second lead                                     | No longer applies: without retry the main spec's sentence holds, so the requirement is not in the delta           | None                                                                                                       | -                                                                                                                                                           |
 
 ### Test details
 
@@ -218,11 +227,11 @@ Keep as pushed: `seen` and its check (R4, 4f084477), `deliverWithoutWaiting` and
 
 Review of PR #69 at 67d3ea53, `.pi/task/review-log.md` under "## Fix round 1 at 67d3ea53". All three findings are accepted.
 
-| Finding | Status | Fix | Proof |
-| --- | --- | --- | --- |
-| 1. `deliverWithoutWaiting` reads the status before the composer decides how to send, so a thread that settles during readiness makes a pass wait for a whole turn, and one that starts makes a queued message count as failed | Accepted. Both repros in `/tmp/pi-pr69-review.K3h8CN/round1/delivery-races.cjs` fail at 67d3ea53. | Remove `deliverWithoutWaiting`. Always queue: Decision 3. The composer is the only place that decides, and for workflow messages it never sends a fresh prompt, so there is no turn to wait on and no run start to detect. | "a workflow message is queued, also on an idle thread"; "leads start in their own worktrees and nest under the workflow" (the brief arrives as the lead's first user message through the real queue) |
-| 2. The idle-delivery test cannot tell "resolved once the run started" from "resolved at once" | Accepted. The guarantee it tests is gone with finding 1's fix. | The new, simpler guarantee is "resolves once queued, never sends a fresh prompt". Its test fakes `sendUserMessage` as never resolving and checks it is never called, so a mutant that sends instead of queuing hangs or fails. | "a workflow message is queued, also on an idle thread" |
-| 3. "TASK-1.5 keeps its lead" is checked with `toBeDefined` | Accepted. | Compare the saved lead with the ref and path the fake `startLead` returned. Test-only. | "a failed subtask wakes the workflow thread once" |
+| Finding                                                                                                                                                                                                                       | Status                                                                                            | Fix                                                                                                                                                                                                                            | Proof                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. `deliverWithoutWaiting` reads the status before the composer decides how to send, so a thread that settles during readiness makes a pass wait for a whole turn, and one that starts makes a queued message count as failed | Accepted. Both repros in `/tmp/pi-pr69-review.K3h8CN/round1/delivery-races.cjs` fail at 67d3ea53. | Remove `deliverWithoutWaiting`. Always queue: Decision 3. The composer is the only place that decides, and for workflow messages it never sends a fresh prompt, so there is no turn to wait on and no run start to detect.     | "a workflow message is queued, also on an idle thread"; "leads start in their own worktrees and nest under the workflow" (the brief arrives as the lead's first user message through the real queue) |
+| 2. The idle-delivery test cannot tell "resolved once the run started" from "resolved at once"                                                                                                                                 | Accepted. The guarantee it tests is gone with finding 1's fix.                                    | The new, simpler guarantee is "resolves once queued, never sends a fresh prompt". Its test fakes `sendUserMessage` as never resolving and checks it is never called, so a mutant that sends instead of queuing hangs or fails. | "a workflow message is queued, also on an idle thread"                                                                                                                                               |
+| 3. "TASK-1.5 keeps its lead" is checked with `toBeDefined`                                                                                                                                                                    | Accepted.                                                                                         | Compare the saved lead with the ref and path the fake `startLead` returned. Test-only.                                                                                                                                         | "a failed subtask wakes the workflow thread once"                                                                                                                                                    |
 
 ### Changes to the code at 67d3ea53
 

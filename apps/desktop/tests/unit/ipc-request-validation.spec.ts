@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import {
   expectAppView,
   expectCardAnswer,
+  expectCreateProjectInput,
+  expectNewProjectTargetRequest,
+  expectSentDraft,
   expectCreateScheduledTaskInput,
   expectCustomProviderConfig,
   expectForkThreadInput,
@@ -15,6 +18,9 @@ import {
   expectNotificationPreferences,
   expectOptionalDeliverOptions,
   expectPhoneAccessEnabled,
+  expectPairingId,
+  expectPhoneKey,
+  expectRemoteRelayUrl,
   expectSessionTarget,
   expectSetChildSupervisionLoopInput,
   expectStartThreadInput,
@@ -365,10 +371,63 @@ test("a card answer keeps untilOutcome only when it is true", () => {
   expect(() => expectCardAnswer({ requestId: "r", option: "A", untilOutcome: "yes" })).toThrow();
 });
 
-test("phone access accepts only a boolean", () => {
+test("phone access calls accept only valid values", () => {
   expect(expectPhoneAccessEnabled(true)).toBe(true);
   expect(expectPhoneAccessEnabled(false)).toBe(false);
   for (const value of ["true", 1, null, undefined]) {
     expect(() => expectPhoneAccessEnabled(value)).toThrow("enabled must be a boolean");
   }
+
+  const url = "wss://relay.example";
+  expect(expectRemoteRelayUrl(url)).toBe(url);
+  expect(expectRemoteRelayUrl("x".repeat(200))).toBe("x".repeat(200));
+  for (const value of ["", "x".repeat(201), 1, null, undefined]) {
+    expect(() => expectRemoteRelayUrl(value)).toThrow(
+      "url must be a string of 1 to 200 characters",
+    );
+  }
+
+  const key = "A".repeat(42) + "_";
+  expect(expectPhoneKey(key)).toBe(key);
+  for (const value of [
+    "A".repeat(42),
+    "A".repeat(44),
+    "A".repeat(42) + "+",
+    "43",
+    null,
+    undefined,
+  ]) {
+    expect(() => expectPhoneKey(value)).toThrow("key must be a phone key");
+  }
+
+  const id = "A".repeat(21) + "_";
+  expect(expectPairingId(id)).toBe(id);
+  for (const value of [
+    "A".repeat(21),
+    "A".repeat(23),
+    "A".repeat(21) + "+",
+    "22",
+    null,
+    undefined,
+  ]) {
+    expect(() => expectPairingId(value)).toThrow("id must be a pairing code id");
+  }
+});
+
+test("the sent draft is kept as typed and an empty or non-string draft is refused", () => {
+  expect(expectSentDraft("  padded reply  ")).toBe("  padded reply  ");
+  expect(expectSentDraft("   ")).toBe("   ");
+  expect(() => expectSentDraft("")).toThrow();
+  expect(() => expectSentDraft(undefined)).toThrow();
+  expect(() => expectSentDraft(1)).toThrow();
+});
+
+test("new project requests keep a base folder that ends in a space", () => {
+  expect(
+    expectCreateProjectInput({ baseFolder: "/tmp/a ", name: "x", description: "" }).baseFolder,
+  ).toBe("/tmp/a ");
+  expect(expectNewProjectTargetRequest({ baseFolder: "/tmp/a ", name: "x" }).baseFolder).toBe(
+    "/tmp/a ",
+  );
+  expect(() => expectCreateProjectInput({ baseFolder: "", name: "x", description: "" })).toThrow();
 });

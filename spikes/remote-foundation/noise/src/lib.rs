@@ -1,3 +1,5 @@
+#![allow(missing_docs, reason = "spike code that the app does not ship")]
+
 use futures_util::{SinkExt, StreamExt};
 use snow::{Builder, HandshakeState};
 use tokio::net::TcpStream;
@@ -9,6 +11,10 @@ pub type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
 /// Joins `room` of the relay at `base` (ws:// or wss://) with role "a" or "b".
+///
+/// # Errors
+///
+/// Fails when the WebSocket connection cannot be made.
 pub async fn connect(base: &str, room: &str, role: &str) -> Result<Ws, Error> {
     let url = format!("{}/room/{room}?role={role}", base.trim_end_matches('/'));
     let (ws, _) = connect_async(url).await?;
@@ -52,6 +58,10 @@ async fn recv(ws: &mut Ws) -> Result<Vec<u8>, Error> {
 }
 
 /// Runs the initiator side: handshake, sends "ping", returns the decrypted reply.
+///
+/// # Errors
+///
+/// Fails when the handshake or the WebSocket fails.
 pub async fn initiator(mut ws: Ws) -> Result<Side, Error> {
     let (mut hs, local_static) = handshake_state(true)?;
     let mut buf = vec![0u8; 65535];
@@ -77,6 +87,10 @@ pub async fn initiator(mut ws: Ws) -> Result<Side, Error> {
 }
 
 /// Runs the responder side: handshake, decrypts "ping", answers "pong", returns what it decrypted.
+///
+/// # Errors
+///
+/// Fails when the handshake or the WebSocket fails.
 pub async fn responder(mut ws: Ws) -> Result<Side, Error> {
     let (mut hs, local_static) = handshake_state(false)?;
     let mut buf = vec![0u8; 65535];

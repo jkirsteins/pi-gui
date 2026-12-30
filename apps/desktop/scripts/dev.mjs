@@ -11,6 +11,7 @@ const packageFilters = ["@pi-gui/session-driver", "@pi-gui/pi-sdk-driver", "@pi-
 const extensionUiPackage = "@pi-gui/extension-ui";
 
 async function main() {
+  await run("node", [path.join(repoRoot, "scripts", "build-client-core.mjs")], desktopDir);
   await run(
     "pnpm",
     [

@@ -16,6 +16,7 @@ import {
   writeSolidPng,
   writeTextFile,
 } from "../helpers/electron-app";
+import { askWithRecord } from "../helpers/question-cards";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 
@@ -36,16 +37,11 @@ async function imageFolder(): Promise<string> {
 
 /** Asks the way `ask_user` does: a select whose context sits below the title's first line. */
 async function askSelect(harness: Harness, sessionRef: SessionRef, context: string) {
-  await emitTestSessionEvent(harness, {
-    type: "hostUiRequest",
-    sessionRef,
-    timestamp: new Date().toISOString(),
-    request: {
-      kind: "select",
-      requestId: "image-card",
-      title: `Which mockup?\n\n${context}`,
-      options: ["A", "B"],
-    },
+  await askWithRecord(harness, sessionRef, {
+    kind: "select",
+    requestId: "image-card",
+    title: `Which mockup?\n\n${context}`,
+    options: ["A", "B"],
   });
 }
 
@@ -103,7 +99,7 @@ async function shot(window: Page, name: string) {
   }
 }
 
-test("local markdown images show inline in messages and question cards", async () => {
+test("local markdown images show inline in messages and question records", async () => {
   test.setTimeout(90_000);
   const dir = await imageFolder();
   const { harness, window, sessionRef } = await launchWithAssistantMessage(
@@ -135,7 +131,7 @@ test("local markdown images show inline in messages and question cards", async (
       sessionRef,
       `![Card](${dir}/big.png)\n\n![Wide](${dir}/wide.png)\n\nPick one.`,
     );
-    const body = window.getByTestId("question-card-body");
+    const body = window.getByTestId("question-record-body");
     const cardImage = body.getByRole("img", { name: "Card" });
     await expect(cardImage).toHaveAttribute("src", /^pi-gui-local-image:\/\//);
     await expect.poll(() => naturalWidth(cardImage)).toBe(1600);
@@ -150,6 +146,9 @@ test("local markdown images show inline in messages and question cards", async (
     expect(wideBox?.width ?? Infinity).toBeLessThanOrEqual(321);
     expect(wideBox?.height ?? Infinity).toBeLessThanOrEqual(160);
     await expect(body).toContainText("Pick one.");
+    const card = window.locator("[data-question-card]");
+    await expect(card).toBeVisible();
+    await expect(card.locator("img")).toHaveCount(0);
     await shot(window, "question-card-inline-image.png");
   } finally {
     await harness.close();
@@ -284,7 +283,7 @@ test("the image viewer steps through the images of one message", async () => {
 
     await askSelect(harness, sessionRef, `![Card](${dir}/steps.png)`);
     await window
-      .getByTestId("question-card-body")
+      .getByTestId("question-record-body")
       .getByRole("button", { name: "View steps.png" })
       .click();
     await expect(name).toHaveText("steps.png");
@@ -325,7 +324,7 @@ test("an image that is still loading when the viewer opens is not in its group",
         sessionRef,
         `![First](${dir}/first.png)\n\n![Missing](${dir}/missing.png)\n\n![Last](${dir}/last.png)`,
       );
-      const body = window.getByTestId("question-card-body");
+      const body = window.getByTestId("question-record-body");
       await expect
         .poll(() =>
           harness.electronApp.evaluate(
@@ -352,6 +351,89 @@ test("an image that is still loading when the viewer opens is not in its group",
     } finally {
       await release();
     }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an image path in a message shows the image once below its text", async () => {
+  test.setTimeout(90_000);
+  const dir = await imageFolder();
+  await writeSolidPng(join(dir, "card.png"), 120, 80, [180, 60, 160]);
+  const text = [
+    `Saved to ${dir}/steps.png.`,
+    `- \`${dir}/with space.png\`\n- [the board](<${dir}/board.png>)`,
+    `Gone: ${dir}/gone.png`,
+    `\`\`\`\n${dir}/wide.png\n\`\`\``,
+    `Again ${dir}/steps.png`,
+    `![Big](${dir}/big.png)`,
+    `\`${dir}/big.png\``,
+  ].join("\n\n");
+  const { harness, window, sessionRef } = await launchWithAssistantMessage(
+    "inline-images-paths",
+    text,
+  );
+  try {
+    const message = window.locator(".timeline-item--assistant", {
+      has: window.getByTestId("inline-image").first(),
+    });
+    const images = message.locator("[data-testid=inline-image] img");
+    await expect(images).toHaveCount(4);
+    for (const index of [0, 1, 2, 3]) {
+      await expect.poll(() => naturalWidth(images.nth(index))).toBeGreaterThan(0);
+      await expect(images.nth(index)).toBeVisible();
+    }
+    await expect(message.locator("img")).toHaveCount(4);
+    await expect(message.getByTestId("inline-image-missing")).toHaveCount(0);
+
+    const content = message.locator(".message__content");
+    const names = (selector: string) =>
+      content
+        .locator(`${selector} [data-testid=inline-image]`)
+        .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-image-name")));
+    expect(await names(":scope > p:first-child")).toEqual(["steps.png"]);
+    expect(await names("li:nth-child(1)")).toEqual(["with space.png"]);
+    expect(await names("li:nth-child(2)")).toEqual(["board.png"]);
+    await expect(message.getByRole("img", { name: "Big" })).toBeVisible();
+    for (const shown of [
+      `Saved to ${dir}/steps.png.`,
+      `${dir}/with space.png`,
+      "the board",
+      `Gone: ${dir}/gone.png`,
+      `${dir}/wide.png`,
+      `Again ${dir}/steps.png`,
+      `${dir}/big.png`,
+    ]) {
+      await expect(content).toContainText(shown);
+    }
+    await shot(window, "message-path-images.png");
+
+    await message.getByRole("button", { name: "View steps.png" }).click();
+    await window.getByTestId("image-viewer").getByRole("button", { name: "Next image" }).click();
+    await expect(window.getByTestId("image-viewer-name")).toHaveText("with space.png");
+    await window.keyboard.press("Escape");
+
+    await askSelect(harness, sessionRef, `Look at ${dir}/card.png and pick.`);
+    await expect(
+      window.getByTestId("question-record-body").getByRole("button", { name: "View card.png" }),
+    ).toBeVisible();
+
+    const createdAt = new Date().toISOString();
+    await emitTestSessionEvent(harness, {
+      type: "queuedMessageStarted",
+      sessionRef,
+      timestamp: createdAt,
+      message: {
+        id: "user-path-image",
+        mode: "followUp",
+        text: `Here is ${dir}/card.png`,
+        createdAt,
+        updatedAt: createdAt,
+      },
+    });
+    await expect(
+      window.locator(".timeline-item--user").getByRole("button", { name: "View card.png" }),
+    ).toBeVisible();
   } finally {
     await harness.close();
   }

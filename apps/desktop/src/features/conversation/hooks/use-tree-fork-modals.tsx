@@ -10,6 +10,7 @@ import {
 } from "../../../../contracts/desktop-state";
 import { applySnapshotIfNewer } from "../../../app/desktop-app-state";
 import { forkThreadKey } from "../../../app/actions/action-keys";
+import { earlyPatch } from "../../../app/actions/state-patches";
 import {
   dismissAction,
   logUnexpectedActionError,
@@ -217,11 +218,14 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
         key: forkKey,
         label: "Forking...",
         run: () => api.forkThread(input),
+        optimistic: earlyPatch({
+          kind: "fork",
+          thread: [selectedWorkspace.id, selectedSession.id],
+        }),
       })
         .then((outcome) => {
           if (outcome.kind !== "succeeded") return;
           setForkModalState({ open: false, sourceMessageIndex: -1 });
-          focusComposer();
         })
         .catch(logUnexpectedActionError);
     },
@@ -233,7 +237,6 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
       selectedSession,
       selectedWorkspace,
       snapshot,
-      focusComposer,
     ],
   );
 

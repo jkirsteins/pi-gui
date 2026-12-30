@@ -1,10 +1,10 @@
 ---
 id: TASK-91
 title: Gate progress, cancel and timeouts for set_stage
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T15:17:25Z'
-updated_date: '2026-12-15T15:55:05Z'
+updated_date: '2026-12-15T17:50:40Z'
 labels:
   - lifecycle
   - gates
@@ -82,3 +82,9 @@ OpenSpec change: gate-progress-and-cancel (Spec task, started 2026-12-15).
 
 Scope: progress, cancel and timeouts only. The TASK-241 text (keep a failing gate check's test artifacts) that the 2026-12-13 trim merged here was split out on 2026-12-15, by the user's decision, into TASK-305.17 with its full text and acceptance criteria.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #154 (change gate-progress-and-cancel). set_stage and check_gate report live progress ("Check N of M: <command>", "Independent design/scope check"). nodeExec runs commands in their own process group and kills the whole group on timeout or Stop (SIGTERM, SIGKILL if anything is left). The independent LLM checks honour Stop and have a 10 minute limit; a timeout or Stop fails them. A stopped or timed-out gate keeps the stage. pi-sdk-driver forwards object partialResult text, and the desktop shows a running tool card's latest output line. Artifact keeping split into TASK-305.17.
+<!-- SECTION:FINAL_SUMMARY:END -->

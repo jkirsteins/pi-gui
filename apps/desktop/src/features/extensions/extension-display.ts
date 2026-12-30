@@ -8,9 +8,9 @@ export function extensionSourceSummary(extension: RuntimeExtensionRecord): strin
   return `${extensionScopeLabel(extension)} · ${extension.sourceInfo.origin}`;
 }
 
-export const PI_GUI_TOOLS_LABEL = "pi-gui tools";
+export const PI_GUI_TOOLS_LABEL = "Built-in tools";
 export const PI_ADDONS_LABEL = "Built into pi";
-export const PI_GUI_SKILLS_LABEL = "pi-gui skills";
+export const PI_GUI_SKILLS_LABEL = "Built-in skills";
 
 /** Skills a pi-gui built-in ships; their switch is the built-in's, so they cannot be toggled alone. */
 export function isPiGuiBuiltinSkill(skill: RuntimeSkillRecord): boolean {

@@ -5,6 +5,7 @@ import {
   type SessionExtensionDialogRecord,
   type SessionRecord,
 } from "../../contracts/desktop-state";
+import { EMPTY_LEAD_DECISION_SETTINGS, withDecisionDefault } from "../../contracts/lead-decisions";
 import type { WorkflowView } from "../../contracts/workflows";
 import { notificationTarget, threadCards } from "../../contracts/workflow-cards";
 import { buildThreadSidebarModel, type ThreadListEntry } from "../../contracts/thread-groups";
@@ -35,6 +36,12 @@ const confirm = (requestId: string): SessionExtensionDialogRecord => ({
   requestId,
   title: "Approve design: A",
   message: "Design A is ready.",
+});
+
+const prompt = (requestId: string): SessionExtensionDialogRecord => ({
+  kind: "input",
+  requestId,
+  title: "Name it",
 });
 
 function buildState(): DesktopAppState {
@@ -81,7 +88,7 @@ function buildState(): DesktopAppState {
     workflows: [workflow],
     sessionExtensionUiBySession: {
       [`${WS}:T`]: dialogs(ask("t1"), confirm("t2")),
-      [`${WS}:L`]: dialogs(confirm("l1"), ask("l2")),
+      [`${WS}:L`]: dialogs(confirm("l1"), ask("l2"), prompt("l4")),
     },
   } as DesktopAppState;
 }
@@ -119,11 +126,24 @@ test("a thread outside a workflow keeps its own cards and waiting mark", () => {
 
   expect(threadCards(state, ref("L"))).toEqual([]);
   expect(awaiting("L")).toBe(false);
+  // A choice or a confirmation of a lead goes to the workflow thread's agent, so only the text
+  // prompt shows there.
   const shown = threadCards(state, ref("W"));
+  const subtask = { taskId: "TASK-1.2", title: "Second" };
   expect(shown.map((card) => [card.owner, card.dialog.requestId, card.subtask])).toEqual([
-    [ref("L"), "l1", { taskId: "TASK-1.2", title: "Second" }],
+    [ref("L"), "l4", subtask],
   ]);
   expect(awaiting("W")).toBe(true);
-  expect(notificationTarget(state, ref("L"), confirm("l1") as never)).toEqual(ref("W"));
+  expect(notificationTarget(state, ref("L"), confirm("l1") as never)).toBeUndefined();
   expect(notificationTarget(state, ref("L"), ask("l2") as never)).toBeUndefined();
+  expect(notificationTarget(state, ref("L"), prompt("l4") as never)).toEqual(ref("W"));
+
+  const leadDecides: DesktopAppState = {
+    ...state,
+    leadDecisions: withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, WS, "question", "lead"),
+  };
+  expect(threadCards(leadDecides, ref("W")).map((card) => card.dialog.requestId)).toEqual(["l4"]);
+  expect(notificationTarget(leadDecides, ref("L"), confirm("l1") as never)).toBeUndefined();
+  const design = { ...confirm("l3"), decisionType: "design" };
+  expect(notificationTarget(leadDecides, ref("L"), design as never)).toBeUndefined();
 });

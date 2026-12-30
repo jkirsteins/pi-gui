@@ -21,6 +21,9 @@ export const threadPauseKey = (workspaceId: string, sessionId: string) =>
   `thread-pause:${workspaceId}:${sessionId}`;
 export const PAUSE_ALL_KEY = "thread-pause-all";
 export const RESUME_ALL_KEY = "thread-resume-all";
+export const mergeQueueLeaveKey = (workspaceId: string, sessionId: string) =>
+  `merge-queue-leave:${workspaceId}:${sessionId}`;
+export const mergeLaneResumeKey = (laneId: string) => `merge-lane-resume:${laneId}`;
 
 export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
 export const THREAD_GROUPING_KEY = "thread-grouping";
@@ -35,7 +38,6 @@ export const newThreadStartKey = (generation: number) => `new-thread-start:${gen
 export const workspaceRenameKey = (workspaceId: string) => `workspace-rename:${workspaceId}`;
 export const workspaceRemoveKey = (workspaceId: string) => `workspace-remove:${workspaceId}`;
 export const workspaceIconKey = (workspaceId: string) => `workspace-icon:${workspaceId}`;
-export const worktreeCreateKey = (workspaceId: string) => `worktree-create:${workspaceId}`;
 export const worktreeRemoveKey = (worktreeId: string) => `worktree-remove:${worktreeId}`;
 
 export const workspaceActionKeys = (
@@ -45,10 +47,10 @@ export const workspaceActionKeys = (
   workspaceRenameKey(workspaceId),
   workspaceRemoveKey(workspaceId),
   workspaceIconKey(workspaceId),
-  worktreeCreateKey(workspaceId),
   ...(worktreeId ? [worktreeRemoveKey(worktreeId)] : []),
 ];
 
+export const threadStartKey = (startId: string) => `thread-start:${startId}`;
 export const scriptRunKey = (runId: string) => `script-run:${runId}`;
 export const projectScriptKey = (workspaceId: string, scriptId: string) =>
   `project-script:${workspaceId}:${scriptId}`;
@@ -60,6 +62,8 @@ export const composerSendKey = (workspaceId: string, sessionId: string) =>
   `composer-send:${workspaceId}:${sessionId}`;
 export const composerStopKey = (workspaceId: string, sessionId: string) =>
   `composer-stop:${workspaceId}:${sessionId}`;
+export const composerClearAnsweredDraftKey = (workspaceId: string, sessionId: string) =>
+  `composer-clear-answered-draft:${workspaceId}:${sessionId}`;
 export const composerPickAttachmentsKey = (workspaceId: string, sessionId: string) =>
   `composer-pick-attachments:${workspaceId}:${sessionId}`;
 export const composerAddAttachmentsKey = (workspaceId: string, sessionId: string) =>
@@ -115,6 +119,11 @@ export const quickAnswerKey = (workspaceId: string, sessionId: string) =>
 export const SETTINGS_THEME_MODE_KEY = "settings-theme-mode";
 export const SETTINGS_THEME_PRESET_KEY = "settings-theme-preset";
 export const SETTINGS_TRANSPARENCY_KEY = "settings-transparency";
+export const SETTINGS_QUICK_ANSWERS_KEY = "settings-quick-answers";
+export const leadDecisionDefaultKey = (workspaceId: string, type: string) =>
+  `lead-decision-default:${workspaceId}:${type}`;
+export const threadLeadDecisionKey = (workspaceId: string, sessionId: string, type: string) =>
+  `thread-lead-decision:${workspaceId}:${sessionId}:${type}`;
 export const notificationPreferenceKey = (field: string) =>
   `settings-notification-preference:${field}`;
 export const NOTIFICATION_PERMISSION_REQUEST_KEY = "notification-permission-request";
@@ -122,6 +131,10 @@ export const NOTIFICATION_SETTINGS_OPEN_KEY = "notification-settings-open";
 export const SETTINGS_MODEL_SCOPE_KEY = "settings-model-scope";
 export const SETTINGS_TERMINAL_SHELL_KEY = "settings-terminal-shell";
 export const SETTINGS_PHONE_ACCESS_KEY = "settings-phone-access";
+export const SETTINGS_REMOTE_RELAY_URL_KEY = "settings-remote-relay-url";
+export const PHONE_PAIRING_KEY = "phone-pairing";
+export const PHONE_REVOKE_KEY = "phone-revoke";
+export const PHONE_CONFIRM_KEY = "phone-confirm";
 export const settingsSkillCommandsKey = (workspaceId: string) =>
   `settings-skill-commands:${workspaceId}`;
 export const settingsDefaultModelKey = (workspaceId: string) =>
@@ -144,6 +157,7 @@ export const mcpToggleKey = (workspaceId: string, scope: string, name: string) =
 export const mcpCodemodeKey = (workspaceId: string) => `mcp-codemode:${workspaceId}`;
 export const mcpSignInKey = (workspaceId: string, scope: string, name: string) =>
   `mcp-sign-in:${workspaceId}:${scope}:${name}`;
+export const phonePairingCancelKey = (id: string) => `phone-pairing-cancel:${id}`;
 export const mcpCancelSignInKey = (workspaceId: string, name: string) =>
   `mcp-cancel-sign-in:${workspaceId}:${name}`;
 export const skillToggleKey = (workspaceId: string, filePath: string) =>

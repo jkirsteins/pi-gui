@@ -46,11 +46,11 @@ All spikes ran on this Mac (Darwin, Electron 37.10.3 via `ELECTRON_RUN_AS_NODE=1
 
 Aggregated main `summary` records in `~/Downloads/lag-results/*/*.jsonl`:
 
-| Section | Calls | Average ms | Max ms |
-| --- | --- | --- | --- |
-| `ipc:pi-gui:get-turn-changes` | 474 | 173 | 274 |
-| `ipc:pi-gui:list-backlog-repositories` | 204 | 175 | 262 |
-| `ipc:pi-gui:list-workspace-files` | 156 | 8 | 32 |
+| Section                                | Calls | Average ms | Max ms |
+| -------------------------------------- | ----- | ---------- | ------ |
+| `ipc:pi-gui:get-turn-changes`          | 474   | 173        | 274    |
+| `ipc:pi-gui:list-backlog-repositories` | 204   | 175        | 262    |
+| `ipc:pi-gui:list-workspace-files`      | 156   | 8          | 32     |
 
 `list-backlog-repositories` (`main.ts`, `BacklogOwner` option `repositories`) does only `store.snapshot()` plus a filter. It costs the same as `get-turn-changes`. `list-workspace-files` uses `getWorkspacePath` (a live lookup, no copy) and costs 8 ms. This confirms that the state copy is the cost.
 
@@ -65,12 +65,12 @@ Aggregated main `summary` records in `~/Downloads/lag-results/*/*.jsonl`:
 
 Scratch clone of this branch at `cb9a935f` in `/tmp/spike-277/app`, `pnpm install --frozen-lockfile`, `pnpm build`. A draft of `turn-changes-main-block.spec.ts` seeded child files in `<userData>/orchestration-children/` and turned the probe on with `PI_GUI_LAG_PROBE=1` and `PI_APP_TEST_LAG_PROBE_INTERVAL_MS=250`.
 
-| Seed | Code | Calls | Total ms | Max ms | Result |
-| --- | --- | --- | --- | --- | --- |
-| 300 children, 40 messages of 2,000 chars | current | 3 | 11.3 | 3.9 | passes (seed too small) |
-| 300 children, 80 evidence records each | current | 3 | 90.8 | 31.9 | fails |
-| 500 children, 80 evidence records each | current | 3 | 145.2 to 146.9 | 48.7 to 50.5 | fails, 3 of 3 runs |
-| 500 children, 80 evidence records each | decision 1 | 3 | 0.23 to 0.25 | 0.15 | passes, 3 of 3 runs |
+| Seed                                     | Code       | Calls | Total ms       | Max ms       | Result                  |
+| ---------------------------------------- | ---------- | ----- | -------------- | ------------ | ----------------------- |
+| 300 children, 40 messages of 2,000 chars | current    | 3     | 11.3           | 3.9          | passes (seed too small) |
+| 300 children, 80 evidence records each   | current    | 3     | 90.8           | 31.9         | fails                   |
+| 500 children, 80 evidence records each   | current    | 3     | 145.2 to 146.9 | 48.7 to 50.5 | fails, 3 of 3 runs      |
+| 500 children, 80 evidence records each   | decision 1 | 3     | 0.23 to 0.25   | 0.15         | passes, 3 of 3 runs     |
 
 The state held all 500 seeded children (`getDesktopState(...).orchestrationChildren.length` was 500). Children whose parent session does not exist are kept. In the same runs `list-backlog-repositories` still took 94 to 123 ms, as expected (out of scope).
 
@@ -81,22 +81,22 @@ With decision 1 applied, the existing tests passed: `turn-changes-card.spec.ts`,
 A repository with two trees that differ in 50 files. Time spent inside `execFile` calls started in one tick (Electron):
 
 | Uncached turns started at once | Synchronous ms |
-| --- | --- |
-| 1 | 0.9 to 2.1 |
-| 10 | 7.8 to 9.2 |
-| 20 | 32.6 to 32.9 |
-| 30 | 69.1 to 73.9 |
-| 50 | 172.9 to 190.5 |
+| ------------------------------ | -------------- |
+| 1                              | 0.9 to 2.1     |
+| 10                             | 7.8 to 9.2     |
+| 20                             | 32.6 to 32.9   |
+| 30                             | 69.1 to 73.9   |
+| 50                             | 172.9 to 190.5 |
 
 Parsing the 50-file `--numstat` output takes less than 0.1 ms. So one 50-file turn is not a problem. A thread with many uncached turns is. The checkpoint store keeps up to 50 turns per thread (`maxRecordsPerTask`). The user's largest thread has 29 turns. The summary cache holds 500 entries, so the burst happens once per thread per app run.
 
 50 uncached turns, longest gap between 1 ms timer ticks, and wall time:
 
-| Limit | Longest gap ms | Wall ms |
-| --- | --- | --- |
-| none | 151 to 209 | 179 to 262 |
-| 4 | 4.9 to 16.2 | 319 to 344 |
-| 8 | 9.1 to 9.3 | 203 to 206 |
+| Limit | Longest gap ms | Wall ms    |
+| ----- | -------------- | ---------- |
+| none  | 151 to 209     | 179 to 262 |
+| 4     | 4.9 to 16.2    | 319 to 344 |
+| 8     | 9.1 to 9.3     | 203 to 206 |
 
 ### E. The concurrency unit test fails on current code and passes with decision 2
 

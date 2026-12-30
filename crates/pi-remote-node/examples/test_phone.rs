@@ -1,14 +1,24 @@
 //! A test phone for the desktop bridge. It pairs or reconnects through a relay over plain `ws://`,
 //! sends `subscribe` and waits for an encrypted `state_snapshot`.
 //!
-//! test_phone --payload <PIR:...> --key <64 hex chars> --phone-id <22 chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive]
+//! `test_phone --payload <PIR:...> --key <64 hex chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>] [--unpair]`
+//!
+//! The relay id is derived from the payload's secret (`PairingSecret::phone_id`). On the relay's challenge the phone sends
+//! the development proof with that id as its key: `attest` with `--pair`, else `assert`. Only a relay in development mode accepts it.
+//! `--unpair` sends the relay the text `{"type":"unpair"}` on the first `presence` (online or offline) and does no handshake;
+//! the relay then closes the phone with `4410 dropped`.
+//! `--name` sends the phone's name in the handshake. Each `desktop online` starts a new handshake,
+//! in any state, and after it the phone subscribes again (or prints `PHONE_READY` again).
+//! A refused handshake prints `PHONE_FAIL handshake: Refused` and exits 1. A relay close prints
+//! `PHONE_FAIL relay closed <code> <reason>` (for example `4410 dropped`) and exits 1.
 //!
 //! With `--interactive` it does not subscribe by itself. It prints `PHONE_READY` once the session
 //! is open, sends each stdin line (the JSON of one message), prints `PHONE_MSG <json>` for each
 //! message it decrypts, and ends when stdin closes or the timeout passes.
 
 use pi_remote_protocol::{
-    Initiator, Message, PairingPayload, SUPPORTED_VERSIONS, Session, StaticKeypair, initiate,
+    Initiator, Message, PairingPayload, SUPPORTED_VERSIONS, Session, StaticKeypair,
+    initiate_with_name,
 };
 use std::io::{BufRead, Read, Write};
 use std::net::TcpStream;
@@ -49,14 +59,19 @@ enum State {
     Interactive(Session),
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one command line tool, read top to bottom"
+)]
 fn main() {
     let mut payload = None;
     let mut key = None;
-    let mut phone_id = None;
     let mut pair = false;
     let mut timeout_ms = 30_000u64;
     let mut hold_ms = 0u64;
     let mut interactive = false;
+    let mut name = None;
+    let mut unpair = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || {
@@ -66,18 +81,19 @@ fn main() {
         match arg.as_str() {
             "--payload" => payload = Some(value()),
             "--key" => key = Some(value()),
-            "--phone-id" => phone_id = Some(value()),
             "--pair" => pair = true,
+            "--name" => name = Some(value()),
             "--interactive" => interactive = true,
+            "--unpair" => unpair = true,
             "--timeout-ms" => {
                 timeout_ms = value()
                     .parse()
-                    .unwrap_or_else(|_| fail("--timeout-ms must be a number"))
+                    .unwrap_or_else(|_| fail("--timeout-ms must be a number"));
             }
             "--hold-ms" => {
                 hold_ms = value()
                     .parse()
-                    .unwrap_or_else(|_| fail("--hold-ms must be a number"))
+                    .unwrap_or_else(|_| fail("--hold-ms must be a number"));
             }
             other => fail(&format!("unknown argument {other}")),
         }
@@ -86,7 +102,7 @@ fn main() {
         .unwrap_or_else(|_| fail("the payload does not decode"));
     let keypair =
         StaticKeypair::from_private(hex_key(&key.unwrap_or_else(|| fail("--key is required"))));
-    let phone_id = phone_id.unwrap_or_else(|| fail("--phone-id is required"));
+    let phone_id = payload.secret.phone_id();
     let secret = pair.then_some(payload.secret);
 
     let url = format!(
@@ -153,24 +169,37 @@ fn main() {
                 let Ok(value) = serde_json::from_str::<serde_json::Value>(text.as_str()) else {
                     continue;
                 };
+                if value["type"] == "challenge" {
+                    let kind = if pair { "attest" } else { "assert" };
+                    let proof = format!(r#"{{"type":"{kind}","key":"{phone_id}","dev":true}}"#);
+                    socket
+                        .send(Frame::text(proof))
+                        .unwrap_or_else(|e| fail(&format!("send: {e}")));
+                    continue;
+                }
                 if value["type"] != "presence" {
                     continue;
                 }
+                if unpair {
+                    socket
+                        .send(Frame::text(r#"{"type":"unpair"}"#))
+                        .unwrap_or_else(|e| fail(&format!("send: {e}")));
+                    continue;
+                }
                 if value["desktop"] == "online" {
-                    if matches!(state, State::WaitingForDesktop) {
-                        let (initiator, first) = initiate(
-                            &keypair,
-                            &payload.desktop_key,
-                            SUPPORTED_VERSIONS,
-                            secret.as_ref(),
-                            seed(),
-                        )
-                        .unwrap_or_else(|_| fail("handshake could not start"));
-                        socket
-                            .send(Frame::binary(first))
-                            .unwrap_or_else(|e| fail(&format!("send: {e}")));
-                        state = State::AwaitingReply(Box::new(initiator));
-                    }
+                    let (initiator, first) = initiate_with_name(
+                        &keypair,
+                        &payload.desktop_key,
+                        SUPPORTED_VERSIONS,
+                        secret.as_ref(),
+                        name.as_deref(),
+                        seed(),
+                    )
+                    .unwrap_or_else(|_| fail("handshake could not start"));
+                    socket
+                        .send(Frame::binary(first))
+                        .unwrap_or_else(|e| fail(&format!("send: {e}")));
+                    state = State::AwaitingReply(Box::new(initiator));
                 } else {
                     state = State::WaitingForDesktop;
                 }
@@ -225,7 +254,12 @@ fn main() {
                 }
                 State::WaitingForDesktop => {}
             },
-            Frame::Close(frame) => fail(&format!("relay closed the socket: {frame:?}")),
+            Frame::Close(Some(frame)) => fail(&format!(
+                "relay closed {} {}",
+                u16::from(frame.code),
+                frame.reason
+            )),
+            Frame::Close(None) => fail("relay closed"),
             _ => {}
         }
     }

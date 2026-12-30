@@ -52,10 +52,21 @@ Spikes (recorded in design.md): in 38 of 40 runs, FSEvents delivered setup write
     ```ts
     class FakeWatcher extends EventEmitter {
       closed = false;
-      constructor(readonly dir: string, private readonly listener: (event: string, filename: string) => void) { super(); }
-      close(): void { this.closed = true; }
-      ref(): this { return this; }
-      unref(): this { return this; }
+      constructor(
+        readonly dir: string,
+        private readonly listener: (event: string, filename: string) => void,
+      ) {
+        super();
+      }
+      close(): void {
+        this.closed = true;
+      }
+      ref(): this {
+        return this;
+      }
+      unref(): this {
+        return this;
+      }
       emitChange(): void {
         if (this.closed) throw new Error("watcher is closed");
         this.listener("change", "tasks/change.md");
@@ -83,7 +94,11 @@ Spikes (recorded in design.md): in 38 of 40 runs, FSEvents delivered setup write
   - Rewrite "a real file write under backlog reaches the cache" as follows. Do not call `onlyAlpha(h)`.
     1. `const seen: Array<{ dir: string; name: string }> = []` and `const passed: Array<{ dir: string; name: string }> = []`. The wrapper:
        ```ts
-       const recordingWatch = ((dir: string, opts: unknown, listener: (event: string, filename: string | null) => void) =>
+       const recordingWatch = ((
+         dir: string,
+         opts: unknown,
+         listener: (event: string, filename: string | null) => void,
+       ) =>
          watch(dir, opts as { recursive: boolean }, (event, filename) => {
            const name = String(filename);
            seen.push({ dir, name });

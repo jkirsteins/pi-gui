@@ -9,10 +9,12 @@ import {
   makeUserDataDir,
   makeWorkspace,
   type DesktopHarness,
+  type PiAppWindow,
 } from "../helpers/electron-app";
 import {
   DEFAULT_RELAY_URL,
   bridgeProcesses,
+  allowAwaitingPhone,
   createRemotePairing,
   isAlive,
   newTestPhoneIdentity,
@@ -72,10 +74,12 @@ async function turnOn(window: Page): Promise<void> {
 }
 
 /** Pairs a Rust test phone and returns its identity and the payload used. */
-async function pairTestPhone(harness: DesktopHarness) {
+async function pairTestPhone(harness: DesktopHarness, window: Page) {
   const identity = newTestPhoneIdentity();
   const payload = await createRemotePairing(harness);
-  const run = await runTestPhone({ payload, identity, pair: true });
+  const phone = await startTestPhone({ payload, identity, pair: true });
+  await allowAwaitingPhone(window);
+  const run = await phone.done;
   expect(run.stdout, run.stderr).toContain("PHONE_OK");
   expect(run.code).toBe(0);
   return { identity, payload };
@@ -112,7 +116,7 @@ test("turning phone access on and off starts and ends the bridge", async () => {
     expect(bridges[0]!.pid).not.toBe(mainPid);
     const pid = bridges[0]!.pid;
 
-    const watcher = await watchRoom(relay.url, await connectedRoom(harness));
+    const watcher = await watchRoom(harness, relay.url, await connectedRoom(harness));
     watchers.push(watcher);
     await waitForPresence(watcher, "online", 5_000);
 
@@ -152,7 +156,7 @@ test("the bridge comes back in the same room after a restart", async () => {
   const watchers: { close(): void }[] = [];
   try {
     await expectStatus(window, "Connected to relay", 15_000);
-    const watcher = await watchRoom(relay.url, room);
+    const watcher = await watchRoom(harness, relay.url, room);
     watchers.push(watcher);
     await waitForPresence(watcher, "online", 5_000);
     expect((await remoteIdentity(harness))!.relayKey).toBe(keys.relayKey);
@@ -193,6 +197,7 @@ test("a Rust test phone pairs and gets an encrypted answer", async () => {
     const payload = await createRemotePairing(harness);
 
     const first = await startTestPhone({ payload, identity, pair: true, holdMs: 10_000 });
+    await allowAwaitingPhone(window);
     const line = await first.result;
     expect(line).toMatch(/^PHONE_OK /);
     expect(JSON.parse(line.slice("PHONE_OK ".length))).toEqual({
@@ -221,7 +226,7 @@ test("the bridge reconnects after network loss, a relay restart and wake", async
   const watchers: { close(): void }[] = [];
   try {
     await turnOn(window);
-    const phone = await pairTestPhone(harness);
+    const phone = await pairTestPhone(harness, window);
 
     // Network loss: the relay's processes stop answering, then resume.
     process.kill(-relay.pgid, "SIGSTOP");
@@ -242,7 +247,7 @@ test("the bridge reconnects after network loss, a relay restart and wake", async
     expect(again.stdout, again.stderr).toMatch(/PHONE_OK /);
 
     // Wake from sleep: main's resume handler opens a new connection at once.
-    const watcher = await watchRoom(relay.url, await connectedRoom(harness));
+    const watcher = await watchRoom(harness, relay.url, await connectedRoom(harness));
     watchers.push(watcher);
     await waitForPresence(watcher, "online", 5_000);
     await simulateResume(harness);
@@ -266,7 +271,7 @@ test("a killed bridge shows Stopped unexpectedly and the switch recovers it", as
   const { harness, window } = await launchWithRelay(userDataDir, { agentDir, workspacePath });
   try {
     await turnOn(window);
-    const phone = await pairTestPhone(harness);
+    const phone = await pairTestPhone(harness, window);
 
     const [bridge] = await bridgeProcesses(harness);
     expect(bridge).toBeDefined();
@@ -317,7 +322,7 @@ test("phone access stays off while saved settings cannot be written", async () =
     await expectStatus(window, "Off", 5_000);
     expect(await bridgeProcesses(harness)).toEqual([]);
     await toggle.click();
-    const message = "Phone access cannot change while saved settings cannot be written.";
+    const message = "Settings cannot change while saved settings cannot be written.";
     const alert = row.locator("xpath=following-sibling::*[1]");
     await expect(alert).toHaveAttribute("role", "alert", { timeout: 5_000 });
     await expect(alert.locator(".action-error__message")).toHaveText(message);
@@ -325,13 +330,19 @@ test("phone access stays off while saved settings cannot be written", async () =
     await expect(toggle).not.toBeChecked();
     await expectStatus(window, "Off", 5_000);
     expect(await bridgeProcesses(harness)).toEqual([]);
+    const relayResult = await window.evaluate(() =>
+      (globalThis.window as PiAppWindow).piApp!.setRemoteRelayUrl("ws://127.0.0.1:10"),
+    );
+    expect(relayResult.actionError).toBe(message);
   } finally {
     await harness.close();
   }
   const saved = JSON.parse(await readFile(join(userDataDir, "ui-state.json"), "utf8")) as {
     phoneAccessEnabled?: boolean;
+    remoteRelayUrl?: string;
   };
   expect(saved.phoneAccessEnabled).toBe(true);
+  expect(saved.remoteRelayUrl).toBe("ws://127.0.0.1:9");
 });
 
 test("a relay a test did not stop is stopped after the test", async () => {

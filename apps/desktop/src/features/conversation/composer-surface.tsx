@@ -80,6 +80,8 @@ interface ComposerSurfaceProps {
   readonly textareaClassName?: string;
   /** Cards extensions pinned above the composer, over the extension dock. */
   readonly pinnedCards?: ReactNode;
+  /** An open question, drawn as the first part of the box. */
+  readonly questionCard?: ReactNode;
   readonly extensionDock?: ExtensionDockModel;
   readonly extensionDockExpanded?: boolean;
   readonly onToggleExtensionDock?: () => void;
@@ -131,6 +133,7 @@ export function ComposerSurface({
   textareaPlaceholder,
   textareaClassName,
   pinnedCards,
+  questionCard,
   extensionDock,
   extensionDockExpanded = false,
   onToggleExtensionDock,
@@ -202,7 +205,7 @@ export function ComposerSurface({
 
   return (
     <div
-      className={`composer__surface ${isDragActive ? "composer__surface--drag-active" : ""}`}
+      className={`composer__surface ${isDragActive ? "composer__surface--drag-active" : ""}${questionCard ? " composer__surface--question" : ""}`}
       data-testid={`${textareaTestId}-surface`}
       onPaste={onComposerPaste}
       onDragEnter={handleDragEnter}
@@ -215,6 +218,7 @@ export function ComposerSurface({
           Drop images or files to attach
         </div>
       ) : null}
+      {questionCard}
       {activeSlashCommand ? (
         <div className="composer__slash-intent">
           <span className="composer__slash-intent-icon" aria-hidden="true">

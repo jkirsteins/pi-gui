@@ -1,3 +1,5 @@
+//! Tests that the generated TypeScript types of the bridge are up to date.
+
 use std::collections::{BTreeMap, HashMap};
 use typeshare_core::context::{ParseContext, ParseFileContext};
 use typeshare_core::language::{Language, TypeScript};

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { Exec, ExecResult } from "./exec.ts";
+import { killGroup, type Exec, type ExecResult } from "./exec.ts";
 import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
-import { parseChange, reviewBar, specFiles, type Scenario } from "./spec.ts";
-import { TASK_FOLDER, planPath, taskDir } from "./state.ts";
+import { parseChange, reviewBar, scenarioChecks, specFiles, type Scenario } from "./spec.ts";
+import { TASK_FOLDER, taskDir } from "./state.ts";
 
 export interface GateResult {
   ok: boolean;
@@ -19,7 +19,7 @@ export function changeDir(root: string, change: string): string {
   return join(root, "openspec", "changes", change);
 }
 
-/** Identifies every delta spec file and the review bar of a change folder, so a later edit to either is noticed. */
+/** Identifies every delta spec file, the review bar and the parsed scenario checks of a change folder, so a later edit to any of them is noticed. */
 export function folderFingerprint(dir: string): string {
   const hash = createHash("sha256");
   for (const path of specFiles(join(dir, "specs")).sort()) {
@@ -28,6 +28,11 @@ export function folderFingerprint(dir: string): string {
   }
   const bar = reviewBar(dir);
   if (bar !== undefined) hash.update(`design.md#review-bar\n${bar.replace(/\s+/g, " ").trim()}\n`);
+  const checks = scenarioChecks(dir);
+  if (checks.length > 0)
+    hash.update(
+      `tasks.md#scenario-checks\n${checks.map((c) => JSON.stringify([c.capability, c.requirement, c.scenario, c.command])).join("\n")}\n`,
+    );
   return hash.digest("hex");
 }
 
@@ -77,7 +82,7 @@ function prNumber(stdout: string): number | undefined {
 /** Above this many scenarios, design.md needs a ## Size section. */
 export const SIZE_NOTE_THRESHOLD = 12;
 
-/** Design is approvable only when the spec is valid and every scenario names a runnable check. */
+/** Design is approvable only when the spec is valid and tasks.md maps every scenario to exactly one check. */
 export async function designToBuild(
   root: string,
   change: string,
@@ -102,9 +107,28 @@ export async function designToBuild(
   for (const s of scenarios) {
     if (!s.verifiedBy) {
       failures.push(
-        `${s.file}:${s.line} scenario "${s.name}" has no check. Add a line: - **Verified by:** \`<command that fails when the behaviour is wrong>\``,
+        `${s.file}:${s.line} scenario "${s.name}" has no check. Add the line - ${s.name}: \`<command that fails when the behaviour is wrong>\` under ### ${s.capability} and #### ${s.requirement} in the ## Scenario checks section of tasks.md.`,
       );
     }
+  }
+  const seen = new Set<string>();
+  for (const e of scenarioChecks(dir)) {
+    const key = JSON.stringify([e.capability, e.requirement, e.scenario]);
+    if (seen.has(key)) {
+      failures.push(
+        `tasks.md:${e.line} maps scenario "${e.scenario}" of "${e.capability} / ${e.requirement}" a second time. Keep one check per scenario.`,
+      );
+      continue;
+    }
+    seen.add(key);
+    const known = scenarios.some(
+      (s) =>
+        s.capability === e.capability && s.requirement === e.requirement && s.name === e.scenario,
+    );
+    if (!known)
+      failures.push(
+        `tasks.md:${e.line} maps "${e.scenario}" under "${e.capability} / ${e.requirement}", but no delta spec has that scenario.`,
+      );
   }
   if (options.reviewBar !== false && !reviewBar(dir))
     failures.push(
@@ -123,16 +147,6 @@ export async function designToBuild(
       );
   }
   return result(failures);
-}
-
-/** A Plan task needs a plan file with something in it. Nothing else about it is checked. */
-export function planToBuild(root: string): GateResult {
-  const path = planPath(root);
-  const name = relative(root, path);
-  if (!existsSync(path)) return result([`There is no plan file at ${name}.`]);
-  if (readFileSync(path, "utf8").trim() === "")
-    return result([`The plan file ${name} is blank. Write the plan in it.`]);
-  return result([]);
 }
 
 /** Work never sits only on this machine: clean tree, branch on the remote, pull request open. */
@@ -169,6 +183,17 @@ export async function pushedState(root: string, exec: Exec): Promise<GateResult>
   return result(failures);
 }
 
+export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
+
+export interface GateRun {
+  signal?: AbortSignal;
+  onProgress?: (text: string) => void;
+  /** True once the user waived the scenario checks; no command starts and a running one is killed. */
+  waived?: () => boolean;
+}
+
+const WAIVER_POLL_MS = 500;
+
 /**
  * Runs each distinct check command once and returns one failure per failing scenario. A command
  * that passed on the same code is skipped, and a run on clean code is recorded in the ledger.
@@ -177,30 +202,73 @@ export async function runChecks(
   root: string,
   scenarios: Scenario[],
   exec: Exec,
+  run: GateRun = {},
 ): Promise<string[]> {
+  if (run.waived?.()) return [];
   const failures: string[] = [];
   const seen = new Map<string, ExecResult>();
+  const commands = new Set(scenarios.filter((s) => s.verifiedBy).map((s) => s.verifiedBy));
   for (const s of scenarios) {
+    if (run.waived?.()) return [];
+    if (run.signal?.aborted) return failures;
     if (!s.verifiedBy) {
       failures.push(`${s.file}:${s.line} scenario "${s.name}" has no check.`);
       continue;
     }
-    let run = seen.get(s.verifiedBy);
-    if (!run) {
+    let result = seen.get(s.verifiedBy);
+    if (!result) {
+      run.onProgress?.(`Check ${seen.size + 1} of ${commands.size}: ${s.verifiedBy}`);
       const before = await codeState(root, exec);
       if (before && (await passedOnSameCode(root, s.verifiedBy, before.tree, exec))) {
-        run = { code: 0, stdout: "", stderr: "" };
+        result = { code: 0, stdout: "", stderr: "" };
       } else {
-        run = await exec("bash", ["-lc", s.verifiedBy], { cwd: root, timeoutMs: 30 * 60 * 1000 });
+        if (run.waived?.()) return [];
+        const waiver = new AbortController();
+        const poll = run.waived
+          ? setInterval(() => {
+              if (run.waived?.()) waiver.abort();
+            }, WAIVER_POLL_MS)
+          : undefined;
+        try {
+          result = await exec("bash", ["-lc", s.verifiedBy], {
+            cwd: root,
+            timeoutMs: CHECK_TIMEOUT_MS,
+            signal: run.signal ? AbortSignal.any([run.signal, waiver.signal]) : waiver.signal,
+          });
+        } finally {
+          clearInterval(poll);
+        }
+        if (run.waived?.()) {
+          if (result.group !== undefined) killGroup(result.group);
+          return [];
+        }
+        if (result.killed === "abort" || run.signal?.aborted) {
+          failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
+          return failures;
+        }
         const after = before ? await codeState(root, exec) : undefined;
+        if (run.waived?.()) return [];
         if (before && after && after.tree === before.tree)
-          recordRun(root, { command: s.verifiedBy, exitCode: run.code, tree: before.tree });
+          recordRun(root, {
+            command: s.verifiedBy,
+            exitCode: result.code,
+            tree: before.tree,
+            at: Date.now(),
+          });
       }
-      seen.set(s.verifiedBy, run);
+      seen.set(s.verifiedBy, result);
     }
-    if (run.code !== 0) {
+    if (result.killed === "abort") {
+      failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
+      return failures;
+    }
+    if (result.killed === "timeout") {
       failures.push(
-        `Scenario "${s.name}" fails: \`${s.verifiedBy}\` exited ${run.code}.\n${tail(run)}`,
+        `Scenario "${s.name}" fails: \`${s.verifiedBy}\` timed out after ${CHECK_TIMEOUT_MS / 60000} minutes and was killed.\n${tail(result)}`,
+      );
+    } else if (result.code !== 0) {
+      failures.push(
+        `Scenario "${s.name}" fails: \`${s.verifiedBy}\` exited ${result.code}.\n${tail(result)}`,
       );
     }
   }
@@ -213,6 +281,7 @@ export async function buildToPr(
   change: string,
   exec: Exec,
   approvedSpec?: string,
+  run: GateRun = {},
 ): Promise<GateResult> {
   const dir = changeDir(root, change);
   if (!existsSync(dir))
@@ -223,10 +292,10 @@ export async function buildToPr(
   const failures = [...(await pushedState(root, exec)).failures];
   if (approvedSpec !== undefined && specFingerprint(root, change) !== approvedSpec) {
     failures.push(
-      "The change's specs changed after the design was approved (the review bar in design.md counts as part of them). Go back to design (set_stage design) and get the changed spec approved again.",
+      "The change's specs changed after the design was approved (the review bar in design.md and the scenario checks in tasks.md count as part of them). Go back to design (set_stage design) and get the changed spec approved again.",
     );
   }
-  failures.push(...(await runChecks(root, scenarios, exec)));
+  failures.push(...(await runChecks(root, scenarios, exec, run)));
   return result(failures);
 }
 
@@ -254,6 +323,7 @@ export async function monitorEntry(
   root: string,
   exec: Exec,
   spec?: { change: string; approvedSpec?: string },
+  run: GateRun = {},
 ): Promise<GateResult> {
   const failures = [...reviewClear(root).failures, ...(await pushedState(root, exec)).failures];
   const pr = await exec("gh", ["pr", "view", "--json", "isDraft"], { cwd: root });
@@ -274,13 +344,14 @@ export async function monitorEntry(
     } else {
       if (spec.approvedSpec !== undefined && folderFingerprint(dir) !== spec.approvedSpec)
         failures.push(
-          "The change's specs differ from the ones the user approved (the review bar in design.md counts as part of them). Have the designer write the intended text, then call amend_contract.",
+          "The change's specs differ from the ones the user approved (the review bar in design.md and the scenario checks in tasks.md count as part of them). Have the designer write the intended text, then call amend_contract.",
         );
       failures.push(
         ...(await runChecks(
           root,
           parseChange(dir).requirements.flatMap((r) => r.scenarios),
           exec,
+          run,
         )),
       );
     }

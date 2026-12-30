@@ -19,7 +19,7 @@ The babysitter's instructions SHALL tell it to report an out-of-scope review com
 #### Scenario: Out-of-scope comments go to the lead
 
 - **WHEN** the babysitter's instructions (`plugins/lifecycle/prompts/babysitter.md`) are read
-- **THEN** the line that starts with "   - out of scope:" contains "report it to the lead with `send_message_to_thread`", and the text does not contain "create a backlog task"
+- **THEN** the line that starts with " - out of scope:" contains "report it to the lead with `send_message_to_thread`", and the text does not contain "create a backlog task"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter reports out-of-scope comments to the lead"`
 
 ## MODIFIED Requirements

@@ -338,9 +338,28 @@ function framesSection(entry: RunAnalysis): string {
   ].join("\n\n");
 }
 
+function typingAndHoverSection(analyses: readonly RunAnalysis[]): string {
+  const stat = (entry: RunAnalysis, name: string): [string, string] => {
+    const durations = entry.interactions.filter((i) => i.name === name).map((i) => i.duration);
+    return [
+      String(durations.length),
+      durations.length === 0 ? "-" : formatNumber(median(durations)),
+    ];
+  };
+  const rows = analyses.map((entry) => [
+    entry.run.name,
+    ...stat(entry, "keydown"),
+    ...stat(entry, "pointerover"),
+  ]);
+  return [
+    "## Typing and hover",
+    table(["Run", "Slow key presses", "Key median ms", "Slow hovers", "Hover median ms"], rows),
+  ].join("\n\n");
+}
+
 function interactionsSection(entry: RunAnalysis): string {
   if (entry.interactions.length === 0) {
-    return "## Slow interactions\n\nNo key presses or clicks of 100 ms or more.";
+    return "## Slow interactions\n\nNo key presses, clicks or hovers of 100 ms or more.";
   }
   const groups = new Map<string, LagInteractionRecord[]>();
   for (const interaction of entry.interactions) {
@@ -472,6 +491,7 @@ function singleReport(entry: RunAnalysis, header: readonly string[]): string {
     processSection("Renderer", entry.renderer),
     framesSection(entry),
     interactionsSection(entry),
+    typingAndHoverSection([entry]),
     ...(entry.phases.length > 0 ? [phaseSection([entry])] : []),
   ].join("\n\n");
 }
@@ -648,7 +668,7 @@ function medianInteractions(analyses: readonly RunAnalysis[]): string {
     ),
   ].sort();
   if (keys.length === 0) {
-    return "## Slow interactions (median of runs)\n\nNo key presses or clicks of 100 ms or more.";
+    return "## Slow interactions (median of runs)\n\nNo key presses, clicks or hovers of 100 ms or more.";
   }
   const rows = keys.map((key) => {
     const per = analyses.map((entry) =>
@@ -695,6 +715,7 @@ function multiReport(analyses: readonly RunAnalysis[], header: readonly string[]
     medianBusiest(analyses, (entry) => entry.renderer),
     medianFrames(analyses),
     medianInteractions(analyses),
+    typingAndHoverSection(analyses),
     ...(analyses.some((entry) => entry.phases.length > 0) ? [phaseSection(analyses)] : []),
   ].join("\n\n");
 }

@@ -47,5 +47,5 @@
   - `expect(replayed.view).toMatchObject({ visibility: "visible", selection: { kind: "tool", toolId: "workflow" } });`
   - `expect(replayed.view.tools).toHaveLength(33);`
   - `expect(decodeTaskWorkbenchTemplate(replayed.view).tools).toHaveLength(33);`
-  `restoreWorkbenchView` is already imported. Run the test and see it fail: today `replayed.view` is hidden with the selection `changes`, because `actionLimitError` blocks the `open-tool` that `activate-tool` turns into.
+    `restoreWorkbenchView` is already imported. Run the test and see it fail: today `replayed.view` is hidden with the selection `changes`, because `actionLimitError` blocks the `open-tool` that `activate-tool` turns into.
 - [x] RF2.2 Fix: in `apps/desktop/src/features/workbench/workbench-state.ts`, `actionLimitError`, add `action.tool.kind !== "workflow" &&` right after `action.type === "open-tool" &&` in the tool-limit condition. Change nothing else. Run all of `workbench-state.spec.ts` and `workbench-persistence.spec.ts`, every Verified by command in `openspec/changes/workflow-board-side-panel/specs/epic-workflow/spec.md`, and `pnpm check`. See them all pass. Commit with the edited `design.md` and `tasks.md`, and push.

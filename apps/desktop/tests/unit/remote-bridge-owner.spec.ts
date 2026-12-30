@@ -12,6 +12,9 @@ function rig() {
     platform: "darwin",
     userDataDir: "/unused",
     settings: () => ({ enabled: true, relayUrl: "ws://127.0.0.1:1" }),
+    loadPhones: () => Promise.resolve(undefined),
+    savePhones: () => Promise.resolve(),
+    setPhones: () => undefined,
     setStatus: () => undefined,
     launch: (): BridgeProcess => {
       launches += 1;
@@ -67,4 +70,72 @@ test("quit kills the running bridge and later syncs start nothing", async () => 
   r.owner.sync();
   await settle();
   expect(r.launches()).toBe(1);
+});
+
+const EMPTY = { known: [], revoked: [], pairings: [] };
+const KEY_A = `${"A".repeat(42)}A`;
+const RECORD_A = { key: KEY_A, paired_at_ms: 1, last_seen_ms: 1 };
+
+test("a restart waits for the saved phones the old bridge is still writing", async () => {
+  let disk: { version: 1; saved: Record<string, unknown> } | undefined;
+  let relayUrl = "ws://127.0.0.1:1";
+  const releases: (() => void)[] = [];
+  const launches: { posts: unknown[]; deliver: (output: unknown) => void }[] = [];
+  const owner = new RemoteBridgeOwner({
+    platform: "darwin",
+    userDataDir: "/unused",
+    settings: () => ({ enabled: true, relayUrl }),
+    setStatus: () => undefined,
+    setPhones: () => undefined,
+    launch: (): BridgeProcess => {
+      const launch = {
+        posts: [] as unknown[],
+        deliver: (_output: unknown) => undefined,
+      };
+      launches.push(launch);
+      return {
+        pid: 1,
+        postMessage: (message) => launch.posts.push(message),
+        onMessage: (listener) => {
+          launch.deliver = (output) => listener(output as never);
+        },
+        onExit: () => undefined,
+        kill: () => undefined,
+      };
+    },
+    loadIdentity: () => Promise.resolve({ noiseKey: "a", relayKey: "b" }),
+    loadPhones: () => Promise.resolve(disk as never),
+    savePhones: (_dir, file) =>
+      new Promise<void>((resolve) => {
+        releases.push(() => {
+          disk = file as never;
+          resolve();
+        });
+      }),
+  });
+  const saved = (value: Record<string, unknown>) => ({
+    type: "saved",
+    content: { saved: JSON.stringify(value) },
+  });
+
+  owner.sync();
+  await settle();
+  launches[0]!.deliver(saved({ registry: EMPTY, phone: RECORD_A }));
+  await settle();
+  releases.shift()!();
+  await settle();
+  launches[0]!.deliver(saved({ registry: EMPTY }));
+  await settle();
+
+  relayUrl = "ws://127.0.0.1:2";
+  owner.sync();
+  await settle();
+  await settle();
+  expect(launches).toHaveLength(1);
+  releases.shift()!();
+  await settle();
+  await settle();
+  expect(launches).toHaveLength(2);
+  const start = launches[1]!.posts[0] as { config: { saved?: string } };
+  expect(JSON.parse(start.config.saved ?? "{}")).toEqual({ registry: EMPTY });
 });

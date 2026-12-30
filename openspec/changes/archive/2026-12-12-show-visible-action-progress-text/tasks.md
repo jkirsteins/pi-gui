@@ -102,6 +102,7 @@ Refuted findings: none.
 ## Review fix round 2
 
 Both findings were checked in Electron on head 21adb46b with the CSS injected at runtime. The spike files are `/tmp/pi-pr105-review.5dKARf/r1/folder-keyboard-fix2.spec.ts` (CSS in `/tmp/spike-204-11-r1/fix2.css`) and `/tmp/pi-pr105-review.5dKARf/r1/spinner-paint-spike.spec.ts`.
+
 - Finding 1: the reviewer's keyboard test fails on 21adb46b. With the rule from R2.3 it passes, and focus lands on "New thread in Renamed slowly". All existing folder checks still pass with that rule: the buttons count as hidden, the text is readable, and the buttons come back on hover. Cause: `display: none` takes the buttons out of the focus order while focus moves, so Tab falls to `body`. A box with zero width and height stays focusable, and Playwright counts it as hidden.
 - Finding 2: the screenshot paint check is true for the normal spinner and false with `opacity: 0` on it.
 
@@ -118,17 +119,17 @@ Do R2.1 first and confirm that the folder test and the grouping test fail on 21a
   - On 21adb46b, the folder test must fail at the last `toBeFocused`. To show that the grouping paint check works, add `.action-indicator__spinner { opacity: 0 !important; }` with `window.addStyleTag` in a scratch copy of the test; it must fail. Do not commit the scratch copy. Record both results in the PR description.
 - [x] R2.2 (finding 2) No product change. The spinner already paints. R2.1 makes the checks require it.
 - [x] R2.3 (finding 1) In `apps/desktop/src/styles/actions.css`, replace the body of the rule `.workspace-row:has(.action-indicator--labelled):not(:hover):not(:has(:focus-visible)) .workspace-row__actions > .workspace-row__action-button` (now `display: none;`) with:
-    ```css
-      position: absolute;
-      width: 0;
-      height: 0;
-      min-width: 0;
-      padding: 0;
-      border: 0;
-      overflow: hidden;
-      opacity: 0;
-      pointer-events: none;
-    ```
+  ```css
+  position: absolute;
+  width: 0;
+  height: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  ```
   - Keep the selector and the two `:is(:hover, :has(:focus-visible))` rules after it unchanged. `.workspace-row` is already `position: relative`, so the zero-size buttons stay inside the row. `position: absolute` takes them out of the flex row, so the text gets their room as before.
 - [x] R2.4 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts`. All five tests must pass. Then run the responsive-actions and composer-responsive-actions specs from R1.4, plus the typecheck and lint. Commit `specs/action-feedback/spec.md`, this `tasks.md`, the test and the CSS together, and push.
 

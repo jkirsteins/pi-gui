@@ -247,7 +247,6 @@ When a submit fails and its text goes back to the composer, the text is added af
 
 pi announces a message to listeners on `message_start` and saves its entry only after the `message_end` hooks have run. So D11's removal on `message_start` dropped the message from main's mirror while pi had neither saved it nor sent it to the model. The removal on `message_start` goes. Instead, the reported list is computed when a snapshot is sent: `heldThreadMessages` minus the messages whose id the session's entries already hold (`sessionHasThreadMessage`, from D10). The driver also prunes `record.heldThreadMessages` the same way at that moment. A snapshot event is sent from the driver's event queue, after the synchronous code in which pi saves the entry, so the `sessionUpdated` that `message_end` already emits carries the pruned list. If pi never saves the message, main keeps it, and D10 drops it at a hand-over once the session has it.
 
-
 ## Review fix round 3
 
 The reviewer checked fix round 2 at 3ae1ea24. All 3 of its findings are fixed. One new finding is on a line that D15 changed, and it reproduces: `review-final-round.spec.ts` "Restart pi preserves two separate follow-ups with identical text" fails, with one copy in the draft instead of two. It is accepted under rule 1 (demonstrated defect). The task is in `tasks.md`, section "Review fix round 3". D17 replaces the text comparison in D15.

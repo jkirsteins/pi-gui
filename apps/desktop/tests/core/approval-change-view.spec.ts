@@ -7,7 +7,9 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  waitForTimelineLayout,
 } from "../helpers/electron-app";
+import { askWithRecord } from "../helpers/question-cards";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 
@@ -21,12 +23,7 @@ async function ask(
   sessionRef: SessionRef,
   request: Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"],
 ): Promise<void> {
-  await emitTestSessionEvent(harness, {
-    type: "hostUiRequest",
-    sessionRef,
-    timestamp: new Date().toISOString(),
-    request,
-  });
+  await askWithRecord(harness, sessionRef, request);
 }
 
 async function launchWithThread() {
@@ -114,7 +111,7 @@ test("a changed step and an added step show as rendered rows with marked words",
         { label: "Proposal", markdown: "Proposal text" },
       ],
     });
-    const card = window.locator("[data-question-card]");
+    const card = window.getByTestId("question-record");
     const panel = card.getByRole("tabpanel");
     await panel.getByRole("button", { name: "Expand all" }).click();
 
@@ -237,7 +234,9 @@ test("a long identifier in a changed row wraps inside the card", async () => {
         ),
       ],
     });
-    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const panel = window.getByTestId("question-record").getByRole("tabpanel");
+    await expect(panel).toBeVisible();
+    await waitForTimelineLayout(window);
     await panel.getByRole("button", { name: "Expand all" }).click();
     const rows = panel.locator(".tab-outline__detail [data-row='added']");
     await expect(rows).toHaveCount(2);
@@ -287,7 +286,7 @@ test("a changed task item shows checkbox states, not raw markers", async () => {
         ),
       ],
     });
-    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const panel = window.getByTestId("question-record").getByRole("tabpanel");
     await panel.getByRole("button", { name: "Expand all" }).click();
     const row = panel.locator(".tab-outline__detail [data-row='changed']");
     await expect(row).toHaveCount(1);

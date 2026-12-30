@@ -6,6 +6,7 @@ import { desktopIpc } from "../../contracts/ipc";
 
 const FILES = [
   "src/app/secondary-surfaces.tsx",
+  "src/app/phone-confirm-dialog.tsx",
   "src/features/settings/settings-mcp-section.tsx",
   "src/features/settings/settings-custom-endpoints-section.tsx",
   "src/features/mcp/use-mcp-status.ts",
@@ -27,6 +28,7 @@ const IN_SCOPE = [
   "loginProvider",
   "logoutProvider",
   "setProviderApiKey",
+  "removeProviderApiKey",
   "setCustomProvider",
   "deleteCustomProvider",
   "probeCustomProviderModels",
@@ -51,7 +53,12 @@ const IN_SCOPE = [
   "openSystemNotificationSettings",
   "refreshRuntime",
   "setEnableTransparency",
+  "setQuickAnswers",
   "setPhoneAccessEnabled",
+  "setRemoteRelayUrl",
+  "createPhonePairing",
+  "confirmPhone",
+  "revokePhone",
   "refreshMcpStatus",
   "checkClaudeCode",
 ];

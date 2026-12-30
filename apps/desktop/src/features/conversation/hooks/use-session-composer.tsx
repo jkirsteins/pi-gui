@@ -8,9 +8,12 @@ import {
   type SetStateAction,
   useEffect,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
 } from "react";
+import { windowCore, type CoreResult, type DesktopEffect } from "../../../../contracts/client-core";
+import { earlyPatch } from "../../../app/actions/state-patches";
 import {
   type ComposerImageAttachment,
   type DesktopAppState,
@@ -20,6 +23,7 @@ import {
 import type { ClipboardImageRead } from "../../../../contracts/composer-attachments";
 import {
   composerAddAttachmentsKey,
+  composerClearAnsweredDraftKey,
   composerPickAttachmentsKey,
   composerRemoveAttachmentKey,
   composerSendKey,
@@ -41,9 +45,12 @@ import {
   readComposerAttachmentsFromFiles,
 } from "../composer-attachments";
 import { parseTreeComposerCommand } from "../composer-commands";
-import { formatAnnotatedPrompt } from "../annotations/annotation-prompt";
+import { formatAnnotatedPrompt } from "../../../../contracts/annotation-prompt";
 import type { TranscriptAnnotations } from "../annotations/use-transcript-annotations";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
+import type { ThreadCard } from "../../../../contracts/workflow-cards";
+import type { OpenQuestion } from "../../extensions/use-open-question";
+import type { CardAnswer } from "../../extensions/question-card";
 
 interface UseSessionComposerParams {
   readonly api: PiDesktopApi | undefined;
@@ -53,17 +60,15 @@ interface UseSessionComposerParams {
   readonly composerDraft: string;
   readonly setComposerDraft: Dispatch<SetStateAction<string>>;
   readonly composerDraftRef: MutableRefObject<string>;
-  /** Rises on every change of the composer text made in the window, typing included. */
-  readonly readComposerEditCount: () => number;
   /** Sends a debounced draft write now, so it cannot land after a host action that replaces the draft. */
   readonly flushComposerDraft: () => void;
   /** Empties the composer for a send without saving the empty draft; main clears it on accept. */
   readonly clearComposerDraftForSubmit: () => void;
+  /** Shows the composer text a call into the core returned, and runs its draft effects. */
+  readonly applyComposerDraftResult: (result: CoreResult) => void;
   readonly composerRef: MutableRefObject<HTMLTextAreaElement | null>;
   readonly requiresModelSelection: boolean;
   /** The thread's MCP card has a row that is neither connected nor skipped. */
-  readonly mcpSendBlocked: boolean;
-  readonly showMcpCard: () => void;
   readonly openTreeModal: () => void;
   readonly handleMentionKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   readonly handleSlashKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
@@ -71,9 +76,13 @@ interface UseSessionComposerParams {
   readonly appendNewThreadAttachment: (attachment: ComposerImageAttachment) => void;
   readonly onNewThreadComposerError: (message: string) => void;
   readonly annotations: TranscriptAnnotations;
+  /** The open question card the message box answers, with its ticked option. */
+  readonly openQuestion?: OpenQuestion;
+  /** Answers a card; resolves true when the card closed. */
+  readonly answerCard: (card: ThreadCard, answer: CardAnswer) => Promise<boolean>;
+  /** Brings the transcript view to the bottom. */
+  readonly onJumpToLatest: () => void;
 }
-
-const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 
 export function useSessionComposer(params: UseSessionComposerParams) {
   const {
@@ -84,13 +93,11 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     composerDraft,
     setComposerDraft,
     composerDraftRef,
-    readComposerEditCount,
     flushComposerDraft,
     clearComposerDraftForSubmit,
+    applyComposerDraftResult,
     composerRef,
     requiresModelSelection,
-    mcpSendBlocked,
-    showMcpCard,
     openTreeModal,
     handleMentionKeyDown,
     handleSlashKeyDown,
@@ -98,28 +105,25 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     appendNewThreadAttachment,
     onNewThreadComposerError,
     annotations,
+    openQuestion,
+    answerCard,
+    onJumpToLatest,
   } = params;
   const { snapshot } = desktop;
   const runStateAction = useStateActionRunner(desktop);
 
-  // Attachments optimistically hidden while their submit is in flight. Scoped to the
+  // The core hides attachments while their submit is in flight. They are scoped to the
   // submitted ids (not a blanket flag) because the submit IPC resolves only after the
-  // whole agent turn finishes; a blanket flag hid every attachment added mid-run.
-  const [submittedAttachmentIds, setSubmittedAttachmentIds] =
-    useState<ReadonlySet<string>>(EMPTY_ID_SET);
+  // whole agent turn finishes. A call into the core that changes what shows here renders again.
+  const [, renderAgain] = useReducer((count: number) => count + 1, 0);
+  const hiddenAttachmentIds = windowCore.hiddenAttachmentIds();
   const snapshotAttachments = snapshot?.composerAttachments ?? [];
-  const composerAttachments =
-    submittedAttachmentIds.size === 0
-      ? snapshotAttachments
-      : snapshotAttachments.filter((attachment) => !submittedAttachmentIds.has(attachment.id));
+  const composerAttachments = snapshotAttachments.filter(
+    (attachment) => !hiddenAttachmentIds.includes(attachment.id),
+  );
 
-  const clearSubmittedAttachmentIds = (submittedIds: ReadonlySet<string>) => {
-    // Only clear this submit's ids; a newer overlapping submit may own the state now.
-    setSubmittedAttachmentIds((current) => (current === submittedIds ? EMPTY_ID_SET : current));
-  };
-
-  const target = () =>
-    workspaceId && selectedSession ? { workspaceId, sessionId: selectedSession.id } : undefined;
+  // The core gives no target while a selection waits for main, so every main-bound action waits too.
+  const target = () => windowCore.actionTarget(workspaceId, selectedSession?.id);
 
   // The thread shown now. An add that finishes reading files after a switch goes to the thread
   // main has selected then, so its feedback must go there too.
@@ -128,76 +132,87 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   useLayoutEffect(() => {
     latestTargetRef.current =
       workspaceId && selectedSessionId ? { workspaceId, sessionId: selectedSessionId } : undefined;
-    setWindowError(undefined);
+    if (windowCore.composerSelect()) renderAgain();
   }, [workspaceId, selectedSessionId]);
 
-  // Errors the window sets itself live here, not in the pushed snapshot, so a push cannot clear them.
-  const [windowError, setWindowError] = useState<
-    { readonly sessionKey: string; readonly message: string } | undefined
-  >(undefined);
+  // The sending thread's key -> the action key of its latest card answer.
+  const [answering, setAnswering] = useState<ReadonlyMap<string, string>>(() => new Map());
   const targetKey = (sessionTarget: WorkspaceSessionTarget) =>
     `${sessionTarget.workspaceId}:${sessionTarget.sessionId}`;
-  const showWindowError = (sessionTarget: WorkspaceSessionTarget | undefined, message: string) => {
+  const showWindowError = (
+    sessionTarget: WorkspaceSessionTarget | null | undefined,
+    message: string,
+  ) => {
     if (!sessionTarget) return;
-    setWindowError({ sessionKey: targetKey(sessionTarget), message });
+    windowCore.showComposerError(sessionTarget.workspaceId, sessionTarget.sessionId, message);
+    renderAgain();
   };
   const clearWindowError = (sessionTarget: WorkspaceSessionTarget) => {
-    setWindowError((current) =>
-      current?.sessionKey === targetKey(sessionTarget) ? undefined : current,
-    );
+    if (windowCore.clearComposerError(sessionTarget.workspaceId, sessionTarget.sessionId)) {
+      renderAgain();
+    }
   };
+  // Errors the window sets itself live in the core, not in the pushed snapshot, so a push cannot clear them.
   const windowComposerError =
-    windowError &&
-    workspaceId &&
-    selectedSessionId &&
-    windowError.sessionKey === `${workspaceId}:${selectedSessionId}`
-      ? windowError.message
+    workspaceId && selectedSessionId
+      ? windowCore.composerError(workspaceId, selectedSessionId)
       : undefined;
 
-  const sendSeqRef = useRef(0);
-  const rollbackRef = useRef<
-    { sessionKey: string; seq: number; text: string; editCount: number } | undefined
-  >(undefined);
-  const restoreSentText = (sessionKey: string, seq: number, text: string) => {
-    if (text === "") return;
-    const current = composerDraftRef.current;
-    const last = rollbackRef.current;
-    const olderRollback =
-      last !== undefined &&
-      last.sessionKey === sessionKey &&
-      last.seq < seq &&
-      last.editCount === readComposerEditCount() &&
-      current === last.text;
-    if (current !== "" && !olderRollback) return;
-    setComposerDraft(text);
-    rollbackRef.current = { sessionKey, seq, text, editCount: readComposerEditCount() };
-  };
-
-  // Sends to a thread that was not running, until the thread shows running (then the send ends
-  // its pending state early, so follow-ups and Stop work while the turn runs).
-  const sendReleases = useRef(
-    new Map<string, { workspaceId: string; sessionId: string; release: () => void }>(),
-  );
+  // The release of each send to a thread that was not running, by send id. The core ends the send
+  // once its thread shows running, so follow-ups and Stop work while the turn runs.
+  const releasesBySend = useRef(new Map<number, () => void>());
   useEffect(() => {
-    for (const [key, entry] of sendReleases.current) {
-      const session = snapshot?.workspaces
-        .find((workspace) => workspace.id === entry.workspaceId)
-        ?.sessions.find((candidate) => candidate.id === entry.sessionId);
-      if (session?.status === "running") {
-        sendReleases.current.delete(key);
-        entry.release();
+    for (const watched of windowCore.releaseWatch()) {
+      const status = snapshot?.workspaces
+        .find((workspace) => workspace.id === watched.workspaceId)
+        ?.sessions.find((candidate) => candidate.id === watched.sessionId)?.status;
+      for (const effect of windowCore.threadStatus(watched.workspaceId, watched.sessionId, status)
+        .effects) {
+        if (effect.kind === "release-send") {
+          const release = releasesBySend.current.get(effect.send);
+          releasesBySend.current.delete(effect.send);
+          release?.();
+        }
       }
     }
   }, [snapshot]);
 
   const stopCurrentRun = () => {
     const sessionTarget = target();
-    if (!api || !sessionTarget || selectedSession?.status !== "running") return;
+    if (!api || !sessionTarget || !selectedSession) {
+      return;
+    }
+    const stop = windowCore.stopBegin(
+      sessionTarget.workspaceId,
+      sessionTarget.sessionId,
+      selectedSession.status === "running",
+      Boolean(selectedSession.subThread),
+    );
+    if (stop === undefined) {
+      return;
+    }
+    renderAgain();
     void runStateAction({
       key: composerStopKey(sessionTarget.workspaceId, sessionTarget.sessionId),
       label: "Stopping...",
+      // The core sends one stop per run, so an earlier one still pending belongs to an ended run.
+      replacePending: true,
       run: () => api.cancelCurrentRun(),
-    }).catch(logUnexpectedActionError);
+      optimistic: earlyPatch({
+        kind: "stop",
+        thread: [sessionTarget.workspaceId, sessionTarget.sessionId],
+      }),
+    })
+      .then((outcome) => {
+        windowCore.stopSettled(stop, outcome.kind === "succeeded").effects.forEach((timer) => {
+          window.setTimeout(() => {
+            windowCore.stopExpired(timer.stop);
+            renderAgain();
+          }, timer.ms);
+        });
+        renderAgain();
+      })
+      .catch(logUnexpectedActionError);
   };
 
   const submitComposerDraft = (options: { readonly deliverAs?: "steer" | "followUp" } = {}) => {
@@ -205,11 +220,59 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (!api || !selectedSession || !sessionTarget) {
       return;
     }
+    const pendingAnswer = answering.get(targetKey(sessionTarget));
+    if (pendingAnswer !== undefined && isActionPending(pendingAnswer)) {
+      return;
+    }
 
     const hasComposerInput =
       composerDraft.trim().length > 0 ||
       composerAttachments.length > 0 ||
       annotations.list.length > 0;
+    if (openQuestion) {
+      const ticked = openQuestion.ticked;
+      if (isActionPending(openQuestion.key)) return;
+      if (ticked === undefined && !hasComposerInput) {
+        stopCurrentRun();
+        return;
+      }
+      const sendKey = targetKey(sessionTarget);
+      const sent = composerDraft;
+      const taken = annotations.list.length > 0 ? annotations.take() : null;
+      const text = taken ? formatAnnotatedPrompt(taken.taken, sent) : sent.trim();
+      setAnswering((current) => new Map(current).set(sendKey, openQuestion.key));
+      const answerEffects: Partial<Record<DesktopEffect["kind"], () => void>> = {
+        "jump-to-latest": onJumpToLatest,
+      };
+      for (const effect of windowCore.cardAnswerBegin().effects) answerEffects[effect.kind]?.();
+      void answerCard(openQuestion.card, {
+        ...(ticked !== undefined ? { option: ticked } : {}),
+        ...(text ? { text } : {}),
+        ...(composerAttachments.length > 0 ? { withAttachments: true as const } : {}),
+      })
+        .then((closed) => {
+          if (closed) {
+            if (sent === "") return;
+            if (latestTargetRef.current && targetKey(latestTargetRef.current) === sendKey) {
+              if (composerDraftRef.current === sent) setComposerDraft("");
+            } else {
+              void runStateAction({
+                key: composerClearAnsweredDraftKey(
+                  sessionTarget.workspaceId,
+                  sessionTarget.sessionId,
+                ),
+                label: "Clearing draft...",
+                replacePending: true,
+                run: () => api.clearAnsweredComposerDraft(sessionTarget, sent),
+              }).catch(logUnexpectedActionError);
+            }
+          } else {
+            taken?.undo();
+          }
+        })
+        .catch(logUnexpectedActionError);
+      return;
+    }
     if (selectedSession.status === "running" && !hasComposerInput) {
       stopCurrentRun();
       return;
@@ -220,10 +283,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (isActionPending(key)) return;
 
     if (!hasComposerInput) {
-      return;
-    }
-    if (mcpSendBlocked) {
-      showMcpCard();
       return;
     }
     if (requiresModelSelection) {
@@ -248,14 +307,21 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     }
 
     const previousDraft = composerDraft;
-    const sendSeq = ++sendSeqRef.current;
-    const sendSessionKey = targetKey(sessionTarget);
     const startedRunning = selectedSession.status === "running";
     const sendAttachments = composerAttachments;
     let sentAnnotations: ReturnType<TranscriptAnnotations["take"]> | null = null;
     let text = previousDraft;
-    let submittedIds: ReadonlySet<string> = EMPTY_ID_SET;
-    let sendRelease: (() => void) | undefined;
+    let sendId: number | undefined;
+    const sendEffects: Partial<Record<DesktopEffect["kind"], () => void>> = {
+      "undo-annotations": () => sentAnnotations?.undo(),
+      "hide-attachments": renderAgain,
+      "show-attachments": renderAgain,
+      "jump-to-latest": onJumpToLatest,
+    };
+    const runSendEffects = (result: CoreResult) => {
+      applyComposerDraftResult(result);
+      for (const effect of result.effects) sendEffects[effect.kind]?.();
+    };
     // Everything that changes the composer happens inside run, so a skipped start changes nothing.
     void runStateAction({
       key,
@@ -270,48 +336,44 @@ export function useSessionComposer(params: UseSessionComposerParams) {
           : previousDraft;
         clearComposerDraftForSubmit();
         // A shell command leaves the attachments for the next message.
-        submittedIds = new Set(
-          isShellCommand ? [] : sendAttachments.map((attachment) => attachment.id),
-        );
-        if (submittedIds.size > 0) {
-          setSubmittedAttachmentIds(submittedIds);
-        }
-        if (!startedRunning) {
-          sendRelease = release;
-          sendReleases.current.set(key, { ...sessionTarget, release });
-        }
-        return api.submitComposer(
+        const begin = windowCore.sendBegin(
+          sessionTarget.workspaceId,
+          sessionTarget.sessionId,
+          previousDraft,
           text,
-          startedRunning ? { deliverAs: options.deliverAs ?? "followUp" } : undefined,
+          isShellCommand ? [] : sendAttachments.map((attachment) => attachment.id),
+          startedRunning,
+          options.deliverAs,
         );
+        sendId = begin.send;
+        if (!startedRunning) {
+          releasesBySend.current.set(begin.send, release);
+        }
+        runSendEffects(begin);
+        const submit = begin.effects.find(
+          (effect): effect is Extract<typeof effect, { kind: "submit" }> =>
+            effect.kind === "submit",
+        );
+        // The effect carries the delivery mode and the message id the core made.
+        return api.submitComposer(submit?.text ?? text, submit);
       },
     })
       .then((outcome) => {
-        if (sendRelease && sendReleases.current.get(key)?.release === sendRelease) {
-          sendReleases.current.delete(key);
-        }
-        if (outcome.kind === "skipped") {
+        if (outcome.kind === "skipped" || sendId === undefined) {
           return;
         }
-        const nextState = outcome.state;
-        if (!nextState) {
-          restoreSentText(sendSessionKey, sendSeq, previousDraft);
-          sentAnnotations?.undo();
-          clearSubmittedAttachmentIds(submittedIds);
-          return;
-        }
-        // A failed send hands the text back as the draft; give back the annotations and the
-        // typed text rather than their formatted blocks.
-        const returnedToComposer =
-          sentAnnotations?.taken.length && nextState.composerDraft === text;
-        if (returnedToComposer) sentAnnotations?.undo();
-        // Puts the text back unless the user typed meanwhile or a newer send's text is back.
-        restoreSentText(
-          sendSessionKey,
-          sendSeq,
-          returnedToComposer ? previousDraft : nextState.composerDraft,
+        releasesBySend.current.delete(sendId);
+        // A failed send hands the text back as the draft; the core puts it back unless the user
+        // typed meanwhile or a newer send's text is back, and gives back the annotations.
+        runSendEffects(
+          windowCore.sendSettled(
+            sendId,
+            outcome.state?.composerDraft,
+            outcome.state?.sendError,
+            text,
+            Boolean(sentAnnotations?.taken.length),
+          ),
         );
-        clearSubmittedAttachmentIds(submittedIds);
       })
       .catch(logUnexpectedActionError);
   };
@@ -421,7 +483,10 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   const addComposerAttachmentsToSession = (
     attachments: Parameters<PiDesktopApi["addComposerAttachments"]>[0],
   ) => {
-    const sessionTarget = latestTargetRef.current;
+    const sessionTarget = windowCore.actionTarget(
+      latestTargetRef.current?.workspaceId,
+      latestTargetRef.current?.sessionId,
+    );
     if (!api || !sessionTarget) {
       return;
     }
@@ -530,6 +595,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     // command runs. The mention menu above only edits the text; an empty composer's Enter is Stop.
     const sessionTarget = target();
     if (
+      !openQuestion &&
       sessionTarget &&
       event.key === "Enter" &&
       !event.shiftKey &&
@@ -566,14 +632,21 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (
       !composerDraft.trim() &&
       composerAttachments.length === 0 &&
-      annotations.list.length === 0
+      annotations.list.length === 0 &&
+      openQuestion?.ticked === undefined
     ) {
       return;
     }
     submitComposerDraft();
   };
 
+  const answerKey =
+    workspaceId && selectedSessionId
+      ? answering.get(`${workspaceId}:${selectedSessionId}`)
+      : undefined;
+
   return {
+    answerKey,
     composerAttachments,
     windowComposerError,
     submitComposerDraft,

@@ -1,10 +1,10 @@
 ---
 id: TASK-360.6
 title: 'Desktop Settings: pair, approve and revoke the phone'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:30Z'
-updated_date: '2026-12-15T14:59:38Z'
+updated_date: '2026-12-15T17:46:59Z'
 labels:
   - remote
   - desktop
@@ -51,3 +51,9 @@ OpenSpec change: desktop-phone-pairing. Decided by the user on 2026-12-15: (1) f
 
 Split decided by the user on 2026-12-15: the relay handover keyed to the pairing secret (admit/drop on the relay, the phone id derived from the secret in the core, the bridge sending admit/drop, the 'relay out of date' warning, and the hosted redeploy) moved to TASK-360.17. This task ships pair, confirm, revoke, the relay URL and the optional phone name in Settings, with desktop and protocol crate changes only and no relay deploy. Limit on criterion #5 until TASK-360.17: a new phone reaches the relay only while the old phone is offline, and Revoke cuts the phone off in the bridge at once, but its relay socket stays open until it disconnects.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #152: https://github.com/jkirsteins/pi-gui/pull/152
+<!-- SECTION:FINAL_SUMMARY:END -->

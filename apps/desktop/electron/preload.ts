@@ -1,3 +1,5 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
+import type { PickerKind } from "../contracts/extension-flags";
 import type {
   ExtensionViewOpenFile,
   DesktopExtensionViewInfo,
@@ -10,7 +12,7 @@ import type {
   BacklogChange,
   BacklogRepository,
   BacklogResult,
-  BacklogTaskDetail,
+  BacklogTaskFull,
   BacklogTaskList,
 } from "../contracts/backlog";
 import type {
@@ -60,6 +62,7 @@ import type { ExtensionActionEffect, ExtensionActionRequest } from "../contracts
 import type { ClipboardImageRead } from "../contracts/composer-attachments";
 import type { DesktopEditorList } from "../contracts/editors";
 import type { PromptRefineResult } from "../contracts/prompt-refine";
+import type { IntentOfThread } from "../contracts/thread-intent";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "../contracts/workbench";
 import type {
   TurnChangesInput,
@@ -77,6 +80,11 @@ import type {
 } from "../contracts/review";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type {
+  LeadDecisionPick,
+  LeadDecisionType,
+  LeadDecisionValue,
+} from "../contracts/lead-decisions";
+import type {
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
   SessionTreeSnapshot,
@@ -87,8 +95,8 @@ import type {
   AppView,
   ComposerAttachment,
   CreateSessionInput,
-  CreateWorktreeInput,
   DesktopAppState,
+  PhonePairingCode,
   ForkThreadInput,
   NotificationPreferences,
   TurnSlotSettings,
@@ -98,6 +106,8 @@ import type {
   SelectedTranscriptRecord,
   SessionExtensionUiUpdate,
   StartThreadInput,
+  NewProjectTarget,
+  CreateProjectInput,
   ThemePresetId,
   ThreadGrouping,
   WorkspaceSessionTarget,
@@ -171,6 +181,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<TaskWorkbenchTemplate | null>,
   saveTaskWorkbenchTemplate: (input: SaveTaskWorkbenchTemplateInput) =>
     ipcRenderer.invoke(desktopIpc.saveTaskWorkbenchTemplate, input) as Promise<void>,
+  getThreadIntent: (target: SessionRef) =>
+    ipcRenderer.invoke(desktopIpc.getThreadIntent, target) as Promise<IntentOfThread>,
   listExtensionViews: (target: SessionRef) =>
     ipcRenderer.invoke(desktopIpc.listExtensionViews, target) as Promise<
       readonly DesktopExtensionViewInfo[]
@@ -201,9 +213,7 @@ contextBridge.exposeInMainWorld("piApp", {
       BacklogResult<BacklogTaskList>
     >,
   getBacklogTask: (input: { readonly repositoryId: string; readonly taskId: string }) =>
-    ipcRenderer.invoke(desktopIpc.getBacklogTask, input) as Promise<
-      BacklogResult<BacklogTaskDetail>
-    >,
+    ipcRenderer.invoke(desktopIpc.getBacklogTask, input) as Promise<BacklogResult<BacklogTaskFull>>,
   watchBacklog: (input: { readonly repositoryId: string | null }) =>
     ipcRenderer.invoke(desktopIpc.watchBacklog, input) as Promise<void>,
   onBacklogChanged: (listener: (event: BacklogChange) => void) =>
@@ -317,8 +327,6 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       editorId,
     ) as Promise<DesktopEditorList>,
-  createWorktree: (input: CreateWorktreeInput) =>
-    ipcRenderer.invoke(desktopIpc.createWorktree, input) as Promise<DesktopAppState>,
   removeWorktree: (input: RemoveWorktreeInput) =>
     ipcRenderer.invoke(desktopIpc.removeWorktree, input) as Promise<DesktopAppState>,
   openSkillInFinder: (workspaceId: string, filePath: string) =>
@@ -341,6 +349,19 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.createSession, input) as Promise<DesktopAppState>,
   startThread: (input: StartThreadInput) =>
     ipcRenderer.invoke(desktopIpc.startThread, input) as Promise<DesktopAppState>,
+  getNewProjectDefaults: () =>
+    ipcRenderer.invoke(desktopIpc.getNewProjectDefaults) as Promise<{
+      readonly baseFolder: string;
+    }>,
+  inspectNewProjectTarget: (baseFolder: string, name: string) =>
+    ipcRenderer.invoke(desktopIpc.inspectNewProjectTarget, {
+      baseFolder,
+      name,
+    }) as Promise<NewProjectTarget>,
+  pickNewProjectBaseFolder: () =>
+    ipcRenderer.invoke(desktopIpc.pickNewProjectBaseFolder) as Promise<string | undefined>,
+  createProject: (input: CreateProjectInput) =>
+    ipcRenderer.invoke(desktopIpc.createProject, input) as Promise<DesktopAppState>,
   forkThread: (input: ForkThreadInput) =>
     ipcRenderer.invoke(desktopIpc.forkThread, input) as Promise<DesktopAppState>,
   sendChildThreadFollowUp: (input: SendChildThreadFollowUpInput) =>
@@ -373,6 +394,10 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   selectScriptRun: (runId: string) =>
     ipcRenderer.invoke(desktopIpc.selectScriptRun, runId) as Promise<DesktopAppState>,
+  selectThreadStart: (startId: string) =>
+    ipcRenderer.invoke(desktopIpc.selectThreadStart, startId) as Promise<DesktopAppState>,
+  dismissThreadStart: (startId: string) =>
+    ipcRenderer.invoke(desktopIpc.dismissThreadStart, startId) as Promise<DesktopAppState>,
   setProjectScriptPinned: (workspaceId: string, scriptId: string, pinned: boolean) =>
     ipcRenderer.invoke(
       desktopIpc.setProjectScriptPinned,
@@ -422,13 +447,20 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       thinkingLevel,
     ) as Promise<DesktopAppState>,
-  setSessionModel: (workspaceId: string, sessionId: string, provider: string, modelId: string) =>
+  setSessionModel: (
+    workspaceId: string,
+    sessionId: string,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ) =>
     ipcRenderer.invoke(
       desktopIpc.setSessionModel,
       workspaceId,
       sessionId,
       provider,
       modelId,
+      billing,
     ) as Promise<DesktopAppState>,
   setSessionThinkingLevel: (
     workspaceId: string,
@@ -440,6 +472,13 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       sessionId,
       thinkingLevel,
+    ) as Promise<DesktopAppState>,
+  setSessionDefault: (workspaceId: string, sessionId: string, picker: PickerKind) =>
+    ipcRenderer.invoke(
+      desktopIpc.setSessionDefault,
+      workspaceId,
+      sessionId,
+      picker,
     ) as Promise<DesktopAppState>,
   loginProvider: (workspaceId: string, providerId: string) =>
     ipcRenderer.invoke(
@@ -459,6 +498,12 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       providerId,
       apiKey,
+    ) as Promise<DesktopAppState>,
+  removeProviderApiKey: (workspaceId: string, providerId: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.removeProviderApiKey,
+      workspaceId,
+      providerId,
     ) as Promise<DesktopAppState>,
   listCustomProviders: () =>
     ipcRenderer.invoke(desktopIpc.listCustomProviders) as Promise<readonly CustomProviderConfig[]>,
@@ -589,6 +634,7 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly requestId: string;
       readonly option?: string;
       readonly text?: string;
+      readonly withAttachments?: boolean;
       readonly untilOutcome?: boolean;
     },
   ) =>
@@ -616,6 +662,10 @@ contextBridge.exposeInMainWorld("piApp", {
   pauseAllThreads: () => ipcRenderer.invoke(desktopIpc.pauseAllThreads) as Promise<DesktopAppState>,
   resumeAllThreads: () =>
     ipcRenderer.invoke(desktopIpc.resumeAllThreads) as Promise<DesktopAppState>,
+  leaveMergeQueue: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.leaveMergeQueue, target) as Promise<DesktopAppState>,
+  resumeMergeLane: (laneId: string) =>
+    ipcRenderer.invoke(desktopIpc.resumeMergeLane, laneId) as Promise<DesktopAppState>,
   quitNow: () => ipcRenderer.invoke(desktopIpc.quitNow) as Promise<void>,
   setIntegratedTerminalShell: (shellPath: string) =>
     ipcRenderer.invoke(
@@ -624,8 +674,32 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   setEnableTransparency: (enabled: boolean) =>
     ipcRenderer.invoke(desktopIpc.setEnableTransparency, enabled) as Promise<DesktopAppState>,
+  setQuickAnswers: (on: boolean) =>
+    ipcRenderer.invoke(desktopIpc.setQuickAnswers, on) as Promise<DesktopAppState>,
+  setLeadDecisionDefault: (workspaceId: string, type: LeadDecisionType, value: LeadDecisionValue) =>
+    ipcRenderer.invoke(
+      desktopIpc.setLeadDecisionDefault,
+      workspaceId,
+      type,
+      value,
+    ) as Promise<DesktopAppState>,
+  setThreadLeadDecision: (target: SessionRef, type: LeadDecisionType, pick: LeadDecisionPick) =>
+    ipcRenderer.invoke(
+      desktopIpc.setThreadLeadDecision,
+      target,
+      type,
+      pick,
+    ) as Promise<DesktopAppState>,
   setPhoneAccessEnabled: (enabled: boolean) =>
     ipcRenderer.invoke(desktopIpc.setPhoneAccessEnabled, enabled) as Promise<DesktopAppState>,
+  setRemoteRelayUrl: (url: string) =>
+    ipcRenderer.invoke(desktopIpc.setRemoteRelayUrl, url) as Promise<DesktopAppState>,
+  createPhonePairing: () =>
+    ipcRenderer.invoke(desktopIpc.createPhonePairing) as Promise<PhonePairingCode>,
+  cancelPhonePairing: (id: string) =>
+    ipcRenderer.invoke(desktopIpc.cancelPhonePairing, id) as Promise<void>,
+  confirmPhone: (key: string) => ipcRenderer.invoke(desktopIpc.confirmPhone, key) as Promise<void>,
+  revokePhone: (key: string) => ipcRenderer.invoke(desktopIpc.revokePhone, key) as Promise<void>,
   setThemePresetId: (presetId: ThemePresetId) =>
     ipcRenderer.invoke(desktopIpc.setThemePresetId, presetId) as Promise<DesktopAppState>,
   ensureTerminalPanel: (
@@ -739,12 +813,19 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   persistComposerDraft: (input: { readonly target: SessionRef; readonly draft: string }) =>
     ipcRenderer.invoke(desktopIpc.persistComposerDraft, input) as Promise<void>,
-  updateComposerDraft: (composerDraft: string, target: SessionRef) =>
+  updateComposerDraft: (composerDraft: string, target: SessionRef, editedMessageId?: string) =>
     ipcRenderer.invoke(
       desktopIpc.updateComposerDraft,
       composerDraft,
       target,
       composerSendStamp(),
+      editedMessageId,
+    ) as Promise<DesktopAppState>,
+  clearAnsweredComposerDraft: (target: SessionRef, sentDraft: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.clearAnsweredComposerDraft,
+      target,
+      sentDraft,
     ) as Promise<DesktopAppState>,
   onPendingComposerDraftFlush: (handler: () => Promise<void>) => {
     pendingDraftFlushHandlers.add(handler);
@@ -752,7 +833,14 @@ contextBridge.exposeInMainWorld("piApp", {
       pendingDraftFlushHandlers.delete(handler);
     };
   },
-  submitComposer: (text: string, options?: { readonly deliverAs?: "steer" | "followUp" }) =>
+  submitComposer: (
+    text: string,
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly messageId?: string;
+      readonly editedMessageId?: string;
+    },
+  ) =>
     ipcRenderer.invoke(
       desktopIpc.submitComposer,
       text,

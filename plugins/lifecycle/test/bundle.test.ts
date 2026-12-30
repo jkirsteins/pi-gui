@@ -42,6 +42,10 @@ test("the lifecycle loads its assets from the folder it is given", async () => {
     const pi = {
       registerTool: (tool: { name: string }) => tools.push(tool.name),
       registerFlag: () => {},
+      registerCommand: () => {},
+      setModel: async () => true,
+      getThinkingLevel: () => "medium",
+      setThinkingLevel: () => {},
       on: (name: string) => events.push(name),
       events: { on: () => () => {}, emit: () => {} },
     };
@@ -54,9 +58,11 @@ test("the lifecycle loads its assets from the folder it is given", async () => {
       "ask_user",
       "backlog_init",
       "check_gate",
+      "join_merge_queue",
       "lifecycle_setup",
       "set_stage",
-      "switch_task_kind",
+      "switch_worker_model",
+      "waive_checks",
     ]);
     assert.ok(events.includes("before_agent_start"));
     assert.ok(events.includes("after_provider_response"));

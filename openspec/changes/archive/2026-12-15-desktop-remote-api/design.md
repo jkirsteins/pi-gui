@@ -27,19 +27,19 @@ Non-goals:
 
 Run on 2026-12-15 on macOS 27, Apple silicon, Node 26.4.0, `@earendil-works/pi-coding-agent` 1.8.0 (the version in this worktree's lock file), in `/tmp/spike-360-5`, outside the worktree. Code checks were done by reading this worktree at `87a4013d`.
 
-| #   | What was tested | Result |
-| --- | --- | --- |
-| 1 | A marker entry written in pi's user `message_end` listener ends up as the user message's parent. Script `/tmp/spike-360-5/mark.mjs`: a real `AgentSession` with `SessionManager.create`, a scripted `streamFunction`, a `session.subscribe` listener that calls `sessionManager.appendCustomEntry("pi-gui.sent-from", { device: "phone" })` on `message_end` of chosen user messages. Cases: an idle `prompt`, a second idle prompt, then while the reply is held a `steer` and a `followUp`. Then `SessionManager.open(file)` and each user entry's parent was read. | Holds. Output: `"phone idle" marked: true`, `"desk idle" marked: false`, `"phone steer" marked: true`, `"desk follow" marked: false`. Reason, from `agent-session.js` lines 827 to 843: pi awaits extension handlers, then calls listeners synchronously (`_emit` is a plain loop), then `appendMessage`, with no await in between. So a synchronous append in the listener is always the entry right before the user message. |
-| 2 | The marker does not reach the model. Same script, logging the roles of `context.messages` in each model call. | Holds. The calls saw `system,user`, then `...,assistant,user` and so on, with no extra message. A `custom` entry (as opposed to a custom message) is not sent to the model. |
-| 3 | Sizes. Script `/tmp/spike-360-5/size.mjs` with UUID ids. | One typical `ThreadSummary` is 285 bytes. 100 typical threads plus 10 projects are 30386 bytes. 100 threads with 120-emoji titles plus 100 projects are 88426 bytes, so a count limit alone does not keep a snapshot under 65519 bytes and a byte budget is needed (Decision 5). `thread_order` plus `removed_threads` of 100 ids are 15238 bytes. An entry of 8192 ASCII bytes is 8254 bytes of JSON, of 8192 quote characters 16446, of 8192 control characters 49214. |
-| 4 | What the bridge does with main's message (`crates/pi-remote-node/src/bridge.rs` 171 to 181, `pi-remote-protocol/src/session.rs` 41 to 48). | The bridge parses main's JSON as `Message`, re-serializes it with serde and drops it without a word when it does not parse or is over 65519 bytes. So main must measure before it sends. serde's output is never longer than `JSON.stringify` for the same valid message (same escapes; serde also skips empty optional fields). |
-| 5 | When the bridge reports the phone (`bridge.rs` 272 to 276 and 337 to 341). | Every dropped session reports `phone { connected: false }`. Every new session reports `connected: true` before it hands over its first message. So a phone view can live exactly as long as one connection. |
-| 6 | Streaming reaches main's state listeners for any thread (`app-store.ts` 334 to 344, `streaming-ui-publisher.ts`). | Holds. Deltas of every session are flushed every 50 ms with `this.emit()`, and the window owner already re-reads a window's transcript on each emit by array identity. The phone view can do the same. |
-| 7 | The sidebar's rules can run in main. | `buildThreadSidebarModel` and `threadIndicator` in `src/features/threads/thread-groups.ts` import from `apps/desktop/contracts/`, `./stage-title` and `../workflows/workflow-progress`. All three files are plain TypeScript. Moving them to `contracts/` lets main use the exact same rule (Decision 3). `threadCards` reads `workflows` and `sessionExtensionUiBySession`, both in main's state. Status, widget and title UI updates change that state through extension UI listeners without an emit (`app-store.ts` 5149 to 5163), so the view also listens to those. |
-| 8 | Loading a transcript for the phone has no side effects (`ensureTranscriptLoaded`, `app-store.ts` 3956). | Holds. It reads the driver's transcript into the cache and records the file stat for that session only. It does not select, mark viewed or start a run. |
-| 9 | The composer submit touches the composer (`app-store-composer.ts` 534 to 860). | `submitComposer` reads the thread's composer attachments and writes the text back to the composer draft on failure. `submitComposerToSession` clears the draft, attachments and queued edit when queueing, unless `cardText` is set. So the phone needs its own path that keeps the composer like card text does (Decision 7). |
-| 10 | The existing bridge scenario still holds. | "a Rust test phone pairs and gets an encrypted answer" starts with no workspace. With the real projection the first snapshot is still `{"seq":1,"projects":[],"threads":[]}`. Only the requirement text changes. |
-| 11 | The runtime process protocol passes message objects through (`packages/pi-sdk-driver/src/process`). | Holds. No field whitelist; `literal` crosses today. A new optional `sentFrom` field crosses the same way. The driver copies `literal` by hand in a few places (`session-supervisor.ts` 1903 and 4588); `sentFrom` must be copied next to it. |
+| #   | What was tested                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A marker entry written in pi's user `message_end` listener ends up as the user message's parent. Script `/tmp/spike-360-5/mark.mjs`: a real `AgentSession` with `SessionManager.create`, a scripted `streamFunction`, a `session.subscribe` listener that calls `sessionManager.appendCustomEntry("pi-gui.sent-from", { device: "phone" })` on `message_end` of chosen user messages. Cases: an idle `prompt`, a second idle prompt, then while the reply is held a `steer` and a `followUp`. Then `SessionManager.open(file)` and each user entry's parent was read. | Holds. Output: `"phone idle" marked: true`, `"desk idle" marked: false`, `"phone steer" marked: true`, `"desk follow" marked: false`. Reason, from `agent-session.js` lines 827 to 843: pi awaits extension handlers, then calls listeners synchronously (`_emit` is a plain loop), then `appendMessage`, with no await in between. So a synchronous append in the listener is always the entry right before the user message.                                                                                                                                            |
+| 2   | The marker does not reach the model. Same script, logging the roles of `context.messages` in each model call.                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Holds. The calls saw `system,user`, then `...,assistant,user` and so on, with no extra message. A `custom` entry (as opposed to a custom message) is not sent to the model.                                                                                                                                                                                                                                                                                                                                                                                               |
+| 3   | Sizes. Script `/tmp/spike-360-5/size.mjs` with UUID ids.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | One typical `ThreadSummary` is 285 bytes. 100 typical threads plus 10 projects are 30386 bytes. 100 threads with 120-emoji titles plus 100 projects are 88426 bytes, so a count limit alone does not keep a snapshot under 65519 bytes and a byte budget is needed (Decision 5). `thread_order` plus `removed_threads` of 100 ids are 15238 bytes. An entry of 8192 ASCII bytes is 8254 bytes of JSON, of 8192 quote characters 16446, of 8192 control characters 49214.                                                                                                  |
+| 4   | What the bridge does with main's message (`crates/pi-remote-node/src/bridge.rs` 171 to 181, `pi-remote-protocol/src/session.rs` 41 to 48).                                                                                                                                                                                                                                                                                                                                                                                                                            | The bridge parses main's JSON as `Message`, re-serializes it with serde and drops it without a word when it does not parse or is over 65519 bytes. So main must measure before it sends. serde's output is never longer than `JSON.stringify` for the same valid message (same escapes; serde also skips empty optional fields).                                                                                                                                                                                                                                          |
+| 5   | When the bridge reports the phone (`bridge.rs` 272 to 276 and 337 to 341).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Every dropped session reports `phone { connected: false }`. Every new session reports `connected: true` before it hands over its first message. So a phone view can live exactly as long as one connection.                                                                                                                                                                                                                                                                                                                                                               |
+| 6   | Streaming reaches main's state listeners for any thread (`app-store.ts` 334 to 344, `streaming-ui-publisher.ts`).                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Holds. Deltas of every session are flushed every 50 ms with `this.emit()`, and the window owner already re-reads a window's transcript on each emit by array identity. The phone view can do the same.                                                                                                                                                                                                                                                                                                                                                                    |
+| 7   | The sidebar's rules can run in main.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `buildThreadSidebarModel` and `threadIndicator` in `src/features/threads/thread-groups.ts` import from `apps/desktop/contracts/`, `./stage-title` and `../workflows/workflow-progress`. All three files are plain TypeScript. Moving them to `contracts/` lets main use the exact same rule (Decision 3). `threadCards` reads `workflows` and `sessionExtensionUiBySession`, both in main's state. Status, widget and title UI updates change that state through extension UI listeners without an emit (`app-store.ts` 5149 to 5163), so the view also listens to those. |
+| 8   | Loading a transcript for the phone has no side effects (`ensureTranscriptLoaded`, `app-store.ts` 3956).                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Holds. It reads the driver's transcript into the cache and records the file stat for that session only. It does not select, mark viewed or start a run.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 9   | The composer submit touches the composer (`app-store-composer.ts` 534 to 860).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `submitComposer` reads the thread's composer attachments and writes the text back to the composer draft on failure. `submitComposerToSession` clears the draft, attachments and queued edit when queueing, unless `cardText` is set. So the phone needs its own path that keeps the composer like card text does (Decision 7).                                                                                                                                                                                                                                            |
+| 10  | The existing bridge scenario still holds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | "a Rust test phone pairs and gets an encrypted answer" starts with no workspace. With the real projection the first snapshot is still `{"seq":1,"projects":[],"threads":[]}`. Only the requirement text changes.                                                                                                                                                                                                                                                                                                                                                          |
+| 11  | The runtime process protocol passes message objects through (`packages/pi-sdk-driver/src/process`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Holds. No field whitelist; `literal` crosses today. A new optional `sentFrom` field crosses the same way. The driver copies `literal` by hand in a few places (`session-supervisor.ts` 1903 and 4588); `sentFrom` must be copied next to it.                                                                                                                                                                                                                                                                                                                              |
 
 ## Decisions
 
@@ -63,13 +63,19 @@ All protocol types (`Message`, `StateSnapshot`, `StateChange`, `ThreadSummary`, 
 ```ts
 export type Push<S, C> =
   | { readonly kind: "full"; readonly seq: number; readonly state: S }
-  | { readonly kind: "delta"; readonly seq: number; readonly baseSeq: number; readonly delta: C; readonly state: S };
+  | {
+      readonly kind: "delta";
+      readonly seq: number;
+      readonly baseSeq: number;
+      readonly delta: C;
+      readonly state: S;
+    };
 
 export interface PushSchedulerOptions<S, C> {
   readonly send: (push: Push<S, C>) => void;
   readonly diff: (previous: S, next: S) => C | undefined;
-  readonly intervalMs?: number;          // default STATE_PUSH_INTERVAL_MS (50)
-  readonly now?: () => number;           // default performance.now()
+  readonly intervalMs?: number; // default STATE_PUSH_INTERVAL_MS (50)
+  readonly now?: () => number; // default performance.now()
   readonly setTimer?: (callback: () => void, ms: number) => unknown;
   readonly clearTimer?: (handle: unknown) => void;
 }
@@ -78,8 +84,8 @@ export class PushScheduler<S, C> {
   protected pending: S | undefined;
   protected lastSent: S | undefined;
   protected lastFullSeq: number;
-  update(state: S): void;     // sets pending, schedules
-  requestFull(): void;        // the next flush is a full push
+  update(state: S): void; // sets pending, schedules
+  requestFull(): void; // the next flush is a full push
   reset(): void;
   dispose(): void;
 }
@@ -100,7 +106,9 @@ export interface PhoneProjection {
   /** All projected entries of the open thread, when one is open and listed. */
   readonly transcript?: { readonly thread: string; readonly entries: readonly TranscriptEntry[] };
 }
-export function projectThreads(state: DesktopAppState): Pick<PhoneProjection, "projects" | "threads">;
+export function projectThreads(
+  state: DesktopAppState,
+): Pick<PhoneProjection, "projects" | "threads">;
 ```
 
 `projectThreads` calls `buildThreadSidebarModel(state)` and walks `model.recencyOrder` in order. For each entry:
@@ -163,12 +171,21 @@ export interface PhoneViewHost {
   readonly commands: PhoneCommandHost;
 }
 export class PhoneView {
-  constructor(host: PhoneViewHost, clock?: Pick<PushSchedulerOptions<PhoneProjection, PhoneChange>, "now" | "setTimer" | "clearTimer">);
+  constructor(
+    host: PhoneViewHost,
+    clock?: Pick<
+      PushSchedulerOptions<PhoneProjection, PhoneChange>,
+      "now" | "setTimer" | "clearTimer"
+    >,
+  );
   receive(message: Message): void;
   dispose(): void;
 }
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
-export function diffProjection(previous: PhoneProjection, next: PhoneProjection): PhoneChange | undefined;
+export function diffProjection(
+  previous: PhoneProjection,
+  next: PhoneProjection,
+): PhoneChange | undefined;
 ```
 
 - The constructor subscribes to `host.subscribe` and `host.subscribeToExtensionUi`. Each call runs `refresh()`. `dispose()` unsubscribes and disposes the scheduler.
@@ -202,7 +219,11 @@ export function diffProjection(previous: PhoneProjection, next: PhoneProjection)
 `request-validation.ts` gets, built from `expectRecord`, `expectNonEmptyString` and `expectString`:
 
 ```ts
-export function expectPhoneCommand(value: unknown): { readonly id: string; readonly thread: string; readonly action: ThreadAction };
+export function expectPhoneCommand(value: unknown): {
+  readonly id: string;
+  readonly thread: string;
+  readonly action: ThreadAction;
+};
 ```
 
 It accepts `action` `{ type: "send" | "steer" | "queue", content: { text: string } }` and `{ type: "stop" }` and throws `TypeError` for anything else.
@@ -213,7 +234,11 @@ It accepts `action` `{ type: "send" | "steer" | "queue", content: { text: string
 export interface PhoneCommandHost {
   snapshot(): DesktopAppState;
   sendBlock(sessionRef: SessionRef): string | undefined;
-  submit(sessionRef: SessionRef, text: string, deliverAs: "steer" | "followUp" | undefined): Promise<unknown>;
+  submit(
+    sessionRef: SessionRef,
+    text: string,
+    deliverAs: "steer" | "followUp" | undefined,
+  ): Promise<unknown>;
   stop(sessionRef: SessionRef): Promise<unknown>;
 }
 export function handlePhoneCommand(raw: unknown, host: PhoneCommandHost): Message | undefined;
@@ -282,7 +307,11 @@ export interface InteractivePhone {
   next(match: (message: Message) => boolean, timeoutMs?: number): Promise<Message>;
   close(): Promise<void>;
 }
-export function startInteractivePhone(options: { payload: string; identity: TestPhoneIdentity; pair: boolean }): Promise<InteractivePhone>;
+export function startInteractivePhone(options: {
+  payload: string;
+  identity: TestPhoneIdentity;
+  pair: boolean;
+}): Promise<InteractivePhone>;
 ```
 
 `startInteractivePhone` resolves after `PHONE_READY`. Tests wait on messages, never on a fixed delay.

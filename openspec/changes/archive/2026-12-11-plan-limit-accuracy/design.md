@@ -23,25 +23,28 @@ All spikes ran in `/tmp/plan-limit-spike`, outside the worktree.
 
 1. **Native 429 reaches `onResponse`.** A local HTTP stub answered every request with 429, a `rate_limit_error` body and unified headers (`status: rejected`, claim `seven_day`, `reset`, `7d-utilization: 0.99`). pi-ai's `anthropic-messages` `stream()` with `maxRetries: 0` called `onResponse` once with `status: 429` and all six headers, then ended with an error event. Result: confirmed. Today's 2xx check is what drops these readings.
 2. **Bridge rebuild of a refusal.** We ran the bridge's own `rateLimitResponse` (copied from `node_modules/pi-claude-bridge/src/rate-limit.ts`). `{ status: "rejected", rateLimitType: "seven_day", resetsAt, utilization: 0.99 }` gives HTTP 200 with `-status: rejected`, `-reset`, `-representative-claim: seven_day`, `-7d-utilization: 0.99` and `-7d-reset`. `{ status: "rejected", rateLimitType: "five_hour", resetsAt }` with no utilization gives only `-status`, `-reset` and `-representative-claim`. Today the parser finds no window in that second response and drops it. Result: the claimed window must be added when it is missing.
-4. **Claude Code against a local stub (bridge path).** We ran the real `claude` binary from `@anthropic-ai/claude-agent-sdk-darwin-arm64` (Claude Code 2.1.321) with `-p --input-format stream-json --output-format stream-json`. `ANTHROPIC_BASE_URL` pointed it at a local stub. A fake `CLAUDE_CODE_OAUTH_TOKEN` made it act as a claude.ai subscriber. It ran with an empty `CLAUDE_CONFIG_DIR` and `HOME`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `CLAUDE_CODE_MAX_RETRIES=0`. The stub received only `POST /v1/messages`, so no model request left the machine. We fed each `rate_limit_event` to the bridge's own `rateLimitResponse` to get the headers our extension would see. Scripts and output: `/tmp/plan-limit-spike/scripts` and `/tmp/plan-limit-spike/run-*`.
+3. **Claude Code against a local stub (bridge path).** We ran the real `claude` binary from `@anthropic-ai/claude-agent-sdk-darwin-arm64` (Claude Code 2.1.321) with `-p --input-format stream-json --output-format stream-json`. `ANTHROPIC_BASE_URL` pointed it at a local stub. A fake `CLAUDE_CODE_OAUTH_TOKEN` made it act as a claude.ai subscriber. It ran with an empty `CLAUDE_CONFIG_DIR` and `HOME`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `CLAUDE_CODE_MAX_RETRIES=0`. The stub received only `POST /v1/messages`, so no model request left the machine. We fed each `rate_limit_event` to the bridge's own `rateLimitResponse` to get the headers our extension would see. Scripts and output: `/tmp/plan-limit-spike/scripts` and `/tmp/plan-limit-spike/run-*`.
 
-   | Stub answers | `rate_limit_event` from Claude Code | Headers the bridge reports (HTTP 200) | Claude Code's error text |
-   |---|---|---|---|
-   | 429, no unified headers | `{ status: "rejected", isUsingOverage: false }` | only `-status: rejected` | "Server is temporarily limiting requests (not your usage limit)" |
-   | 200 with `allowed`, claim `seven_day`, `7d-utilization: 0.97`, then a 429 with no unified headers in the same process | the full allowed event, then `{ status: "rejected", isUsingOverage: false }` | the full set, then only `-status: rejected` | same as above |
-   | 429 with `rejected`, claim `seven_day`, `reset`, `7d-utilization: 1.0` | `{ status: "rejected", resetsAt, rateLimitType: "seven_day", unifiedWindows: { seven_day: { utilization: 1 } } }` | `-status: rejected`, `-reset`, `-representative-claim: seven_day`, `-7d-utilization: 1`, `-7d-reset` | "You've hit your limit - resets 2:52am" |
+   | Stub answers                                                                                                          | `rate_limit_event` from Claude Code                                                                               | Headers the bridge reports (HTTP 200)                                                                | Claude Code's error text                                         |
+   | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+   | 429, no unified headers                                                                                               | `{ status: "rejected", isUsingOverage: false }`                                                                   | only `-status: rejected`                                                                             | "Server is temporarily limiting requests (not your usage limit)" |
+   | 200 with `allowed`, claim `seven_day`, `7d-utilization: 0.97`, then a 429 with no unified headers in the same process | the full allowed event, then `{ status: "rejected", isUsingOverage: false }`                                      | the full set, then only `-status: rejected`                                                          | same as above                                                    |
+   | 429 with `rejected`, claim `seven_day`, `reset`, `7d-utilization: 1.0`                                                | `{ status: "rejected", resetsAt, rateLimitType: "seven_day", unifiedWindows: { seven_day: { utilization: 1 } } }` | `-status: rejected`, `-reset`, `-representative-claim: seven_day`, `-7d-utilization: 1`, `-7d-reset` | "You've hit your limit - resets 2:52am"                          |
 
    Result: our earlier reading of the minified code was wrong. After a 429 with no unified headers, Claude Code keeps neither the last claim nor a reset, even when an earlier response named one. Claude Code itself says such a 429 is not the usage limit. A 429 with unified headers reaches our extension with the claim, the reset and the window, as the design expects.
-5. **Extension providers get `onResponse`.** The bridge stores `options.onResponse` from its `streamSimple` call (`src/index.ts` line 1053). So a scripted provider in a core test can report a 429 the same way.
+
+4. **Extension providers get `onResponse`.** The bridge stores `options.onResponse` from its `streamSimple` call (`src/index.ts` line 1053). So a scripted provider in a core test can report a 429 the same way.
 
 ## Goals / Non-Goals
 
 **Goals:**
+
 - A refused request shows "Limit reached" with the reset time, on both the native provider (HTTP 429) and pi-claude-bridge (HTTP 200 with `rejected`).
 - The run-out estimate reacts to a heavy recent burn.
 - Missing or unknown headers change nothing that works today.
 
 **Non-Goals:**
+
 - Persisting readings across app restarts.
 - New UI, or new text in the card.
 - Reading `7d_oi`, `overage-*`, per-window `-<w>-status` or `surpassed-threshold`.

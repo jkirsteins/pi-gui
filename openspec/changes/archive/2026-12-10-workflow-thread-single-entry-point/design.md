@@ -2,14 +2,14 @@
 
 An epic workflow has one workflow thread and one lead thread per started subtask. Each lead is a normal lifecycle lead. Its cards come from `ctx.ui.confirm` and `ctx.ui.select` calls in the lifecycle plugin (`plugins/lifecycle/extensions/lifecycle.ts`):
 
-| Card | Call | Who must answer |
-| --- | --- | --- |
-| `ask_user` question | `ctx.ui.select(questionTitle(q, context), options)` | workflow agent first |
-| design approval "Approve design: <task>" | `ctx.ui.confirm` with tabs, in `setStage` | user |
-| plan approval "Execute this plan: <task>?" | `ctx.ui.confirm`, in `setStage` | user |
-| merge card "PR #<n> is ready. Merge it?" | `ctx.ui.select(..., ["Merge", "Not yet"])`, in `offerMerge` | nobody: replaced by the standing approval (D12) |
-| switch kind, backlog setup, lifecycle setup | `ctx.ui.confirm` | user |
-| archive offer "Task done. Archive this thread?" | `ctx.ui.select` | nobody: replaced by the automatic archive (D13) |
+| Card                                            | Call                                                        | Who must answer                                 |
+| ----------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------- |
+| `ask_user` question                             | `ctx.ui.select(questionTitle(q, context), options)`         | workflow agent first                            |
+| design approval "Approve design: <task>"        | `ctx.ui.confirm` with tabs, in `setStage`                   | user                                            |
+| plan approval "Execute this plan: <task>?"      | `ctx.ui.confirm`, in `setStage`                             | user                                            |
+| merge card "PR #<n> is ready. Merge it?"        | `ctx.ui.select(..., ["Merge", "Not yet"])`, in `offerMerge` | nobody: replaced by the standing approval (D12) |
+| switch kind, backlog setup, lifecycle setup     | `ctx.ui.confirm`                                            | user                                            |
+| archive offer "Task done. Archive this thread?" | `ctx.ui.select`                                             | nobody: replaced by the automatic archive (D13) |
 
 How a card travels today:
 
@@ -50,7 +50,10 @@ import type { HostUiRequest } from "@pi-gui/session-driver";
 import type { DesktopAppState, SessionExtensionDialogRecord } from "./desktop-state";
 import type { WorkflowNodeView, WorkflowView } from "./workflows";
 
-export interface ThreadRef { readonly workspaceId: string; readonly sessionId: string }
+export interface ThreadRef {
+  readonly workspaceId: string;
+  readonly sessionId: string;
+}
 export type CardState = Pick<DesktopAppState, "workflows" | "sessionExtensionUiBySession">;
 
 export interface ThreadCard {
@@ -66,8 +69,10 @@ export function isWorkflowQuestion(dialog: SessionExtensionDialogRecord | HostUi
 //   dialog.kind === "select" && dialog.askUser === true
 
 /** The workflow and subtask a thread leads, or undefined. Any node whose lead is `ref` counts, whatever its status. */
-export function workflowLeadOf(workflows: readonly WorkflowView[], ref: ThreadRef):
-  { readonly workflow: WorkflowView; readonly node: WorkflowNodeView } | undefined;
+export function workflowLeadOf(
+  workflows: readonly WorkflowView[],
+  ref: ThreadRef,
+): { readonly workflow: WorkflowView; readonly node: WorkflowNodeView } | undefined;
 
 /** A lead's open cards that wait for the user: every card except its ask_user questions. */
 export function leadCardsForUser(state: CardState, lead: ThreadRef): SessionExtensionDialogRecord[];
@@ -80,7 +85,11 @@ export function threadCards(state: CardState, ref: ThreadRef): ThreadCard[];
 //     owner = lead and subtask = { taskId, title }.
 
 /** The thread a desktop notification for this request names and opens, or undefined for none. */
-export function notificationTarget(state: CardState, ref: ThreadRef, request: HostUiRequest): ThreadRef | undefined;
+export function notificationTarget(
+  state: CardState,
+  ref: ThreadRef,
+  request: HostUiRequest,
+): ThreadRef | undefined;
 //   - ref is a workflow lead and isWorkflowQuestion(request) -> undefined
 //   - ref is a workflow lead -> the workflow thread's ref
 //   - otherwise -> ref
@@ -137,7 +146,11 @@ In `apps/desktop/electron/workflows/app-store-workflows.ts`:
 - The message text, exported for tests:
 
   ```ts
-  export function questionNotice(workflow: WorkflowRecord, node: WorkflowNode, dialog: Extract<SessionExtensionDialogRecord, { kind: "select" }>): string {
+  export function questionNotice(
+    workflow: WorkflowRecord,
+    node: WorkflowNode,
+    dialog: Extract<SessionExtensionDialogRecord, { kind: "select" }>,
+  ): string {
     const { heading, context } = splitQuestionTitle(dialog.title);
     return [
       `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} asks a question with ask_user. Its lead waits for the answer.`,
@@ -191,6 +204,7 @@ In `apps/desktop/electron/workflows/app-store-workflows.ts`:
     ```
 
     `oneLine` collapses white space to single spaces (write it in the same file: `text.trim().replace(/\s+/g, " ")`).
+
   - Why a custom message: pi draws a displayed custom message in the thread with its `customType` as the label (`timeline-item.tsx`), and keeps it in the transcript. Called while the tool runs, `pi.sendMessage` without options queues it as a steer, delivered before the next model call (pi docs, `pi.sendMessage`), so it needs no extra turn. A tool result alone is easy to miss in the timeline.
 
 ### D7. A lead knows it belongs to a workflow through the app-owned flag `pi-gui-workflow-lead`.
@@ -206,7 +220,10 @@ The first message (the brief) already names the workflow, but parsing it would t
   /** The workflow thread's session id when this thread leads a workflow subtask, else undefined. */
   const workflowThread = (): string | undefined => {
     const value = pi.getFlag(WORKFLOW_LEAD_FLAG);
-    return typeof value === "string" && value.trim() !== "" && assignment.kind === "role" && assignment.role === "lead"
+    return typeof value === "string" &&
+      value.trim() !== "" &&
+      assignment.kind === "role" &&
+      assignment.role === "lead"
       ? value.trim()
       : undefined;
   };
@@ -263,7 +280,7 @@ Today the workflow thread has no instructions of its own. It gets the lifecycle'
   - You never approve a design, a plan or a merge. The user approves designs and plans on their cards, and pi-gui merges.
   ```
 
-- `createWorkflowRuntimeExtension` adds `pi.on("before_agent_start", async (event, ctx) => { ... })`: `const caller = deps.callerOf(ctx); if (!caller) return; const workflow = await deps.workflowOf(caller, ctx); if (!workflow) return; return { systemPrompt: \`${event.systemPrompt}\n\n${workflowAgentInstructions(workflow)}\` };`. A failed `workflowOf` call is logged and adds nothing. pi chains `systemPrompt` across `before_agent_start` handlers (pi docs, `before_agent_start`), so the lifecycle's sections stay.
+- `createWorkflowRuntimeExtension` adds `pi.on("before_agent_start", async (event, ctx) => { ... })`: `const caller = deps.callerOf(ctx); if (!caller) return; const workflow = await deps.workflowOf(caller, ctx); if (!workflow) return; return { systemPrompt: \`${event.systemPrompt}\n\n${workflowAgentInstructions(workflow)}\` };`. A failed `workflowOf`call is logged and adds nothing. pi chains`systemPrompt`across`before_agent_start`handlers (pi docs,`before_agent_start`), so the lifecycle's sections stay.
 - The cost is one `workflowOf` call to main per run of every thread. `workflowOf` is a lookup in main's state.
 
 ### D12. A workflow lead merges on the standing approval. Plain code decides, the lead executes.

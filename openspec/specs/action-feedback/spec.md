@@ -8,89 +8,6 @@ In these requirements, an "action" is one user-started request to main (for exam
 
 ## Requirements
 
-### Requirement: A slow action shows a pending indicator after a short delay
-
-When an action starts, its control or row SHALL be marked busy at once (`aria-busy="true"`). If the action is still pending 150 ms after it started, its row or control SHALL show a pending indicator: a spinner with a status whose accessible name is the action's progress text (for example "Archiving..."). An action that settles within 150 ms SHALL never show the indicator. The indicator and the busy mark SHALL go away when the action settles.
-
-#### Scenario: A fast action never shows its indicator
-
-- **WHEN** an action starts and settles 100 ms later
-- **THEN** its status is pending until it settles and idle afterwards
-- **AND** its indicator is never shown
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "an action that settles before the delay never shows its indicator"`
-
-#### Scenario: A slow action shows its indicator until it settles
-
-- **WHEN** an action starts and is still pending after 150 ms, and settles 2 s after it started
-- **THEN** its indicator is hidden before 150 ms, shown from 150 ms on, and hidden again once the action settles
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "an action still pending after the delay shows its indicator until it settles"`
-
-#### Scenario: A slowed archive shows progress on the thread row
-
-- **WHEN** main's archive handler is held and the user clicks the Archive button of a thread row in the sidebar
-- **THEN** the row has `aria-busy="true"`
-- **AND** the row shows a status whose name starts with "Archiving"
-- **AND** after the handler is released the thread is listed under Archived and no row shows that status
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a slowed archive shows progress on the thread row"`
-
-### Requirement: A pending action runs once
-
-While an action is pending, starting the same action again SHALL run nothing: main SHALL receive no second request, whether the second start comes from a double click, a menu, a row button or a keyboard shortcut. Menu items and buttons for a pending action SHALL be disabled. Other actions, and the same action on another thread or project, SHALL still run. Once the action settles it SHALL be possible to start it again.
-
-#### Scenario: A second start of a pending action runs nothing
-
-- **WHEN** an action with a given identity is pending and the same action is started again, and an action with a different identity is started
-- **THEN** the second start reports that it was skipped and its work function is not called
-- **AND** the different action runs
-- **AND** after the first action settles, the same action can be started and runs
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a second start of a pending action runs nothing"`
-
-#### Scenario: Archiving twice while pending calls main once
-
-- **WHEN** main's archive handler is held, the open thread's row Archive button is double-clicked, and the archive shortcut (Shift+Cmd+A on macOS, Ctrl+Shift+A elsewhere) is pressed
-- **THEN** main's archive handler has been called exactly once
-- **AND** after release it is still called exactly once and the thread is archived
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "archiving twice while pending calls main once"`
-
-#### Scenario: A pending project action is disabled in its menu
-
-- **WHEN** main's detect-icon handler is held, the user chooses "Detect icon again" in a project's menu and opens that menu again
-- **THEN** "Detect icon again" is disabled in the reopened menu
-- **AND** after release main's detect-icon handler has been called exactly once and the item is enabled the next time the menu opens
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a pending project action is disabled in its menu"`
-
-### Requirement: A failed action shows its error inline
-
-When an action fails, the app SHALL show the error message as an alert directly under the row or control the action belongs to, with a Dismiss button and without Electron's "Error invoking remote method" prefix. The alert SHALL stay until the user dismisses it or starts the same action again.
-
-#### Scenario: A failed action keeps its error until dismissed or run again
-
-- **WHEN** an action fails with the message "disk full", then that error is dismissed, then the action fails again and is started once more
-- **THEN** its status is failed with "disk full" until dismissed, idle after dismissing, failed after the second failure, and pending with no error after the new start
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a failed action keeps its error until dismissed or run again"`
-
-#### Scenario: A rejected request shows only its message
-
-- **WHEN** the request rejects with "Error invoking remote method 'pi-gui:archive-session': Error: disk full"
-- **THEN** the action's error is "disk full"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a rejected request shows only its message"`
-
-#### Scenario: A forced archive failure shows the error under the thread row
-
-- **WHEN** main's archive handler is held and set to fail with "forced archive failure", the user archives a thread from its row, and the handler is released
-- **THEN** an alert containing "forced archive failure" is shown directly under that thread's row
-- **AND** the alert does not contain "Error invoking remote method"
-- **AND** the thread is still listed outside Archived
-- **AND** clicking the alert's Dismiss button removes the alert
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a forced archive failure shows the error under the thread row"`
-
-#### Scenario: A failure main reports shows under the folder row
-
-- **WHEN** the user chooses "Create permanent worktree" for a project folder that is not a git repository, with no test hook installed
-- **THEN** an alert with a non-empty message is shown directly under that project's folder row
-- **AND** no worktree row is added
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a failure main reports shows under the folder row"`
-
 ### Requirement: Main reports which request failed
 
 An action SHALL fail when main rejects its request or marks its answer with an error. Main SHALL mark the answer to a state request with an error only when that request's own work recorded one. An error from another request running at the same time, from work no request started, or left in the app state by an earlier request SHALL NOT make an action fail.
@@ -100,19 +17,16 @@ An action SHALL fail when main rejects its request or marks its answer with an e
 - **WHEN** two failing requests and one succeeding request run at the same time through main's serial action queue
 - **THEN** each failing request's answer carries its own error message
 - **AND** the succeeding request's answer carries no error
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-error-scope.spec.ts -g "an error is reported only on the request that caused it"`
 
 #### Scenario: A request that changes nothing reports no failure
 
 - **WHEN** the app state already holds an error from an earlier request and a request that changes nothing answers with that state
 - **THEN** the answer carries no error, although the state still holds the old error
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-error-scope.spec.ts -g "a request that changes nothing reports no failure"`
 
 #### Scenario: An error outside any request is not reported on a request
 
 - **WHEN** a timer started outside any request records an error while a request is running
 - **THEN** that request's answer carries no error
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-error-scope.spec.ts -g "an error outside any request is not reported on a request"`
 
 ### Requirement: Optimistic actions show their result at once
 
@@ -122,21 +36,18 @@ Thread rename, project rename, and pin and unpin SHALL change what the app shows
 
 - **WHEN** an optimistic title change is pending and a state with a higher revision and the old title arrives from main
 - **THEN** the shown state has the new revision and still the optimistic title
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/desktop-app-state.spec.ts -g "a newer state from main does not undo a pending optimistic change"`
 
 #### Scenario: A pinned thread moves to Pinned at once
 
 - **WHEN** main's pin handler is held and the user clicks the Pin button of an unpinned thread row
 - **THEN** that thread is shown in the Pinned section and its Pin button is pressed and disabled while the handler is held
 - **AND** after release the thread stays in Pinned and main's state has it pinned
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a pinned thread moves to Pinned at once"`
 
 #### Scenario: An unpinned thread leaves Pinned at once
 
 - **WHEN** a thread is pinned, main's pin handler is held, and the user clicks that thread's Unpin button in the Pinned section
 - **THEN** while the handler is held the thread is no longer shown in the Pinned section, its row's Pin button is not pressed and is disabled, and the row shows a status whose name starts with "Unpinning"
 - **AND** after release the thread is still not in Pinned and main's state has it unpinned
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "an unpinned thread leaves Pinned at once"`
 
 #### Scenario: A renamed thread keeps its new title when a newer state arrives
 
@@ -144,7 +55,6 @@ Thread rename, project rename, and pin and unpin SHALL change what the app shows
 - **THEN** the thread row shows "Renamed while slow" right after the rename is submitted
 - **AND** after the grouping change is shown, the row still shows "Renamed while slow"
 - **AND** after release the row and main's state both have the title "Renamed while slow"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a renamed thread keeps its new title when a newer state arrives"`
 
 ### Requirement: Optimistic actions settle to main's value
 
@@ -156,21 +66,18 @@ When an optimistic action succeeds, the app SHALL show main's answer, unless a n
 - **THEN** after the success the shown state is main's answer with no optimistic change left, in one update
 - **AND** after the failure the shown state is the live state from main without the failed change
 - **AND** an answer older than the shown state is not applied
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/desktop-app-state.spec.ts -g "settling an optimistic action replaces or drops its change"`
 
 #### Scenario: A failed pin goes back and shows the error
 
 - **WHEN** main's pin handler is held and set to fail with "forced pin failure", the user pins a thread from its row, and the handler is released
 - **THEN** the thread was shown in Pinned while held
 - **AND** after release it is no longer in Pinned and an alert containing "forced pin failure" is shown directly under its row
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a failed pin goes back and shows the error"`
 
 #### Scenario: A failed thread rename restores the old title
 
 - **WHEN** main's thread rename handler is held and set to fail with "forced rename failure", the user renames a thread, and the handler is released
 - **THEN** the row showed the new title while held
 - **AND** after release the row shows the old title and an alert containing "forced rename failure" directly under it
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a failed thread rename restores the old title"`
 
 #### Scenario: A renamed project shows its new name at once and a failure restores it
 
@@ -178,30 +85,17 @@ When an optimistic action succeeds, the app SHALL show main's answer, unless a n
 - **THEN** the folder row shows "Project renamed while slow" while held and after release
 - **AND** the folder row shows "Never saved" while the failing rename is held
 - **AND** after release the folder row shows "Project renamed while slow" again with an alert containing "forced project rename failure" directly under it
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a renamed project shows its new name at once and a failure restores it"`
-
-### Requirement: Thread actions give feedback on the thread row
-
-Thread rename ("Renaming..."), pin ("Pinning..."), unpin ("Unpinning..."), archive ("Archiving..."), restore ("Restoring...") and mark as read ("Marking as read...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the thread's sidebar row.
-
-#### Scenario: Restore and mark as read show progress on the thread row
-
-- **WHEN** main's restore handler is held and the user restores an archived thread from its row, and after that main's mark-read handler is held and the user chooses "Mark as read" for an unread thread
-- **THEN** while each handler is held the thread's row shows a status whose name starts with "Restoring" or "Marking as read" respectively
-- **AND** after each release the status is gone and the change is shown
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "restore and mark as read show progress on the thread row"`
 
 ### Requirement: Project actions give feedback on the folder row
 
-Project rename ("Renaming..."), remove ("Removing..."), hide icon ("Hiding icon..."), detect icon again ("Detecting icon...") and create worktree ("Creating worktree...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the project's folder row; remove worktree ("Removing worktree...") SHALL show them on the worktree's own folder row, which exists once the worktree's project has been removed from the app.
+Project rename ("Renaming..."), remove ("Removing..."), hide icon ("Hiding icon..."), and detect icon again ("Detecting icon...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the project's folder row; remove worktree ("Removing worktree...") SHALL show them on the worktree's own folder row, which exists once the worktree's project has been removed from the app.
 
 #### Scenario: Project actions show progress on the folder row
 
-- **WHEN** for a git project with a detected icon, main's handler is held and the item chosen from the folder row's menu, in this order: "Hide icon", "Detect icon again" and "Create permanent worktree" on the project's row, then "Remove" on the project's row (confirming the dialog), then "Remove worktree" on the worktree's own folder row that appears once the project is gone (confirming the dialog)
-- **THEN** while each handler is held the affected folder row shows a status whose name starts with "Hiding icon", "Detecting icon", "Creating worktree", "Removing" or "Removing worktree" respectively
-- **AND** after each release the status is gone and the change is shown: the icon is hidden, the icon is shown again, a worktree exists, the project's row is gone and the worktree's own row is shown
+- **WHEN** for a git project with a detected icon, main's handler is held and the item chosen from the folder row's menu, in this order: "Hide icon" and "Detect icon again" on the project's row; then a thread is started in the Worktree environment of the project (not held); then "Remove" on the project's row (confirming the dialog), then "Remove worktree" on the worktree's own folder row that appears once the project is gone (confirming the dialog)
+- **THEN** while each handler is held the affected folder row shows a status whose name starts with "Hiding icon", "Detecting icon", "Removing" or "Removing worktree" respectively
+- **AND** after each release the status is gone and the change is shown: the icon is hidden, the icon is shown again, the project's row is gone and the worktree's own row is shown
 - **AND** after the "Remove worktree" release no alert is shown, the worktree's folder no longer exists on disk, and neither the worktree's row nor its workspace is in the app
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "project actions show progress on the folder row"`
 
 ### Requirement: Sidebar controls give feedback on the control
 
@@ -214,14 +108,12 @@ The thread grouping control ("Changing grouping..."), the "Open folder" button i
 - **AND** while held the grouping control is disabled and shows a status whose name starts with "Changing grouping"
 - **AND** while held the "Open folder" button is disabled and shows a status whose name starts with "Opening folder", and main's pick-folder handler has been called exactly once
 - **AND** after the releases the new grouping is shown and the new folder is listed
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "grouping and open folder show progress on their controls and run once"`
 
 #### Scenario: A failed grouping change goes back and shows the error
 
 - **WHEN** a project with one thread is shown in Time grouping, main's grouping handler is held and set to fail with "forced grouping failure", the user picks Workspace grouping, and the handler is released
 - **THEN** no time section was shown while the handler was held
 - **AND** after release the time sections are shown again and an alert containing "forced grouping failure" is shown directly under the Threads section header
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a failed grouping change goes back and shows the error"`
 
 #### Scenario: Open first folder shows progress and runs once
 
@@ -229,7 +121,6 @@ The thread grouping control ("Changing grouping..."), the "Open folder" button i
 - **THEN** while held the "Open first folder" button is disabled and shows a status whose name starts with "Opening folder"
 - **AND** main's pick-folder handler has been called exactly once
 - **AND** after release the new folder is listed and the empty folder list is gone
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "open first folder shows progress and runs once"`
 
 ### Requirement: The header gives feedback for the open thread
 
@@ -240,14 +131,12 @@ For actions on the open thread, the thread header's "Thread actions" button SHAL
 - **WHEN** the sidebar is hidden, main's pin handler is held and set to fail with "forced header pin failure", the user pins the open thread from the header's "Thread actions" menu, and the handler is released
 - **THEN** while held the "Thread actions" button has `aria-busy="true"` and shows a status whose name starts with "Pinning"
 - **AND** after release an alert containing "forced header pin failure" is shown under the header
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "the header shows progress and errors for the open thread"`
 
 #### Scenario: Renaming with the sidebar hidden opens the sidebar for the rename
 
 - **WHEN** the sidebar is hidden and the user presses the rename shortcut (Shift+Cmd+R on macOS, Ctrl+Shift+R elsewhere) on the open thread
 - **THEN** the sidebar is shown with the rename field for that thread
 - **AND** submitting a new title shows it on the thread's row
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "renaming with the sidebar hidden opens the sidebar for the rename"`
 
 ### Requirement: Existing thread and project flows keep working
 
@@ -257,7 +146,6 @@ Moving these actions to the shared lifecycle SHALL NOT change what they do once 
 
 - **WHEN** the existing core specs for the thread menu, the project menu, archiving, worktrees, project icons and opening folders run
 - **THEN** they all pass
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-menu.spec.ts apps/desktop/tests/core/workspace-menu.spec.ts apps/desktop/tests/core/archive.spec.ts apps/desktop/tests/core/worktrees.spec.ts apps/desktop/tests/core/workspace-icon.spec.ts apps/desktop/tests/core/open-folder.spec.ts`
 
 ### Requirement: A running action can end its pending state early
 
@@ -270,7 +158,6 @@ An action SHALL be able to end its pending state before its request to main sett
 - **AND** the second start runs its work
 - **AND** after the first request's answer the action's status is failed with "late failure"
 - **AND** a second action that ends its pending state early and then succeeds stays idle
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a released action frees its key and still reports a late failure"`
 
 ### Requirement: Composer actions use the shared action lifecycle
 
@@ -282,7 +169,6 @@ Every composer request to main for the open thread SHALL use the shared action l
 - **THEN** it does not reference `updateSnapshot`
 - **AND** every call of `cancelCurrentRun`, `submitComposer`, `pickComposerAttachments`, `addComposerAttachments`, `removeComposerAttachment`, `editQueuedComposerMessage`, `cancelQueuedComposerEdit`, `removeQueuedComposerMessage` and `steerQueuedComposerMessage` on the desktop API is made directly in the body of the `run` function of a request passed to the action runner, so it starts only when the runner starts the action
 - **AND** each of these nine methods is called at least once
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-action-calls.spec.ts -g "every composer call to main goes through the action runner"`
 
 ### Requirement: Stop gives feedback on the Stop button
 
@@ -295,7 +181,6 @@ Stop ("Stopping...") SHALL mark the Send/Stop button busy and show its indicator
 - **AND** while held the "Stop run" button has `aria-busy="true"` and shows a status whose name starts with "Stopping"
 - **AND** after the failing release the button is still "Stop run" and an alert containing "forced stop failure" is shown in the alert area under the composer
 - **AND** after the second stop is released the button is "Send message" and no status whose name starts with "Stopping" is shown
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a held stop shows progress, runs once and reports a failure while a follow-up send is pending"`
 
 ### Requirement: Attachment actions give feedback in the composer
 
@@ -309,7 +194,6 @@ Picking files ("Adding attachments...") SHALL mark the "Attach files" button bus
 - **AND** after the second pick the attachment is shown
 - **AND** while the removal is held the attachment's remove button is disabled with `aria-busy="true"`, and main's remove-attachment handler has been called exactly once
 - **AND** after its release the attachment is still shown and an alert containing "forced remove failure" is shown in the alert area under the composer
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "picking and removing attachments show progress and errors in the composer"`
 
 ### Requirement: Dropped attachments give feedback in the composer
 
@@ -321,7 +205,6 @@ Files dropped on the composer ("Adding attachments...") SHALL mark the "Attach f
 - **THEN** main's add-attachments handler has been called exactly twice
 - **AND** while held the "Attach files" button has `aria-busy="true"` and shows a status whose name starts with "Adding attachments"
 - **AND** after release no attachment is shown, no status whose name starts with "Adding attachments" is shown, and an alert containing "forced add failure" is shown in the alert area under the composer
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "dropped attachments show progress, both drops run, and a failure shows under the composer"`
 
 ### Requirement: Queued message actions give feedback on their row
 
@@ -333,7 +216,6 @@ Edit ("Editing..."), delete ("Deleting...") and steer ("Steering...") of a queue
 - **THEN** each handler has been called exactly once
 - **AND** while each is held only that row has `aria-busy="true"`, its button for that action is disabled, and it shows a status whose name starts with "Deleting", "Steering" or "Editing" respectively
 - **AND** after each release all three rows are still shown, no "Editing queued message" bar is shown, and an alert containing that action's failure message is shown directly under that row
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "failed queued actions show progress and the error on their row"`
 
 #### Scenario: A failed cancel of a queued edit shows progress and the error on the editing bar
 
@@ -341,7 +223,6 @@ Edit ("Editing..."), delete ("Deleting...") and steer ("Steering...") of a queue
 - **THEN** main's cancel-edit handler has been called exactly once
 - **AND** while held the bar has `aria-busy="true"`, its Cancel button is disabled, and it shows a status whose name starts with "Cancelling edit"
 - **AND** after release the bar is still shown and an alert containing "forced cancel failure" is shown directly under the bar
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a failed cancel of a queued edit shows progress and the error on the editing bar"`
 
 ### Requirement: Existing composer flows keep working
 
@@ -351,66 +232,16 @@ Moving the composer actions to the shared lifecycle SHALL NOT change what they d
 
 - **WHEN** the existing core specs for composer drafts, composer controls, attachments, image limits, shell commands, queued messages, question replies, stopping, annotations, slash-command attachments and model changes run
 - **THEN** they all pass
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/composer-draft-flush.spec.ts apps/desktop/tests/core/composer-controls.spec.ts apps/desktop/tests/core/composer-attachments-while-running.spec.ts apps/desktop/tests/core/composer-drag-drop.spec.ts apps/desktop/tests/core/composer-image-limits.spec.ts apps/desktop/tests/core/composer-shell-commands.spec.ts apps/desktop/tests/core/attach-image.spec.ts apps/desktop/tests/core/clipboard-paste.spec.ts apps/desktop/tests/core/queued-messages.spec.ts apps/desktop/tests/core/question-card-reply.spec.ts apps/desktop/tests/core/stop-running-prompt.spec.ts apps/desktop/tests/core/transcript-annotations.spec.ts apps/desktop/tests/core/slash-command-attachments.spec.ts apps/desktop/tests/core/model-change-keeps-draft.spec.ts`
-
-### Requirement: Starting a thread shows its progress until the thread opens
-
-From the click on Start thread until the new thread opens, the New thread surface SHALL show that the start is in progress. The Start thread button SHALL be disabled, SHALL have `aria-busy="true"`, and SHALL be named "Starting thread...". The prompt SHALL keep its text until the thread opens. This SHALL hold however long main takes to start the thread, including while pi is still starting.
-
-#### Scenario: A start held while pi starts shows its progress, then the thread opens
-
-- **GIVEN** the app starts with every pi runtime held before it reports ready (`PI_APP_TEST_RUNTIME_START_GATE`), and the user has typed a prompt on the New thread surface
-- **WHEN** the user clicks Start thread
-- **THEN** the button named "Starting thread..." is disabled and has `aria-busy="true"`, and the prompt still holds the typed text
-- **AND** after the runtimes are released, the thread opens: the conversation composer is visible and no button is named "Starting thread..."
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a start held while pi starts shows its progress, then the thread opens"`
 
 ### Requirement: The optimistic pin patch is stable across snapshots
+
 The pin patch SHALL pick its provisional `pinnedAt` once, when the patch is created. Applying the same patch to any snapshot SHALL give the same provisional `pinnedAt`.
 
 #### Scenario: Same pin patch on two snapshots taken at different times
+
 - **GIVEN** a thread with no `pinnedAt`
 - **WHEN** one pin patch is applied to a snapshot, the clock moves forward, and the same patch is applied to a second snapshot
 - **THEN** both results have the same `pinnedAt`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/state-patches.spec.ts -g "pin patch keeps the same pinnedAt across snapshots"`
-
-### Requirement: Rows and the header show the progress text next to the spinner
-
-On the thread row, the folder row and the chat header, a pending indicator SHALL show its progress text as painted, `aria-hidden` text next to the spinner, without hovering. Several pending actions in one place SHALL show one spinner and the text of the one last in the place's fixed action order, not start order. Each SHALL keep a status named with its text. At every sidebar width, at least 28 px of the text SHALL show, inside the row and left of the nearby controls, without overlapping them.
-
-#### Scenario: A slowed archive shows its progress text on the thread row
-
-- **WHEN** main's archive handler is held, the user clicks the Archive button of a thread row, and then moves the pointer off the row by hovering the composer
-- **THEN** the row shows visible text "Archiving..." inside its status, the status is named "Archiving...", and the text has `aria-hidden="true"`
-- **AND** the text is painted: a screenshot of the text's box differs from one taken with the text hidden, and the box is at least 28 px wide or as wide as the whole text
-- **AND** when the user hovers the row again, the text is still visible and painted, and its right edge is at or left of the left edge of the row's action buttons
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts -g "a slowed archive shows its progress text on the thread row"`
-
-#### Scenario: Two pending actions on a thread row at the narrowest sidebar show one progress text inside the row
-
-- **WHEN** the sidebar is set to its narrowest width (200 px), main's archive and pin handlers are held, and the user clicks the row's Archive button and then its Pin button, and hovers the row
-- **THEN** the row has a status named "Pinning..." and a status named "Archiving..."
-- **AND** the row shows exactly one spinner, which is visible and painted (a screenshot of its box differs from one taken with it hidden), and exactly one progress text, "Archiving..." (archive comes after pin in the fixed thread action order, so its text shows although Pin started later), which is painted and at least 28 px wide or as wide as the whole text
-- **AND** the text's left edge is at or right of the row's left edge, its right edge is at or left of the left edge of the row's action buttons, and the thread title is more than 0 px wide
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts -g "two pending actions on a thread row at the narrowest sidebar show one progress text inside the row"`
-
-#### Scenario: A slowed project rename shows its progress text on the folder row
-
-- **WHEN** the sidebar is set to its narrowest width (200 px), threads are grouped by workspace, main's project rename handler is held, the user renames the project from its folder row menu, and the pointer is moved off the row by hovering the window's top bar
-- **THEN** the folder row shows visible text "Renaming..." inside its status, the status is named "Renaming...", and the text has `aria-hidden="true"`
-- **AND** the text is painted and at least 28 px wide or as wide as the whole text
-- **AND** the folder name is visible and more than 0 px wide, the row's "Run a script" and "New thread in <name>" buttons are hidden, and the text's right edge is at or left of the left edge of the row's "Workspace actions for <name>" button
-- **AND** when the user hovers the row, the "New thread in <name>" button is visible, the progress text is hidden, the status named "Renaming..." still shows a visible, painted spinner, and the status's right edge is at or left of the left edge of the "New thread in <name>" button
-- **AND** when the pointer is off the row again and keyboard focus enters the row's folder name button with Tab, the "New thread in <name>" button is visible and the progress text is hidden, and pressing Tab once more moves focus to the "New thread in <name>" button
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts -g "a slowed project rename shows its progress text on the folder row"`
-
-#### Scenario: A slowed header pin shows its progress text next to the thread menu
-
-- **WHEN** the sidebar is hidden, main's pin handler is held, and the user pins the open thread from the header's "Thread actions" menu
-- **THEN** the header shows visible text "Pinning..." inside its status, the status is named "Pinning...", and the text has `aria-hidden="true"`
-- **AND** the text is painted and at least 28 px wide or as wide as the whole text
-- **AND** the text's right edge is at or left of the left edge of the "Thread actions" button
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts -g "a slowed header pin shows its progress text next to the thread menu"`
 
 ### Requirement: Compact controls keep a spinner without visible text
 
@@ -421,7 +252,6 @@ Composer Send/Stop and Attach, attachment thumbnails, queued-message buttons, th
 - **WHEN** main's grouping handler is held and the user picks the other grouping from the "Customize Sidebar" menu
 - **THEN** the Threads section tools show a status named "Changing grouping..." with a `title` of "Changing grouping...", and that status contains a visible spinner (`.action-indicator__spinner`) that is painted: a screenshot of its box differs from one taken with it hidden
 - **AND** the Threads section tools contain no visible progress text element (`.action-indicator__label`)
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts -g "a slowed grouping change shows only a spinner on the Threads section tools"`
 
 ### Requirement: The remaining renderer actions use the shared action lifecycle
 
@@ -434,7 +264,6 @@ Every renderer request to main that a user starts SHALL use the shared action li
 - **AND** in the parsed files, every call of `submitComposer`, `updateComposerDraft`, `setSessionModel`, `setSessionThinkingLevel`, `loginProvider`, `logoutProvider`, `setExtensionEnabled`, `startThread`, `updateScheduledTask`, `deleteScheduledTask`, `createScheduledTask`, `beginScheduledTaskInterview`, `respondToHostUiRequest` and `pickWorkspace` sits inside a request passed to the action runner
 - **AND** each of these methods is found in each file the check expects it in
 - **AND** the request that wraps the slash menu's `submitComposer` call has a `key` made by `composerSendKey`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/remaining-action-calls.spec.ts -g "every remaining call to main goes through the action runner"`
 
 ### Requirement: A new-thread start runs once while main is slow
 
@@ -445,20 +274,6 @@ While a start of the New thread surface is pending, a second click on Start thre
 - **WHEN** main's start-thread handler is held, the user types a prompt on the New thread surface, clicks Start thread, and then presses Enter in the prompt
 - **THEN** while held, the button named "Starting thread..." is disabled and has `aria-busy="true"`, and main's start-thread handler has been called exactly once
 - **AND** after release the conversation composer is visible, exactly one new thread exists, and main's start-thread handler has still been called exactly once
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a held start shows its progress and a second submit calls main once"`
-
-### Requirement: Model and thinking changes give feedback at the model picker
-
-A model change ("Changing model...") or thinking change ("Changing thinking level...") of the open thread SHALL be one action per thread from the footer picker, `/model`, `/thinking` and the palette. While it is pending, its badge SHALL be disabled and busy, and the composer SHALL show the pending indicator. Its error SHALL show under the composer. An immediate slash command SHALL use its thread's send action key.
-
-#### Scenario: A held model change runs once across the picker and /model, and a failed thinking change shows its error under the composer
-
-- **WHEN** main's set-model handler is held, the user picks GPT-4o in the composer's footer model picker, then types "/model" and presses Enter on the highlighted slash option, and the handler is released; then main's thinking-level handler is held and set to fail with "forced thinking failure", the user types "/thinking" and picks a level other than the current one, and the handler is released
-- **THEN** while the model change is held, the badge "openai:gpt-5" is disabled with `aria-busy="true"`, the composer shows a status whose name starts with "Changing model", and main's set-model handler has been called exactly once
-- **AND** while it is held the GPT-4o option in the "/model" slash options is disabled, and after Enter the composer still shows "/model" and main's set-model handler has still been called exactly once
-- **AND** after its release the badge shows "openai:gpt-4o" and main's set-model handler has still been called exactly once
-- **AND** after the failing release the thinking badge still shows the old level, and the alert area under the composer shows an alert containing "forced thinking failure"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a held model change runs once across the picker and /model, and a failed thinking change shows its error under the composer"`
 
 ### Requirement: Sign-in and sign-out from the composer give feedback at the model picker
 
@@ -472,7 +287,6 @@ A model change ("Changing model...") or thinking change ("Changing thinking leve
 - **AND** after its release the alert area under the thread composer shows an alert containing "forced login failure"
 - **AND** while the logout is held, the New thread surface's model picker area shows a status whose name starts with "Signing out"
 - **AND** after its release the alert area under the New thread composer shows an alert containing "forced logout failure"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "held sign-in and sign-out show progress next to the model picker, run once, and show their errors under their composer"`
 
 ### Requirement: Scheduled task actions give feedback on the task row
 
@@ -487,7 +301,6 @@ Pause ("Pausing..."), Resume ("Resuming...") and Delete ("Deleting...") SHALL ma
 - **AND** after the failing release the row is still listed and an alert containing "forced delete failure" is shown directly under it
 - **AND** while the interview is held the Create button has `aria-busy="true"` and is followed by a status whose name starts with "Starting interview", the reopened menu's "Create with pi" item is disabled, and main's interview handler has been called exactly once
 - **AND** after its release an alert containing "forced interview failure" is shown directly under the view header
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a held pause shows progress on the row and runs once, and failed delete and Create with pi show their errors where they started"`
 
 ### Requirement: Saving a scheduled task gives feedback in the editor
 
@@ -500,7 +313,6 @@ Saving in the editor ("Creating scheduled task..." or "Saving scheduled task..."
 - **AND** while held the Cancel and Close buttons are disabled, and after Escape and the click outside the editor it is still open with the typed title
 - **AND** after the failing release the editor is still open and shows an alert containing "forced save failure"
 - **AND** after the second click the editor is closed and the task's row is listed
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a failed save keeps the editor open with its error, and a later save closes it"`
 
 ### Requirement: Answers to a question give feedback where the question is shown
 
@@ -514,14 +326,12 @@ Answering a question ("Answering...") from the question card, the text prompt or
 - **AND** after the click on "Beta" the card is gone
 - **AND** while the prompt's answer is held the prompt has `aria-busy="true"`, its Submit and Cancel buttons are disabled, it shows a status whose name starts with "Answering", and main's answer handler has been called exactly once since the hook was set again
 - **AND** after the failing release the prompt is still shown with an alert containing "forced prompt failure" inside it
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "held answers to a question card and a text prompt run once and failures show inside them"`
 
 #### Scenario: A held quick answer runs once and a failure shows under its group
 
 - **WHEN** quick answers are on, a thread has a marked select question with the options "Yes" and "No", the user opens the New thread screen, main's answer handler is held and set to fail with "forced quick answer failure", the user double-clicks "Yes" in the thread's quick-answer group in the sidebar, and the handler is released
 - **THEN** while held the group has `aria-busy="true"`, its "Yes" and "No" buttons are disabled, it shows a status whose name starts with "Answering", and main's answer handler has been called exactly once
 - **AND** after release the group is still shown and an alert containing "forced quick answer failure" is shown directly after it
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a held quick answer runs once and a failure shows under its group"`
 
 ### Requirement: Add folder shares the open-folder action
 
@@ -535,7 +345,6 @@ Answering a question ("Answering...") from the question card, the text prompt or
 - **AND** after the next click the first folder is listed and the New thread composer is shown
 - **AND** while the last pick is held the sidebar's "Open folder" button is disabled and shows a status whose name starts with "Opening folder", and main's pick-folder handler has been called exactly once since the hook was set again
 - **AND** after release the second folder is listed in the sidebar and main's pick-folder handler has still been called exactly once since the hook was set again
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "add folder on the no-projects screen, the project picker and the sidebar share one open-folder action"`
 
 ### Requirement: Existing flows of the migrated actions keep working
 
@@ -545,7 +354,6 @@ Moving these actions to the shared lifecycle SHALL NOT change what they do once 
 
 - **WHEN** the existing core specs for the New thread surface, the project picker, slash commands, composer controls, model changes, scheduled tasks, sidebar quick answers, question cards, opening folders and the responsive sidebar actions run
 - **THEN** they all pass
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-composer.spec.ts apps/desktop/tests/core/new-thread-start.spec.ts apps/desktop/tests/core/new-thread-project-picker.spec.ts apps/desktop/tests/core/slash-command-attachments.spec.ts apps/desktop/tests/core/composer-controls.spec.ts apps/desktop/tests/core/model-change-keeps-draft.spec.ts apps/desktop/tests/core/scheduled-tasks.spec.ts apps/desktop/tests/core/sidebar-quick-answers.spec.ts apps/desktop/tests/core/question-cards.spec.ts apps/desktop/tests/core/open-folder.spec.ts apps/desktop/tests/core/responsive-actions.spec.ts`
 
 ### Requirement: Settings screens call main only through the action helper
 
@@ -561,20 +369,18 @@ Every user action in `secondary-surfaces.tsx`, the MCP Sign in, Cancel sign-in, 
 - **AND** in `settings-mcp-section.tsx`, `refreshAfterChange` appears only as the un-renamed binding from `useMcpStatus(...)`, as the callee of a call inside `apply`, and in `apply`'s dependency list; every call of `apply` or `run` there passes an arrow function whose body is one `actions.<name>(...)` call, except `run` passing its own `change` parameter to `apply`; in `use-mcp-status.ts` it appears only as its interface member, its declaration and the returned property; and no other file under `apps/desktop/src` mentions it
 - **AND** the same test feeds the check each known bypass as inline source (a wrapped computed call, an aliased method, a destructured method, `.call`, a renamed or value-passed `refreshAfterChange`, `apply` called from a click) and expects an offender for each
 - **AND** each method of the in-scope list in design.md is called inside such a `run` function at least once
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/settings-actions-use-helper.spec.ts -g "settings screens call main only through the action helper"`
 
 ### Requirement: Settings actions give feedback on their control
 
-Each settings action SHALL mark its control or row busy at once (`aria-busy="true"`), show its pending indicator after 150 ms with a progress text in the form "Doing..." (for example "Saving model scope..."), and keep its control disabled while pending, so a second start sends no second request. Except for the UI preferences, a control SHALL keep showing main's value while its action is pending and after it fails.
+Each settings action SHALL mark its control or row busy at once (`aria-busy="true"`) and show its pending indicator after 150 ms with a progress text in the form "Doing..." (for example "Saving model scope..."). Except for the UI preferences and the controls in "Settings that reload threads show their new value at once", a control SHALL be disabled while its action is pending, and SHALL keep showing main's value then and after a failure.
 
 #### Scenario: A model scope change shows progress, runs once and keeps the saved value on failure
 
-- **WHEN** main's model-scope handler is held, the user clicks "Per repo" in the "Model settings scope" control of Settings > General, clicks it again, and the handler is released; then the handler is held and set to fail with "forced scope failure", the user clicks "App global", and the handler is released
-- **THEN** while the first change is held, the "Model settings scope" row has `aria-busy="true"` and shows a status whose name starts with "Saving model scope", both buttons of the control are disabled, "App global" is still pressed, and main's model-scope handler has been called exactly once
-- **AND** after that release "Per repo" is pressed
-- **AND** while the failing change is held "Per repo" is still pressed
-- **AND** after that release "Per repo" is still pressed and an alert containing "forced scope failure" and not containing "Error invoking remote method" is shown directly under the "Model settings scope" row
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-settings-actions.spec.ts -g "a model scope change shows progress, runs once and keeps the saved value on failure"`
+- **WHEN** main's model-scope handler is held, the user clicks "Per repo" in the "Model settings scope" control of Settings > General, and the handler is released; then the handler is held and set to fail with "forced scope failure", the user clicks "App global", and the handler is released
+- **THEN** within 150 ms of the first click "Per repo" is pressed, both buttons are enabled, and the row has `aria-busy="true"`, and later it shows a status whose name starts with "Saving model scope"
+- **AND** after that release "Per repo" is still pressed, and main's model-scope handler has been called exactly once
+- **AND** while the failing change is held "App global" is pressed
+- **AND** after that release "Per repo" is pressed and an alert containing "forced scope failure" and not containing "Error invoking remote method" is shown directly under the "Model settings scope" row
 
 ### Requirement: Settings action errors show next to their control
 
@@ -583,11 +389,11 @@ A failed settings action SHALL show its error, without Electron's "Error invokin
 #### Scenario: A skill switch shows progress on its own row and a failure shows under that row
 
 - **GIVEN** a workspace with the skills `alpha-skill` and `beta-skill`, both on, and the Skills page open on that workspace
-- **WHEN** main's set-skill-enabled handler is held, the user clicks the switch of "Alpha Skill" twice and the switch of "Beta Skill" once, and the handler is released; then the handler is held and set to fail with "forced skill failure", the user clicks the switch of "Alpha Skill", and the handler is released
-- **THEN** while the first calls are held, the rows of "Alpha Skill" and "Beta Skill" each have `aria-busy="true"` and show a status whose name starts with "Turning skill off", both switches are still checked and disabled, and main's set-skill-enabled handler has been called exactly twice
-- **AND** after that release both switches are unchecked
-- **AND** after the failing release the switch of "Alpha Skill" is still unchecked, an alert containing "forced skill failure" and not containing "Error invoking remote method" is shown directly under the row of "Alpha Skill", and no alert is shown under the row of "Beta Skill"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-settings-actions.spec.ts -g "a skill switch shows progress on its own row and a failure shows under that row"`
+- **WHEN** main's set-skill-enabled handler is held for 2 seconds, the user clicks the switch of "Alpha Skill" and then the switch of "Beta Skill", and the handler is released; then the handler is held and set to fail with "forced skill failure", the user clicks the switch of "Alpha Skill", and the handler is released
+- **THEN** each switch is unchecked within 150 ms of its click and stays unchecked and enabled for the 2 seconds, and both rows have `aria-busy="true"` and show a status whose name starts with "Turning skill off"
+- **AND** after that release both switches are still unchecked
+- **AND** while the failing change is held the switch of "Alpha Skill" is checked
+- **AND** after the failing release it is unchecked, an alert containing "forced skill failure" and not containing "Error invoking remote method" is shown directly under the row of "Alpha Skill", and no alert is shown under the row of "Beta Skill"
 
 #### Scenario: Detecting endpoint models shows progress, runs once and shows its error in the dialog
 
@@ -595,7 +401,6 @@ A failed settings action SHALL show its error, without Electron's "Error invokin
 - **THEN** while held the detect-models button is disabled and has `aria-busy="true"`, the dialog shows a status whose name starts with "Detecting models", and main's probe handler has been called exactly once
 - **AND** after release the dialog shows an alert containing "forced probe failure" and not containing "Error invoking remote method"
 - **AND** clicking that alert's Dismiss button removes it
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-settings-actions.spec.ts -g "detecting endpoint models shows progress, runs once and shows its error in the dialog"`
 
 ### Requirement: UI preferences apply at once and go back on failure
 
@@ -610,7 +415,6 @@ Theme mode, color preset, window transparency and the in-app notification switch
 - **AND** while the failing change is held "Light" is checked
 - **AND** after that release "Dark" is checked again and an alert containing "forced theme failure" and not containing "Error invoking remote method" is shown directly under the Theme radio group
 - **AND** clicking that alert's Dismiss button removes it
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-settings-actions.spec.ts -g "a theme change shows at once and a failure restores the old theme"`
 
 ### Requirement: Existing settings flows keep working
 
@@ -620,7 +424,6 @@ Moving the settings actions to the shared lifecycle SHALL NOT change what they d
 
 - **WHEN** every existing core spec that opens the Settings, Skills or Extensions screens (through the Settings button, the settings shortcut, the Skills or Extensions palette helpers, or the surface test ids) runs in full, except that `multi-window.spec.ts`, `runtime-process.spec.ts`, `sidebar-hierarchy.spec.ts` and `turn-gate.spec.ts` run only their tests that open these screens, and `workbench-tabs.spec.ts` is left out because its only such test fails on the merge base 2f5136e1 before the screen opens
 - **THEN** they all pass
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-spec-layout.spec.ts apps/desktop/tests/core/base-sync-chip.spec.ts apps/desktop/tests/core/bundled-mcp-servers.spec.ts apps/desktop/tests/core/bundled-skills.spec.ts apps/desktop/tests/core/claude-code-check.spec.ts apps/desktop/tests/core/collapsed-folder-activity.spec.ts apps/desktop/tests/core/command-palette.spec.ts apps/desktop/tests/core/composer-controls.spec.ts apps/desktop/tests/core/custom-endpoints.spec.ts apps/desktop/tests/core/enabled-model-globs.spec.ts apps/desktop/tests/core/extension-command-compatibility.spec.ts apps/desktop/tests/core/extension-dock-reload.spec.ts apps/desktop/tests/core/extension-examples.spec.ts apps/desktop/tests/core/extension-provider-models.spec.ts apps/desktop/tests/core/extensions.spec.ts apps/desktop/tests/core/instant-view-switching.spec.ts apps/desktop/tests/core/integrated-terminal.spec.ts apps/desktop/tests/core/mcp-settings.spec.ts apps/desktop/tests/core/mcp-sign-in.spec.ts apps/desktop/tests/core/mermaid-diagrams.spec.ts apps/desktop/tests/core/model-scope-toggle.spec.ts apps/desktop/tests/core/new-thread-composer.spec.ts apps/desktop/tests/core/notification-onboarding.spec.ts apps/desktop/tests/core/notification-settings.spec.ts apps/desktop/tests/core/provider-settings.spec.ts apps/desktop/tests/core/quiet-notifications.spec.ts apps/desktop/tests/core/saved-data-validation.spec.ts apps/desktop/tests/core/secondary-surface-inset.spec.ts apps/desktop/tests/core/settings-appearance.spec.ts apps/desktop/tests/core/settings-general.spec.ts apps/desktop/tests/core/settings-language.spec.ts apps/desktop/tests/core/shared-mcp-servers.spec.ts apps/desktop/tests/core/side-panel-tab-shortcuts.spec.ts apps/desktop/tests/core/sidebar-nav.spec.ts apps/desktop/tests/core/sidebar-quick-answers.spec.ts apps/desktop/tests/core/sidebar-stage-badge.spec.ts apps/desktop/tests/core/sidebar-toggle.spec.ts apps/desktop/tests/core/skills-settings.spec.ts apps/desktop/tests/core/task-summary.spec.ts apps/desktop/tests/core/window-controls.spec.ts && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/multi-window.spec.ts apps/desktop/tests/core/runtime-process.spec.ts apps/desktop/tests/core/sidebar-hierarchy.spec.ts apps/desktop/tests/core/turn-gate.spec.ts -g "agent turns settings|failed turn action|settings update keeps|two refused settings|settings read models, MCP servers and skills|switching a built-in off in Settings|worker titles are fainter but legible|pi extensions load and run only outside the main process|a slash command sent while pi starts is kept until pi is ready|the window opens and quit works while pi has not started|a view switch in one window leaves the other window|a late shell answer does not replace a newer saved value"`
 
 ### Requirement: Sidebar drag reorder uses the action helper
 
@@ -635,7 +438,6 @@ Dragging a pinned thread or a project folder to a new place SHALL run through th
 - **WHEN** the handler is released
 - **THEN** the pinned section shows B, A
 - **AND** an alert containing "forced reorder failure" and not "Error invoking remote method" is shown under the Threads section header
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-ordering.spec.ts -g "a held pinned reorder moves the row at once and a failure puts the old order back"`
 
 #### Scenario: A held project reorder moves the folder at once, keeps main's order, and a failure puts the old order back
 
@@ -647,7 +449,6 @@ Dragging a pinned thread or a project folder to a new place SHALL run through th
 - **WHEN** the handler is held again and set to fail with "forced project reorder failure", the user drags Beta back below Alpha, and the handler is released
 - **THEN** the folder rows show Beta, Alpha
 - **AND** an alert containing "forced project reorder failure" is shown under the Threads section header
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-ordering.spec.ts -g "a held project reorder moves the folder at once, keeps main's order, and a failure puts the old order back"`
 
 ### Requirement: Forking a thread uses the action helper
 
@@ -660,7 +461,6 @@ The fork dialog's "Fork thread" button SHALL run through the action helper. The 
 - **WHEN** the handler is released
 - **THEN** the dialog is still open, its error area contains "forced fork failure" and not "Error invoking remote method", and the confirm button is enabled
 - **AND** no new thread was added to the sidebar
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/fork-from-message.spec.ts -g "a held fork shows progress at once and a failure keeps the dialog open with its error"`
 
 ### Requirement: Approving designs uses the action helper
 
@@ -679,7 +479,6 @@ The workflow board's "Approve N designs" button SHALL send each approval through
 - **THEN** the designs panel shows a status named "Approving..." again
 - **WHEN** the answers are released
 - **THEN** the designs panel is gone
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "held design approvals show progress at once and a failure shows under the button"`
 
 ### Requirement: An error has one owner
 
@@ -696,7 +495,6 @@ A thread error recorded by a state request while it runs SHALL be owned by the p
 - **THEN** the composer error banner shows "Provider rejected the request"
 - **WHEN** the user sends `/name` with no title again, and then sends `/tree extra`, which the window refuses itself
 - **THEN** the composer error banner shows "/tree does not take arguments."
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-error-owner.spec.ts -g "a failed send shows its error once, under the composer"`
 
 #### Scenario: Another window on the same thread shows the error in its banner
 
@@ -707,7 +505,6 @@ A thread error recorded by a state request while it runs SHALL be owned by the p
 - **THEN** the first window shows "Add a thread title after /name." in `composer-action-errors` and shows no composer error banner
 - **AND** the second window still shows it in its composer error banner and has no `composer-action-errors`
 - **AND** the first window hid its banner before any inline alert with that text existed, which proves the banner does not decide by text
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/multi-window.spec.ts -g "a send error shows inline in the sending window and in the banner of another window on the same thread"`
 
 #### Scenario: After a reload the banner shows the error the old page owned
 
@@ -715,14 +512,12 @@ A thread error recorded by a state request while it runs SHALL be owned by the p
 - **THEN** the composer error banner shows "Add a thread title after /name." and `composer-action-errors` is not shown
 - **WHEN** main then pushes a state change that keeps the error (the thread is renamed by a session event)
 - **THEN** the composer error banner still shows the error
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-error-owner.spec.ts -g "after a reload the banner shows the error the old page owned"`
 
 #### Scenario: An error belongs to the window whose open request recorded it
 
 - **WHEN** a request from window 7 records an error while it runs, a task that request started records an error after the request answered, and work outside any request records an error
 - **THEN** recording the first error returns owner 7, and recording the other two returns no owner, so the window gets no `lastErrorShownInline` for them and the banner shows them like a run failure
 - **AND** the request's answer carries the first error as `actionError`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-error-scope.spec.ts -g "an error belongs to the window whose open request recorded it"`
 
 ### Requirement: The main flows react at once while main is slow
 
@@ -740,7 +535,6 @@ With every main IPC handler slowed by 2 seconds, each step of the main flows SHA
 - **AND** the stop shows the Stop button with `aria-busy="true"` and a status "Stopping..." before main answered the stop, and the Send button comes back afterwards
 - **AND** Settings shows the settings surface before main answered the view change, and the Dark choice is checked with its group busy and a status "Saving theme..." before main answered the theme change
 - **AND** after the restart the composer shows the draft typed before it, the theme is Dark, and a thread switch shows the new title before main answered it
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/slow-main-walkthrough.spec.ts -g "the main flows react at once and show pending states while main is slow"`
 
 ### Requirement: A late failed start shows no error on a newer New thread screen
 
@@ -751,4 +545,216 @@ A failed New thread start SHALL show its error only when its answer belongs to t
 - **WHEN** main's start handler is held and set to fail with "late start failure", the user types "old draft" on the New thread screen and clicks Start thread, then clicks New thread in the sidebar and the prompt is empty, then types "new draft", and the start handler is released
 - **THEN** after main's answer has reached the window, the New thread screen shows no composer error banner
 - **AND** the prompt still holds "new draft"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a start that fails after New thread was reopened shows no error on the new draft"`
+
+### Requirement: A failed action shows its error under its row or control
+
+When an action fails, the app SHALL show the error message as an alert directly under the row or control the action belongs to, with a Dismiss button and without Electron's "Error invoking remote method" prefix. The alert SHALL stay until the user dismisses it or starts the same action again.
+
+#### Scenario: A failed action keeps its error until dismissed or run again
+
+- **WHEN** an action fails with the message "disk full", then that error is dismissed, then the action fails again and is started once more
+- **THEN** its status is failed with "disk full" until dismissed, idle after dismissing, failed after the second failure, and pending with no error after the new start
+
+#### Scenario: A rejected request shows only its message
+
+- **WHEN** the request rejects with "Error invoking remote method 'pi-gui:archive-session': Error: disk full"
+- **THEN** the action's error is "disk full"
+
+#### Scenario: A forced archive failure shows the error under the thread row
+
+- **WHEN** main's archive handler is held and set to fail with "forced archive failure", the user archives a thread from its row, and the handler is released
+- **THEN** an alert containing "forced archive failure" is shown directly under that thread's row
+- **AND** the alert does not contain "Error invoking remote method"
+- **AND** the thread is still listed outside Archived
+- **AND** clicking the alert's Dismiss button removes the alert
+
+### Requirement: Archive and restore from the UI show their result at once
+
+When the user archives a thread from the UI, the window SHALL at once leave it, and every thread main archives with it, out of every thread list, and SHALL move its selection where main will move it. When the user restores a thread from the UI, the window SHALL at once list it outside Archived. Neither action SHALL show a pending indicator. On failure the thread SHALL be back where it was, with the error under its row. The confirm question for an unfinished thread SHALL still come first.
+
+#### Scenario: An archived thread leaves the sidebar at once
+
+- **WHEN** a project has the threads "Keep me" and "Archive me", "Archive me" is the open thread, main's archive handler is held, and the user clicks the Archive button of the "Archive me" row and accepts the confirm question
+- **THEN** while the handler is still held, the sidebar shows no row titled "Archive me", and the active sidebar row and the chat header title are "Keep me"
+- **AND** 400 ms after the click, no element has a status whose name starts with "Archiving"
+- **AND** after the handler is released, main's state gives "Archive me" an `archivedAt` time, and the opened Archived group lists a row titled "Archive me"
+
+#### Scenario: The window's archive change follows main's rules
+
+- **WHEN** the window's archive change is applied to four states:
+  - (a) project P has the threads A, B, C and D; A is open; B was updated before A; C was updated after A and is archived; D was updated last and is waiting to be archived (`archivePending`); A is archived
+  - (b) lead L started worker W, W is open, and L is archived
+  - (c) the New thread screen is shown, A is the selected thread, B is another thread of the same project, and A is archived
+  - (d) A is open and B is archived
+- **THEN** in (a), A has `archivePending`, B is the selected thread, the active view is "threads", and the composer draft is empty
+- **AND** in (b), L and W both have `archivePending`, the active view is "new-thread", the selected project is L's root project, and no thread is selected
+- **AND** in (c), A has `archivePending`, B is the selected thread, and the active view is still "new-thread"
+- **AND** in (d), B has `archivePending`, A is still the selected thread, and the active view is "threads"
+
+#### Scenario: A restored thread is listed at once
+
+- **WHEN** the threads "Restore me" and "Current" exist, "Restore me" is archived, the Archived group is open, main's restore handler is held, and the user clicks the Restore button of the "Restore me" row
+- **THEN** while the handler is still held, the sidebar lists a row titled "Restore me" outside the Archived group and none inside it
+- **AND** 400 ms after the click, no element has a status whose name starts with "Restoring"
+- **AND** after the handler is released, main's state gives "Restore me" no `archivedAt`, and its row is still listed outside the Archived group
+
+#### Scenario: A failed restore goes back to Archived with the error
+
+- **WHEN** the threads "Restore me" and "Current" exist, "Restore me" is archived, the Archived group is open, main's restore handler is held and set to fail with "forced restore failure", the user clicks the Restore button of the "Restore me" row, and the handler is released
+- **THEN** the Archived group lists a row titled "Restore me" and the sidebar lists none outside it
+- **AND** an alert containing "forced restore failure" is shown directly under that row in the Archived group
+- **AND** main's state still gives "Restore me" an `archivedAt` time
+
+### Requirement: A slow action shows a pending indicator after 150 ms
+
+When an action starts, its control or row SHALL be marked busy at once (`aria-busy="true"`). If it is still pending 150 ms after it started, its row or control SHALL show a pending indicator: a spinner with a status whose accessible name is the action's progress text (for example "Pinning..."). An action that settles within 150 ms SHALL never show the indicator. The indicator and the busy mark SHALL go away when the action settles. Archive and restore from the UI show their result instead.
+
+#### Scenario: A fast action never shows its indicator
+
+- **WHEN** an action starts and settles 100 ms later
+- **THEN** its status is pending until it settles and idle afterwards
+- **AND** its indicator is never shown
+
+#### Scenario: A slow action shows its indicator until it settles
+
+- **WHEN** an action starts and is still pending after 150 ms, and settles 2 s after it started
+- **THEN** its indicator is hidden before 150 ms, shown from 150 ms on, and hidden again once the action settles
+
+### Requirement: A pending action runs only once
+
+While an action is pending, starting it again SHALL run nothing: main SHALL receive no second request, whether from a double click, a menu, a row button or a keyboard shortcut. Its menu items and buttons SHALL be disabled. Model and thinking picks, and settings that show their new value at once, SHALL replace the pending change instead. Other actions, and the same action on another thread or project, SHALL still run. Once an action settles it SHALL be possible to start it again.
+
+#### Scenario: A second start of a pending action runs nothing
+
+- **WHEN** an action with a given identity is pending and the same action is started again, and an action with a different identity is started
+- **THEN** the second start reports that it was skipped and its work function is not called
+- **AND** the different action runs
+- **AND** after the first action settles, the same action can be started and runs
+
+#### Scenario: A pending project action is disabled in its menu
+
+- **WHEN** main's detect-icon handler is held, the user chooses "Detect icon again" in a project's menu and opens that menu again
+- **THEN** "Detect icon again" is disabled in the reopened menu
+- **AND** after release main's detect-icon handler has been called exactly once and the item is enabled the next time the menu opens
+
+### Requirement: Thread row actions give feedback on the row
+
+Thread rename ("Renaming..."), pin ("Pinning..."), unpin ("Unpinning...") and mark as read ("Marking as read...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the thread's sidebar row. Archive and restore SHALL use the shared action lifecycle and show their inline error on the thread's sidebar row, but SHALL show no pending indicator: they show their result at once.
+
+#### Scenario: Mark as read shows progress on the thread row
+
+- **WHEN** main's mark-read handler is held and the user chooses "Mark as read" for an unread thread
+- **THEN** while the handler is held the thread's row shows a status whose name starts with "Marking as read"
+- **AND** after the release the status is gone and the thread is shown as read
+
+### Requirement: Rows and the header show progress text next to the spinner
+
+On the thread row, the folder row and the chat header, a pending indicator SHALL show its progress text as painted, `aria-hidden` text next to the spinner, without hovering. Several pending actions in one place SHALL show one spinner and the text of the one last in the place's fixed action order, not start order. Each SHALL keep a status named with its text. At every sidebar width, at least 28 px of the text SHALL show, inside the row and left of the nearby controls, without overlapping them.
+
+#### Scenario: Two pending actions on a thread row at the narrowest sidebar show one progress text inside the row
+
+- **WHEN** the sidebar is set to its narrowest width (200 px), main's pin and rename handlers are held, and the user clicks a thread row's Pin button, then renames that thread from its row menu, and hovers the row
+- **THEN** the row has a status named "Renaming..." and a status named "Pinning..."
+- **AND** the row shows exactly one spinner, which is visible and painted (a screenshot of its box differs from one taken with it hidden), and exactly one progress text, "Pinning..." (pin comes after rename in the fixed thread action order, so its text shows although the rename started later), which is painted and at least 28 px wide or as wide as the whole text
+- **AND** the text's left edge is at or right of the row's left edge, its right edge is at or left of the left edge of the row's action buttons, and the thread title is more than 0 px wide
+
+#### Scenario: A slowed project rename shows its progress text on the folder row
+
+- **WHEN** the sidebar is set to its narrowest width (200 px), threads are grouped by workspace, main's project rename handler is held, the user renames the project from its folder row menu, and the pointer is moved off the row by hovering the window's top bar
+- **THEN** the folder row shows visible text "Renaming..." inside its status, the status is named "Renaming...", and the text has `aria-hidden="true"`
+- **AND** the text is painted and at least 28 px wide or as wide as the whole text
+- **AND** the folder name is visible and more than 0 px wide, the row's "Run a script" and "New thread in <name>" buttons are hidden, and the text's right edge is at or left of the left edge of the row's "Workspace actions for <name>" button
+- **AND** when the user hovers the row, the "New thread in <name>" button is visible, the progress text is hidden, the status named "Renaming..." still shows a visible, painted spinner, and the status's right edge is at or left of the left edge of the "New thread in <name>" button
+- **AND** when the pointer is off the row again and keyboard focus enters the row's folder name button with Tab, the "New thread in <name>" button is visible and the progress text is hidden, and pressing Tab once more moves focus to the "New thread in <name>" button
+
+#### Scenario: A slowed header pin shows its progress text next to the thread menu
+
+- **WHEN** the sidebar is hidden, main's pin handler is held, and the user pins the open thread from the header's "Thread actions" menu
+- **THEN** the header shows visible text "Pinning..." inside its status, the status is named "Pinning...", and the text has `aria-hidden="true"`
+- **AND** the text is painted and at least 28 px wide or as wide as the whole text
+- **AND** the text's right edge is at or left of the left edge of the "Thread actions" button
+
+### Requirement: A model or thinking pick shows on its chip at once
+
+A model change ("Changing model...") or thinking change ("Changing thinking level...") of the open thread SHALL be one action per thread from the footer picker, `/model`, `/thinking` and the palette. Its chip SHALL show the new value within 150 ms, marked busy while the change is pending. The chips, the slash options and the composer SHALL stay usable, and a newer pick SHALL replace a pending one. A failed change SHALL show the old value, with its error under the composer.
+
+#### Scenario: A held model change shows at once and can be replaced, and a failed thinking change goes back
+
+- **WHEN** main's set-model handler is held and the user picks GPT-4o in the footer model picker of a thread on "openai:gpt-5"
+- **THEN** within 150 ms of the click the chip shows "openai:gpt-4o", it is enabled and has `aria-busy="true"`, and later the composer shows a status whose name starts with "Changing model"
+- **AND** while it is held the user can type a message, and the Send button is enabled
+- **WHEN** the user types "/model" and picks GPT-5 while the first change is held, and the handler is released
+- **THEN** the chip shows "openai:gpt-5" from the second pick on, it never shows "openai:gpt-4o" again, main's set-model handler has been called exactly twice, and main's state has "gpt-5" for the thread
+- **WHEN** main's thinking-level handler is held and set to fail with "forced thinking failure", the user types "/thinking" and picks another level, and the handler is released
+- **THEN** within 150 ms of the pick the thinking chip shows the new level
+- **AND** after release it shows the old level, and the alert area under the composer shows an alert containing "forced thinking failure"
+
+### Requirement: Settings that reload threads show their new value at once
+
+The controls for skills, extensions, skill commands, MCP servers, code mode, phone access, default model, default thinking level, enabled models and model scope SHALL show a new value within 150 ms and stay enabled while it is pending. A newer change SHALL replace a pending one. When the change fails, the control SHALL show main's value again together with the inline error.
+
+#### Scenario: Every other setting shows its new value at once and goes back on failure
+
+- **WHEN** for each of an extension switch, the skill commands switch, the code mode switch, an MCP server switch, the default model, the default thinking level, an enabled-model switch and, on macOS, the phone access switch, main's handler is held and set to fail with "forced setting failure", the user changes the control, and the handler is released
+- **THEN** for each, the control shows the new value within 150 ms of the change and is enabled while the handler is held
+- **AND** after release it shows the old value, and an alert containing "forced setting failure" is shown under its row
+
+#### Scenario: An MCP switch does not flip back before its list is read again
+
+- **WHEN** the user turns an MCP server off while main's list-servers handler is held, and main has saved the change
+- **THEN** the switch is off while the list is held and after it is released, and it is never shown on in between
+
+#### Scenario: Two quick changes to the enabled models keep both
+
+- **GIVEN** three models are enabled
+- **WHEN** main's enabled-models handler is held, the user turns off the first model and then the second, and the handler is released
+- **THEN** both switches are off while held and after release, and main's enabled patterns hold only the third model
+
+### Requirement: A thread stays out of every list while its archive runs
+
+From the moment main starts an archive until it ends, no window and no phone SHALL list a thread that the archive has not archived yet, also when the thread's run stops, its card closes, or a phone reconnects. If the archive fails part-way, the threads it already archived SHALL stay archived, and the others SHALL be listed again in every window and on the phone, with the error where the user clicked.
+
+#### Scenario: A thread with an open card stays gone while its archive runs
+
+- **WHEN** two windows list the threads "Keep me" and "Alpha", "Alpha" is the open thread of the first window and its run waits on an approval card, main starts each archive call 2 s late, main's slow archive step is held, and the user clicks the Archive button of the "Alpha" row in the first window and accepts the confirm question; a watcher in each window records on every frame whether an "Alpha" row is outside the Archived group
+- **THEN** in the first window the row is gone within 150 ms of the accepted question
+- **AND** while the slow step is held, the second window lists no "Alpha" row
+- **AND** after the step is released and main's state gives "Alpha" an `archivedAt` time, neither watcher has recorded the row again after it first left
+- **AND** the opened Archived group of each window lists an "Alpha" row
+
+#### Scenario: The phone does not list a thread whose archive runs
+
+- **WHEN** a phone is subscribed and lists the thread "Alpha" and the thread "Worker" that "Alpha" started, main's slow archive step is held, and the desktop window calls main's archive for "Alpha" (`archiveSession`)
+- **THEN** while the step is held, the phone gets a `state_change` that removes both threads
+- **AND** after the phone disconnects, connects again and subscribes while the step is still held, its `state_snapshot` has neither thread
+- **AND** after the step is released and "Alpha" is archived, no message to the phone has listed either thread again
+- **AND** in the state that main returns from that call, both threads have an `archivedAt` time and neither is marked `archivePending`
+
+#### Scenario: A failed archive lists the threads that are not archived again
+
+- **WHEN** two windows and a phone list "Alpha" and the thread "Worker" that "Alpha" started, main's slow archive step is held, the archive of "Alpha" itself is set to fail with "forced archive failure", the user archives "Alpha" in the first window, and the step is released after "Alpha" has left both windows and the phone
+- **THEN** both windows list "Alpha" outside the Archived group, and the phone gets a `state_change` that lists "Alpha"
+- **AND** "Worker" has an `archivedAt` time, and it is not listed outside the Archived group or on the phone
+- **AND** the first window shows an alert with "forced archive failure" directly under the "Alpha" row
+- **AND** no thread is marked `archivePending` in main's state
+
+### Requirement: The open thread says Stopping until its run ends
+
+Within 100 ms of Stop, the working line of the transcript and the status in the thread header SHALL say "Stopping..." instead of "Working...", as long as the core says the thread is stopping. During that time every Stop button of the thread SHALL be disabled. The message box SHALL stay usable.
+
+#### Scenario: A stopping thread says so at once, and a failed stop says Working again
+
+- **WHEN** a thread is running, main's stop handler is held and set to fail with "forced stop failure", and the user clicks "Stop run"
+- **THEN** `timeline-working` and `.chat-header__status` both read "Stopping..." at most 100 ms after the click, measured in the page from the click event to the change of the text
+- **AND** the "Stop run" button is disabled, and after Enter in the empty message box main has got one stop request
+- **AND** text typed in the message box stays there, and the button then reads "Send message" and is enabled
+- **WHEN** the text is removed and the handler is released
+- **THEN** both places read "Working" again, the "Stop run" button is enabled, and an alert under the composer contains "forced stop failure"
+- **WHEN** main's stop handler is held again without a failure, the user clicks "Stop run", and the handler is released
+- **THEN** no "Stopping..." and no `timeline-working` is shown, and the button is "Send message"
+
+#### Scenario: The Stop button shown while a task is prepared takes one click
+
+- **WHEN** an extension prepares a task while the thread runs, main's stop handler is held, and the user clicks the "Stop run" button next to "Preparing task"
+- **THEN** that button is disabled while the stop is held, and main has got one stop request
+- **AND** after the release the thread no longer runs, and the user's draft is still there

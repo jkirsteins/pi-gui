@@ -42,7 +42,49 @@ function gcRun(
   return { name, records: [startRecord, ...summaries], workload: { phases: [] } } as ReportRun;
 }
 
+function interactionRun(
+  name: string,
+  interactions: ReadonlyArray<{ name: string; duration: number }>,
+): ReportRun {
+  const records = interactions.map((interaction, index) => ({
+    type: "interaction",
+    at: startRecord.at + 100 * (index + 1),
+    windowId: 1,
+    name: interaction.name,
+    target: "composer",
+    duration: interaction.duration,
+    inputDelay: 10,
+    processing: 50,
+  })) as LagRecord[];
+  return { name, records: [startRecord, ...records], workload: { phases: [] } } as ReportRun;
+}
+
 test.describe("lag report", () => {
+  test("the report counts slow key presses and slow hovers per run", async () => {
+    const runA = interactionRun("run-a", [
+      { name: "keydown", duration: 120 },
+      { name: "keydown", duration: 200 },
+      { name: "keydown", duration: 400 },
+      { name: "pointerover", duration: 150 },
+      { name: "pointerover", duration: 300 },
+      { name: "keyup", duration: 500 },
+      { name: "mouseover", duration: 500 },
+    ]);
+    const runB = interactionRun("run-b", [{ name: "keydown", duration: 110 }]);
+    const runC = interactionRun("run-c", [{ name: "pointerover", duration: 130 }]);
+    const multi = await renderLagReport([runA, runB, runC]);
+    expect(multi).toContain("## Typing and hover");
+    expect(multi).toContain(
+      "| Run | Slow key presses | Key median ms | Slow hovers | Hover median ms |",
+    );
+    expect(multi).toContain("| run-a | 3 | 200 | 2 | 225 |");
+    expect(multi).toContain("| run-b | 1 | 110 | 0 | - |");
+    expect(multi).toContain("| run-c | 0 | - | 1 | 130 |");
+    const single = await renderLagReport([runA]);
+    expect(single).toContain("## Typing and hover");
+    expect(single).toContain("| run-a | 3 | 200 | 2 | 225 |");
+  });
+
   test("the report shows garbage collection in main", async () => {
     const single = await renderLagReport([
       {

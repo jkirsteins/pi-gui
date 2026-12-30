@@ -64,7 +64,8 @@ test.describe("lag workload runner", () => {
     expect(result.exitCode).toBe(0);
     const report = await readFile(join(out, "report.md"), "utf8");
     expect(report).toContain("Noisy: the machine was busy");
-    const rows = report.split("\n").filter((line) => /^\| run-\d /.test(line));
+    const runsTable = report.slice(report.indexOf("## Runs"), report.indexOf("## Extensions"));
+    const rows = runsTable.split("\n").filter((line) => /^\| run-\d /.test(line));
     expect(rows).toHaveLength(2);
     expect(rows.every((row) => row.includes("| noisy |"))).toBe(true);
   });
@@ -169,14 +170,18 @@ test.describe("lag workload runner", () => {
       expect(entry.heavy).toBe("export default function heavy() {}\n");
     }
     for (const run of ["run-1", "run-2"]) {
-      const workload = JSON.parse(await readFile(join(out, run, "workload.json"), "utf8"));
+      const workload = JSON.parse(await readFile(join(out, run, "workload.json"), "utf8")) as {
+        extensions: unknown;
+      };
       expect(workload.extensions).toEqual(["slow.ts", "heavy"]);
     }
     const plainOut = await newOut();
     expect((await runWorkload(options(plainOut))).exitCode).toBe(0);
     expect(seen.slice(2).every((entry) => entry.listing.length === 0)).toBe(true);
     for (const run of ["run-1", "run-2"]) {
-      const workload = JSON.parse(await readFile(join(plainOut, run, "workload.json"), "utf8"));
+      const workload = JSON.parse(await readFile(join(plainOut, run, "workload.json"), "utf8")) as {
+        extensions: unknown;
+      };
       expect(workload.extensions, run).toEqual([]);
     }
   });

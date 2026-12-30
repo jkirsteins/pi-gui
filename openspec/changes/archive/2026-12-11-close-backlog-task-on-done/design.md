@@ -81,7 +81,7 @@ The status "Done" is hard-coded. It is Backlog.md's default last status and the 
 In `plugins/lifecycle/extensions/lifecycle.ts`:
 
 - Import `ExtensionToolContext` from `@earendil-works/pi-coding-agent` and change the `ctx` parameter of `setStage` from `ExtensionContext` to `ExtensionToolContext`. The `set_stage` tool's `execute` already passes the tool context.
-- Inside `setStage`, after `report.push(\`Stage is now ${target}.\`)` and the `endingReason` line, and before the `signalsTaskDone` block, add:
+- Inside `setStage`, after `report.push(\`Stage is now ${target}.\`)`and the`endingReason`line, and before the`signalsTaskDone` block, add:
 
 ```ts
 if (target === "done") {

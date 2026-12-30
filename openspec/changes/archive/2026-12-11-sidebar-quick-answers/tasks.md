@@ -47,14 +47,14 @@ Findings from "Review of PR #87" in `.pi/task/review-log.md` (reviewed at `bdc3a
   3. The existing poll that model input `at(1)` equals `{ role: "user", text: APPROVAL }`.
   4. `await releaseReply()`, then `await expect.poll(async () => (await pendingDialogIds(window)).filter((id) => id !== answeredId).length).toBe(1)`: the lead's new merge card has arrived, well after every effect of the click.
   5. `await expectNewThreadScreen(window)` and `await expect(window.getByTestId("new-thread-composer")).toBeVisible()`. A row open caused by the click would have shown the Threads screen by now.
-  Keep the row click and the last two checks as they are. The scenario text stays.
+     Keep the row click and the last two checks as they are. The scenario text stays.
 
 - [x] R1.4 Finding 4 (group may be on the wrong row). Every check that a group is shown, and every click on a quick-answer button, uses `groupUnderRow`, plus `await expect(quickAnswer).toHaveCount(1)`:
   - Merge test: `await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION)` replaces `expect(quickAnswer).toBeVisible()`; the button text check, the bounding boxes and the "Merge" click use `groupUnderRow`.
   - Archive test: `await expect(groupUnderRow).toHaveAccessibleName(ARCHIVE_QUESTION)`; the button text check and the "Archive task" click use `groupUnderRow`.
   - Switch test: the last check becomes `await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION)` plus the count of 1.
   - Hidden test: the two "visible" checks become the same pair.
-  Checks that no group exists keep the sidebar-wide `quickAnswer`. The scenario texts already say "under the lead's row" and stay.
+    Checks that no group exists keep the sidebar-wide `quickAnswer`. The scenario texts already say "under the lead's row" and stay.
 
 - [x] R1.5 Finding 5 (collapsed-folder guard is never exercised). Rewrite the middle of the test "the quick answer is hidden for the open thread and in a collapsed folder". After `openNewThread` and the check that the group is under the row:
   1. Hover `row` and click its button whose name starts with "Pin " (`row.getByRole("button", { name: /^Pin / })`). Wait until the lead's `pinnedAt` is set in `getDesktopState`.
@@ -63,7 +63,7 @@ Findings from "Review of PR #87" in `.pi/task/review-log.md` (reviewed at `bdc3a
   4. Expect `window.locator(`.workspace-group[data-workspace-id="${lead.workspaceId}"] .session-row[data-session-id="${lead.sessionId}"]`)` to have count 1 and to contain a status whose name starts with "Unpinning" (`getByRole("status", { name: /^Unpinning/ })`), and expect `quickAnswer` to have count 0. This is the row listed in a collapsed folder because of its action feedback, the case `hideQuickAnswer` exists for. Follow "an unpinned thread in a collapsed folder keeps a row for its feedback" in `apps/desktop/tests/core/responsive-actions.spec.ts`.
   5. `await releaseMainIpc(harness, desktopIpc.setSessionPinned)`; expect `row` to have count 0 and `quickAnswer` to have count 0.
   6. Expand the folder as today and expect the group under the row (R1.4 pair).
-  Keep the opening checks and the final row-click checks. Check that the test fails when `hideQuickAnswer={collapsed}` is removed from `WorkspaceFolderContent`, then put it back. This changes scenario 4's wording (see the report to the lead).
+     Keep the opening checks and the final row-click checks. Check that the test fails when `hideQuickAnswer={collapsed}` is removed from `WorkspaceFolderContent`, then put it back. This changes scenario 4's wording (see the report to the lead).
 
 - [x] R1.6 Run the five tests of the spec file (the four scenarios plus R1.2's), then `merge-card.spec.ts`, `archive-finished-task.spec.ts` and `responsive-actions.spec.ts` with the runner command, and `pnpm --filter @pi-gui/desktop run typecheck`. Run the spec file 3 times in a row (`--repeat-each 3`). All must pass.
 

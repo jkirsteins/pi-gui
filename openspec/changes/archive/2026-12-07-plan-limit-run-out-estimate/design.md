@@ -7,10 +7,12 @@ We surveyed TokenEater, CodexBar, ccusage and Claude-Code-Usage-Monitor. The use
 ## Goals / Non-Goals
 
 **Goals:**
+
 - A run-out time per limit from a single reading, with a clear "before reset" or "lasts until reset" answer.
 - Pure, unit-tested estimate logic; the card only formats it.
 
 **Non-Goals:**
+
 - Storing readings, historical weekly profiles, run-out probability, workweek schedules (backlog ideas).
 - Changing how headers are parsed or what the driver reports.
 

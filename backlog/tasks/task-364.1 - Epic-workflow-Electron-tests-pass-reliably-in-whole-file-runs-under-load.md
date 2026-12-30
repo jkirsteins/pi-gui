@@ -4,7 +4,10 @@ title: Epic-workflow Electron tests pass reliably in whole-file runs under load
 status: To Do
 assignee: []
 created_date: '2026-12-14T10:22:32Z'
-labels: []
+updated_date: '2026-12-16T09:18:46Z'
+labels:
+  - desktop
+  - testing
 dependencies: []
 references:
   - https://github.com/jkirsteins/pi-gui/pull/132

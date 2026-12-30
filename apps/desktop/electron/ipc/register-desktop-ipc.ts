@@ -1,12 +1,15 @@
 import { getActiveLagProbe } from "../diagnostics/lag-probe-active";
 import { ingestRendererBatch } from "../diagnostics/lag-probe";
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import os from "node:os";
 import path from "node:path";
+import { inspectNewProjectTarget } from "../workspace/new-project";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { PromptRefineResult } from "../../contracts/prompt-refine";
 import type {
   ComposerAttachment,
   DesktopAppState,
+  PhonePairingCode,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
 import { ComposerAttachmentLimitError } from "../../contracts/composer-attachments";
@@ -42,7 +45,6 @@ import {
   expectBoolean,
   expectComposerAttachments,
   expectCreateSessionInput,
-  expectCreateWorktreeInput,
   expectCustomProviderConfig,
   expectCustomProviderProbeInput,
   expectForkThreadInput,
@@ -58,17 +60,25 @@ import {
   expectNonEmptyString,
   expectNotificationPreferences,
   expectPhoneAccessEnabled,
+  expectPairingId,
+  expectPhoneKey,
+  expectRemoteRelayUrl,
   expectTurnSlotSettings,
   expectOptionalDeliverOptions,
+  expectOptionalNonEmptyString,
   expectOptionalString,
   expectOptionalThinkingLevel,
   expectRemoveWorktreeInput,
   expectSendChildThreadFollowUpInput,
   expectSaveTaskWorkbenchTemplateInput,
+  expectSentDraft,
   expectSessionTarget,
   expectRecord,
   expectSetChildSupervisionLoopInput,
+  expectOptionalBilling,
   expectStartThreadInput,
+  expectCreateProjectInput,
+  expectNewProjectTargetRequest,
   expectCreateScheduledTaskInput,
   expectUpdateScheduledTaskInput,
   expectString,
@@ -80,6 +90,9 @@ import {
   expectThinkingLevel,
   expectWorkspaceFileListOptions,
   expectExtensionActionRequest,
+  expectDecisionPick,
+  expectDecisionType,
+  expectDecisionValue,
 } from "./request-validation";
 import { runExtensionAction, type AppOperationHost } from "../extensions/app-operations";
 
@@ -104,8 +117,9 @@ type WorkspaceOwner = Pick<
   | "hideWorkspaceIcon"
   | "detectWorkspaceIcon"
   | "reorderWorkspaces"
-  | "createWorktree"
   | "removeWorktree"
+  | "selectThreadStart"
+  | "dismissThreadStart"
   | "getWorkspacePath"
   | "getWorkspaceRecords"
 >;
@@ -119,6 +133,8 @@ type ConversationOwner = Pick<
   | "resumeThread"
   | "pauseAllThreads"
   | "resumeAllThreads"
+  | "leaveMergeQueue"
+  | "resumeMergeLane"
   | "selectSession"
   | "renameSession"
   | "archiveSession"
@@ -127,6 +143,8 @@ type ConversationOwner = Pick<
   | "setSessionPinned"
   | "createSession"
   | "startThread"
+  | "createProject"
+  | "getNewProjectDefaultBaseFolder"
   | "forkThread"
   | "cancelCurrentRun"
   | "restartRuntime"
@@ -137,6 +155,7 @@ type ConversationOwner = Pick<
   | "removeQueuedComposerMessage"
   | "steerQueuedComposerMessage"
   | "updateComposerDraft"
+  | "clearAnsweredComposerDraft"
   | "submitComposer"
   | "composerSubmitNeedsSenderView"
   | "runExtensionCommand"
@@ -147,6 +166,7 @@ type ConversationOwner = Pick<
   | "answerQuestionCard"
   | "setSessionModel"
   | "setSessionThinkingLevel"
+  | "setSessionDefault"
   | "withError"
 >;
 
@@ -184,6 +204,7 @@ type SettingsOwner = Pick<
   | "loginProvider"
   | "logoutProvider"
   | "setProviderApiKey"
+  | "removeProviderApiKey"
   | "setEnableSkillCommands"
   | "listCustomProviders"
   | "setCustomProvider"
@@ -201,18 +222,32 @@ type SettingsOwner = Pick<
   | "setTurnSlotSettings"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
+  | "setQuickAnswers"
+  | "setLeadDecisionDefault"
+  | "setThreadLeadDecision"
   | "setPhoneAccessEnabled"
+  | "setRemoteRelayUrl"
   | "getSkillFilePath"
   | "getExtensionFilePath"
 >;
+
+type PhonePairingOwner = {
+  createPairing(): Promise<{ payload: string; expiresInMs: number; phoneId: string }>;
+  cancelPairing(phoneId: string): void;
+  confirmPhone(key: string): void;
+  revokePhone(key: string): void;
+};
 
 type McpOwner = Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn" | "signOut">;
 type ClaudeCodeOwner = Pick<ClaudeCodeCheck, "get" | "check">;
 type McpCardOwner = Pick<DesktopAppStore, "runMcpCardAction">;
 
+import type { IntentOfThread } from "../../contracts/thread-intent";
+
 export interface DesktopIpcOwners {
   readonly state: StateOwner;
   readonly workbench: WorkbenchOwner;
+  readonly threadIntent: { read(ref: SessionRef): Promise<IntentOfThread> };
   readonly review: ReviewRequestsOwner;
   readonly backlog: BacklogRequestsOwner;
   readonly extensionViews: DesktopExtensionViewOwner;
@@ -222,6 +257,7 @@ export interface DesktopIpcOwners {
   readonly scheduledTasks: ScheduledTaskOwner;
   readonly scriptRuns: ScriptRunsOwner;
   readonly settings: SettingsOwner;
+  readonly phonePairing: PhonePairingOwner;
   readonly mcp: McpOwner;
   readonly mcpCards: McpCardOwner;
   readonly claudeCode: ClaudeCodeOwner;
@@ -250,6 +286,7 @@ export interface DesktopIpcCapabilities {
   readonly setTerminalFocused: (webContentsId: number, focused: boolean) => void;
   readonly setSidePanelFocused: (webContentsId: number, focused: boolean) => void;
   readonly setTransparency: (enabled: boolean) => void;
+  readonly pickNewProjectBaseFolder: (window: BrowserWindow) => Promise<string | undefined>;
   readonly pickComposerAttachments: (
     window: BrowserWindow,
     existing?: readonly ComposerAttachment[],
@@ -313,6 +350,9 @@ export function registerDesktopIpc({
     desktopIpc.saveTaskWorkbenchTemplate,
     expectSaveTaskWorkbenchTemplateInput,
     (input, request) => workbench.save(trackWorkbenchSender(request.contents), input),
+  );
+  handleMainFrame(desktopIpc.getThreadIntent, expectSessionTarget, (target) =>
+    owners.threadIntent.read(target),
   );
   const run = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
     withActionErrorScope(
@@ -491,9 +531,6 @@ export function registerDesktopIpc({
       return workspacePath ? capabilities.getBaseSync(workspacePath, fetch) : null;
     },
   );
-  ipcMain.handle(desktopIpc.createWorktree, (event, rawInput: unknown) =>
-    run(event, () => owners.workspace.createWorktree(expectCreateWorktreeInput(rawInput))),
-  );
   ipcMain.handle(desktopIpc.removeWorktree, (event, rawInput: unknown) =>
     run(event, () => owners.workspace.removeWorktree(expectRemoveWorktreeInput(rawInput))),
   );
@@ -555,6 +592,14 @@ export function registerDesktopIpc({
     const runId = expectNonEmptyString(rawRunId, "runId");
     return run(event, () => owners.scriptRuns.selectScriptRun(runId));
   });
+  ipcMain.handle(desktopIpc.selectThreadStart, (event, rawStartId: unknown) => {
+    const startId = expectNonEmptyString(rawStartId, "startId");
+    return run(event, () => owners.workspace.selectThreadStart(startId));
+  });
+  ipcMain.handle(desktopIpc.dismissThreadStart, (event, rawStartId: unknown) => {
+    const startId = expectNonEmptyString(rawStartId, "startId");
+    return run(event, () => owners.workspace.dismissThreadStart(startId));
+  });
   ipcMain.handle(
     desktopIpc.setProjectScriptPinned,
     (event, rawWorkspaceId: unknown, rawScriptId: unknown, rawPinned: unknown) => {
@@ -612,8 +657,9 @@ export function registerDesktopIpc({
       rawSessionId: unknown,
       rawProvider: unknown,
       rawModel: unknown,
+      rawBilling: unknown,
     ) =>
-      run(event, () =>
+      immediate(event, () =>
         owners.conversation.setSessionModel(
           {
             workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
@@ -621,6 +667,7 @@ export function registerDesktopIpc({
           },
           expectNonEmptyString(rawProvider, "provider"),
           expectNonEmptyString(rawModel, "modelId"),
+          expectOptionalBilling(rawBilling, "billing"),
         ),
       ),
   );
@@ -648,7 +695,7 @@ export function registerDesktopIpc({
   ipcMain.handle(
     desktopIpc.setSessionThinkingLevel,
     (event, rawWorkspaceId: unknown, rawSessionId: unknown, thinkingLevel: unknown) =>
-      run(event, () =>
+      immediate(event, () =>
         owners.conversation.setSessionThinkingLevel(
           {
             workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
@@ -657,6 +704,20 @@ export function registerDesktopIpc({
           expectThinkingLevel(thinkingLevel),
         ),
       ),
+  );
+  ipcMain.handle(
+    desktopIpc.setSessionDefault,
+    (event, rawWorkspaceId: unknown, rawSessionId: unknown, picker: unknown) =>
+      immediate(event, () => {
+        if (picker !== "model" && picker !== "effort") throw new Error("Unknown picker");
+        return owners.conversation.setSessionDefault(
+          {
+            workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+            sessionId: expectNonEmptyString(rawSessionId, "sessionId"),
+          },
+          picker,
+        );
+      }),
   );
   ipcMain.handle(
     desktopIpc.loginProvider,
@@ -689,6 +750,16 @@ export function registerDesktopIpc({
           expectNonEmptyString(rawWorkspaceId, "workspaceId"),
           expectNonEmptyString(rawProviderId, "providerId"),
           expectString(rawApiKey, "apiKey"),
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.removeProviderApiKey,
+    (event, rawWorkspaceId: unknown, rawProviderId: unknown) =>
+      run(event, () =>
+        owners.settings.removeProviderApiKey(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectNonEmptyString(rawProviderId, "providerId"),
         ),
       ),
   );
@@ -886,15 +957,17 @@ export function registerDesktopIpc({
   ipcMain.handle(
     desktopIpc.answerQuestionCard,
     (event, rawWorkspaceId: unknown, rawSessionId: unknown, rawAnswer: unknown) =>
-      immediate(event, () =>
-        owners.conversation.answerQuestionCard(
+      immediate(event, () => {
+        const answer = expectCardAnswer(rawAnswer);
+        return owners.conversation.answerQuestionCard(
           {
             workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
             sessionId: expectNonEmptyString(rawSessionId, "sessionId"),
           },
-          expectCardAnswer(rawAnswer),
-        ),
-      ),
+          answer,
+          answer.withAttachments ? windows.targetForSender(event.sender) : undefined,
+        );
+      }),
   );
   ipcMain.handle(desktopIpc.setNotificationPreferences, (event, rawPreferences: unknown) =>
     run(event, () =>
@@ -926,6 +999,14 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.resumeAllThreads, (event) =>
     run(event, () => owners.conversation.resumeAllThreads()),
   );
+  ipcMain.handle(desktopIpc.leaveMergeQueue, (event, rawTarget: unknown) => {
+    const target = expectSessionTarget(rawTarget);
+    return run(event, () => owners.conversation.leaveMergeQueue(target));
+  });
+  ipcMain.handle(desktopIpc.resumeMergeLane, (event, rawLane: unknown) => {
+    if (typeof rawLane !== "string" || !rawLane) throw new Error("Invalid merge lane");
+    return run(event, () => owners.conversation.resumeMergeLane(rawLane));
+  });
   ipcMain.handle(desktopIpc.setIntegratedTerminalShell, (event, rawShellPath: unknown) =>
     run(event, () =>
       owners.settings.setIntegratedTerminalShell(expectString(rawShellPath, "shellPath")),
@@ -941,9 +1022,89 @@ export function registerDesktopIpc({
     });
   });
 
+  ipcMain.handle(desktopIpc.setQuickAnswers, (event, rawOn: unknown) => {
+    const on = expectBoolean(rawOn, "on");
+    return run(event, () => owners.settings.setQuickAnswers(on));
+  });
+
+  ipcMain.handle(
+    desktopIpc.setLeadDecisionDefault,
+    (event, rawWorkspaceId: unknown, rawType: unknown, rawValue: unknown) => {
+      const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+      const type = expectDecisionType(rawType);
+      const value = expectDecisionValue(rawValue);
+      return run(event, () => owners.settings.setLeadDecisionDefault(workspaceId, type, value));
+    },
+  );
+
+  ipcMain.handle(
+    desktopIpc.setThreadLeadDecision,
+    (event, rawTarget: unknown, rawType: unknown, rawPick: unknown) => {
+      const target = expectSessionTarget(rawTarget);
+      const type = expectDecisionType(rawType);
+      const pick = expectDecisionPick(rawPick);
+      return run(event, () => owners.settings.setThreadLeadDecision(target, type, pick));
+    },
+  );
+
   ipcMain.handle(desktopIpc.setPhoneAccessEnabled, (event, rawEnabled: unknown) => {
     const enabled = expectPhoneAccessEnabled(rawEnabled);
     return run(event, () => owners.settings.setPhoneAccessEnabled(enabled));
+  });
+
+  ipcMain.handle(desktopIpc.setRemoteRelayUrl, (event, rawUrl: unknown) => {
+    const url = expectRemoteRelayUrl(rawUrl);
+    return run(event, () => owners.settings.setRemoteRelayUrl(url));
+  });
+  const pairingWindows = new Map<Electron.WebContents, { ids: Set<string>; epoch: number }>();
+  const cancelWindowCodes = (sender: Electron.WebContents) => {
+    const entry = pairingWindows.get(sender);
+    if (!entry) return;
+    entry.epoch += 1;
+    for (const id of entry.ids) owners.phonePairing.cancelPairing(id);
+    entry.ids.clear();
+  };
+  const pairingWindow = (sender: Electron.WebContents) => {
+    let entry = pairingWindows.get(sender);
+    if (!entry) {
+      entry = { ids: new Set(), epoch: 0 };
+      pairingWindows.set(sender, entry);
+      sender.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+        if (isMainFrame && !isInPlace) cancelWindowCodes(sender);
+      });
+      sender.once("destroyed", () => {
+        cancelWindowCodes(sender);
+        pairingWindows.delete(sender);
+      });
+    }
+    return entry;
+  };
+  ipcMain.handle(desktopIpc.createPhonePairing, async (event): Promise<PhonePairingCode> => {
+    windows.windowForSender(event.sender);
+    const sender = event.sender;
+    const entry = pairingWindow(sender);
+    const epoch = entry.epoch;
+    const { payload, expiresInMs, phoneId } = await owners.phonePairing.createPairing();
+    if (entry.epoch !== epoch || sender.isDestroyed()) {
+      owners.phonePairing.cancelPairing(phoneId);
+      throw new Error("The window closed or reloaded");
+    }
+    entry.ids.add(phoneId);
+    return { payload, expiresAt: Date.now() + expiresInMs, id: phoneId };
+  });
+  ipcMain.handle(desktopIpc.cancelPhonePairing, (event, rawId: unknown) => {
+    windows.windowForSender(event.sender);
+    const id = expectPairingId(rawId);
+    pairingWindows.get(event.sender)?.ids.delete(id);
+    owners.phonePairing.cancelPairing(id);
+  });
+  ipcMain.handle(desktopIpc.confirmPhone, (event, rawKey: unknown) => {
+    windows.windowForSender(event.sender);
+    owners.phonePairing.confirmPhone(expectPhoneKey(rawKey));
+  });
+  ipcMain.handle(desktopIpc.revokePhone, (event, rawKey: unknown) => {
+    windows.windowForSender(event.sender);
+    owners.phonePairing.revokePhone(expectPhoneKey(rawKey));
   });
 
   registerTerminalIpc(windows, capabilities);
@@ -971,6 +1132,21 @@ export function registerDesktopIpc({
     }
     return run(event, () => owners.conversation.startThread(input));
   });
+  ipcMain.handle(desktopIpc.getNewProjectDefaults, async (event) => {
+    windows.windowForSender(event.sender);
+    return { baseFolder: await owners.conversation.getNewProjectDefaultBaseFolder(os.homedir()) };
+  });
+  ipcMain.handle(desktopIpc.inspectNewProjectTarget, (event, raw: unknown) => {
+    windows.windowForSender(event.sender);
+    const { baseFolder, name } = expectNewProjectTargetRequest(raw);
+    return inspectNewProjectTarget(baseFolder, name);
+  });
+  ipcMain.handle(desktopIpc.pickNewProjectBaseFolder, (event) =>
+    capabilities.pickNewProjectBaseFolder(senderWindow(windows, event)),
+  );
+  ipcMain.handle(desktopIpc.createProject, (event, rawInput: unknown) =>
+    run(event, () => owners.conversation.createProject(expectCreateProjectInput(rawInput))),
+  );
   ipcMain.handle(desktopIpc.forkThread, (event, rawInput: unknown) =>
     run(event, () => owners.conversation.forkThread(expectForkThreadInput(rawInput))),
   );
@@ -1151,7 +1327,7 @@ export function registerDesktopIpc({
   const composerSendOrder = new ComposerSendOrder();
   ipcMain.handle(
     desktopIpc.updateComposerDraft,
-    (event, rawDraft: unknown, rawTarget: unknown, rawStamp: unknown) => {
+    (event, rawDraft: unknown, rawTarget: unknown, rawStamp: unknown, rawEdited: unknown) => {
       // A debounced write can arrive after the window selected another task, so it names its own.
       const target = expectSessionTarget(rawTarget);
       const stamp = expectOptionalComposerSendStamp(rawStamp);
@@ -1165,10 +1341,21 @@ export function registerDesktopIpc({
               owners.conversation.updateComposerDraft(
                 target,
                 expectString(rawDraft, "composerDraft"),
+                expectOptionalNonEmptyString(rawEdited, "editedMessageId"),
               ),
             ),
       );
     },
+  );
+  ipcMain.handle(
+    desktopIpc.clearAnsweredComposerDraft,
+    (event, rawTarget: unknown, rawSent: unknown) =>
+      run(event, () =>
+        owners.conversation.clearAnsweredComposerDraft(
+          expectSessionTarget(rawTarget),
+          expectSentDraft(rawSent),
+        ),
+      ),
   );
   ipcMain.handle(
     desktopIpc.submitComposer,

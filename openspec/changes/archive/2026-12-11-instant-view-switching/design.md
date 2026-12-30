@@ -71,7 +71,10 @@ export function createViewSwitch(deps: {
   readonly runStateAction: RunStateAction;
   readonly setActiveView: (view: AppView) => Promise<DesktopAppState>;
 }): SwitchView;
-export function useViewSwitch(api: PiDesktopApi | undefined, runStateAction: RunStateAction): SwitchView;
+export function useViewSwitch(
+  api: PiDesktopApi | undefined,
+  runStateAction: RunStateAction,
+): SwitchView;
 ```
 
 `createViewSwitch` keeps `newest: { view } | undefined`, the newest switch that is still pending. A switch to `newest.view` returns at once and sends nothing (the `action-feedback` rule that a pending action runs once). Otherwise it sets `newest` to a new object for this view and calls `runStateAction({ key: ACTIVE_VIEW_KEY, label: "", replacePending: true, optimistic: activeViewPatch(view), run: () => deps.setActiveView(view) })`. When that promise settles and `newest` is still this object, it sets `newest` to `undefined`. A switch while nothing is pending always sends, as today.

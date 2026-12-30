@@ -9,6 +9,8 @@ export interface ScriptedChatMessage {
 export interface ScriptedChatRequest {
   readonly messages: readonly ScriptedChatMessage[];
   readonly toolNames: readonly string[];
+  /** Each tool's parameter schema, by tool name. */
+  readonly toolParameters: Readonly<Record<string, unknown>>;
   /** The session the request belongs to, as pi sends it (header or prompt cache key). */
   readonly sessionId?: string;
 }
@@ -83,7 +85,7 @@ export async function startScriptedOpenAiServer(
     async function answer(): Promise<void> {
       const payload = JSON.parse(body) as {
         messages?: { role: string; content: unknown }[];
-        tools?: { function?: { name?: string } }[];
+        tools?: { function?: { name?: string; parameters?: unknown } }[];
         prompt_cache_key?: string;
       };
       const header = (name: string) => {
@@ -102,6 +104,11 @@ export async function startScriptedOpenAiServer(
         })),
         toolNames: (payload.tools ?? []).flatMap((tool) =>
           tool.function?.name ? [tool.function.name] : [],
+        ),
+        toolParameters: Object.fromEntries(
+          (payload.tools ?? []).flatMap((tool) =>
+            tool.function?.name ? [[tool.function.name, tool.function.parameters]] : [],
+          ),
         ),
         ...(sessionId ? { sessionId } : {}),
       };

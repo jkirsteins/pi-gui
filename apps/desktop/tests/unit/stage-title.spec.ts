@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { splitStageTitle } from "../../contracts/stage-title";
+import type { PullRequestRecord, PullRequestState } from "../../contracts/pull-requests";
+import { shownStage, splitStageTitle } from "../../contracts/stage-title";
 
 test("a lead thread's stage tag is split from its title", () => {
   expect(splitStageTitle("[Build] check-specs command")).toEqual({
@@ -73,4 +74,59 @@ test("backlog task ids are split out of lead, worker and plain titles", () => {
     title: "check-specs command",
   });
   expect(splitStageTitle("Implementer: Fix x")).toEqual({ title: "Implementer: Fix x" });
+});
+
+test("ci tag is split off as merge", () => {
+  expect(splitStageTitle("[CI] Ship it")).toEqual({
+    stage: "Merge",
+    ciPending: true,
+    title: "Ship it",
+  });
+  expect(splitStageTitle("[CI] TASK-9: Ship it")).toEqual({
+    stage: "Merge",
+    ciPending: true,
+    backlogTask: "TASK-9",
+    title: "Ship it",
+  });
+  expect(splitStageTitle("[Merge] Ship it")).toEqual({ stage: "Merge", title: "Ship it" });
+  expect(splitStageTitle("[CIX] Ship it")).toEqual({ title: "[CIX] Ship it" });
+});
+
+test("a merged pull request shows the merged stage", () => {
+  const pr = (state: PullRequestState): PullRequestRecord => ({
+    url: "https://github.com/acme/widgets/pull/1",
+    repository: "acme/widgets",
+    number: 1,
+    state,
+  });
+  for (const stage of ["Merge", "Ready", "Review"] as const) {
+    expect(shownStage(stage, [pr("merged")])).toBe("Merged");
+  }
+  expect(shownStage("Merge", [pr("closed"), pr("merged")])).toBe("Merged");
+  expect(shownStage("Merge", [pr("merged"), pr("closed")])).toBe("Merged");
+  expect(shownStage("Merge", undefined)).toBe("Merge");
+  expect(shownStage("Merge", [])).toBe("Merge");
+  for (const state of ["open", "draft", "closed"] as const) {
+    expect(shownStage("Merge", [pr(state)])).toBe("Merge");
+  }
+  for (const stage of ["Done", "Merged", "Closed"] as const) {
+    expect(shownStage(stage, [pr("merged")])).toBe(stage);
+  }
+  expect(shownStage(undefined, [pr("merged")])).toBeUndefined();
+});
+
+test("a task in the merge queue shows the stage Queued until it is finished", () => {
+  expect(shownStage("Ready", [], true)).toBe("Queued");
+  expect(shownStage("Merge", undefined, true)).toBe("Queued");
+  expect(shownStage("Ready", [], false)).toBe("Ready");
+  expect(shownStage("Ready", [])).toBe("Ready");
+  expect(shownStage("Merged", [], true)).toBe("Merged");
+  expect(shownStage(undefined, [], true)).toBeUndefined();
+  expect(
+    shownStage(
+      "Ready",
+      [{ url: "https://github.com/a/b/pull/1", repository: "a/b", number: 1, state: "merged" }],
+      true,
+    ),
+  ).toBe("Merged");
 });

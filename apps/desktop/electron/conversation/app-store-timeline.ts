@@ -1,4 +1,4 @@
-import { isCardEntryItem, sessionKey } from "@pi-gui/session-driver";
+import { isCardEntryItem, isShellMessage, sessionKey } from "@pi-gui/session-driver";
 import type {
   SessionTranscriptItem,
   SessionTranscriptPin,
@@ -82,6 +82,7 @@ export function appendUserMessage(
   text: string,
   attachments: NonNullable<Extract<TranscriptMessage, { kind: "message" }>["attachments"]> = [],
   sentFrom?: "phone",
+  messageId?: string,
 ): string {
   const key = sessionKey(sessionRef);
   const transcript = [...(transcriptCache.get(key) ?? [])];
@@ -89,7 +90,11 @@ export function appendUserMessage(
     attachments.length > 0
       ? makeTranscriptMessageWithAttachments("user", text, attachments)
       : makeTranscriptMessage("user", text);
-  const message = sentFrom ? { ...row, sentFrom } : row;
+  const message = {
+    ...row,
+    ...(sentFrom ? { sentFrom } : {}),
+    ...(messageId ? { messageId } : {}),
+  };
   transcript.push(message);
   transcriptCache.set(key, transcript);
   return message.id;
@@ -110,6 +115,7 @@ export function appendQueuedUserMessage(
   const nextMessage = {
     kind: "message" as const,
     id: message.id,
+    messageId: message.id,
     role: "user" as const,
     text: message.text,
     createdAt: message.createdAt,
@@ -227,6 +233,8 @@ export function applyTimelineEvent(
       }
       break;
     case "queuedMessageStarted":
+      // A shell command shows as its own item, not as a user message.
+      if (isShellMessage(event.message)) return;
       state.pendingAssistantMessageBySession.delete(key);
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
       appendQueuedUserMessage(transcriptCache, event.sessionRef, event.message);
@@ -271,7 +279,7 @@ export function applyTimelineEvent(
         undefined,
         "running",
         undefined,
-        event.text ?? progressLabel(event.progress),
+        latestLine(event.text) ?? progressLabel(event.progress),
       );
       break;
     case "toolFinished":
@@ -487,6 +495,15 @@ function toolLabel(toolName: string, input: unknown): string {
     return detail ? `Explored ${detail}` : `Explored files with ${toolName}`;
   }
   return detail ? `Ran ${toolName}: ${detail}` : `Ran ${toolName}`;
+}
+
+function latestLine(text: string | undefined): string | undefined {
+  const line = text
+    ?.split("\n")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .at(-1);
+  return line ? truncate(line) : undefined;
 }
 
 function progressLabel(progress: number | undefined): string | undefined {

@@ -14,14 +14,14 @@ The lag probe (`apps/desktop/electron/diagnostics/lag-probe*.ts`) starts in the 
 
 Spike: `/tmp/lag-spike-255/` (outside the worktree). A Node launcher took `Date.now()` right before spawning Electron 37.10.3 (the repo's version), and the Electron main script printed each candidate as an offset from that moment. Three runs on macOS; the third run also busy-waited 1500 ms in module code before ready.
 
-| Candidate | Run 1 | Run 2 | Run 3 (1500 ms module work) |
-| --- | --- | --- | --- |
-| `process.getCreationTime()` in main | 1 ms | 1 ms | 1 ms |
-| `app.getAppMetrics()` Browser `creationTime` | 1 ms | 1 ms | 1 ms |
-| `performance.timeOrigin` | 77 ms | 42 ms | 42 ms |
-| `Date.now() - process.uptime() * 1000` | 262 ms | 120 ms | 125 ms |
-| first line of `main.js` runs | 384 ms | 174 ms | 178 ms |
-| app ready | 460 ms | 228 ms | 1728 ms |
+| Candidate                                    | Run 1  | Run 2  | Run 3 (1500 ms module work) |
+| -------------------------------------------- | ------ | ------ | --------------------------- |
+| `process.getCreationTime()` in main          | 1 ms   | 1 ms   | 1 ms                        |
+| `app.getAppMetrics()` Browser `creationTime` | 1 ms   | 1 ms   | 1 ms                        |
+| `performance.timeOrigin`                     | 77 ms  | 42 ms  | 42 ms                       |
+| `Date.now() - process.uptime() * 1000`       | 262 ms | 120 ms | 125 ms                      |
+| first line of `main.js` runs                 | 384 ms | 174 ms | 178 ms                      |
+| app ready                                    | 460 ms | 228 ms | 1728 ms                     |
 
 Result: `process.getCreationTime()` in main gives the OS process start time to about 1 ms. `performance.timeOrigin` and `process.uptime()` start later, when Node starts inside Electron, so they miss Electron's own start. Decision: `processStartAt = process.getCreationTime() ?? performance.timeOrigin` in main. The fallback exists only because the Electron type is `number | null`; on macOS and Linux Electron reads the OS value.
 
@@ -42,7 +42,12 @@ Open risk: the spike ran on macOS only. CI runs core tests on Linux under Xvfb. 
 In `lag-probe-format.ts`:
 
 ```ts
-export const LAG_MAIN_MILESTONES = ["app-ready", "store-ready", "window-created", "window-shown"] as const;
+export const LAG_MAIN_MILESTONES = [
+  "app-ready",
+  "store-ready",
+  "window-created",
+  "window-shown",
+] as const;
 export const LAG_RENDERER_MILESTONES = ["first-paint", "first-state", "first-transcript"] as const;
 export type LagMainMilestone = (typeof LAG_MAIN_MILESTONES)[number];
 export type LagRendererMilestone = (typeof LAG_RENDERER_MILESTONES)[number];
@@ -76,8 +81,12 @@ In `lag-probe-active.ts`, two helpers with no work when the probe is off:
 
 ```ts
 const NOOP = () => undefined;
-export function milestone(name: LagMainMilestone): void { active?.milestone(name); }
-export function beginSection(tag: string): () => void { return active ? active.beginSpan(tag) : NOOP; }
+export function milestone(name: LagMainMilestone): void {
+  active?.milestone(name);
+}
+export function beginSection(tag: string): () => void {
+  return active ? active.beginSpan(tag) : NOOP;
+}
 ```
 
 In `lag-probe.ts`:

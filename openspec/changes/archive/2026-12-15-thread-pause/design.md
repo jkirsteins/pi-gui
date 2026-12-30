@@ -30,15 +30,15 @@ session.agent.finishTurn = async (turn, signal) => {
 
 Results (`node /tmp/pause-spike/spike.mjs` and `node /tmp/pause-spike/spike.mjs cut-reply`):
 
-| Case | Result |
-| --- | --- |
-| (a) Pause while a batch of two tool calls runs | PASS. One provider request. The tools finish and are not aborted. |
-| (a) Pause while the model reply streams (held) | PASS. One provider request. The reply completes and its tool runs. |
-| (b) Session file after the pause | PASS. Message roles `user, assistant, toolResult, toolResult` (plus pi's `system` loadout entry). Nothing aborted. |
-| A message in pi's own queue (`prompt(..., { streamingBehavior: "followUp" })`) during the pause | FAIL without help: 3 requests. The post-run loop calls `agent.continue()` because pi's queue is not empty. With `session.clearQueue()` at the pause: 1 request. |
-| (c) Reopen the session file in a new node process, then `sendCustomMessage({ customType, content: "Resumed after a pause.", display: false }, { triggerTurn: true })` | PASS. One request with roles `user, assistant, toolResult, toolResult, user`, no duplicate. After the run: `..., custom, assistant`. |
-| Stop now during a tool batch (`session.abort()`), then resume with the cut-off note in a new process | PASS. pi saves an error result for each aborted tool call. The request holds one result per call and the notes. |
-| Stop now while the model reply streams, then resume in a new process | PASS. One request with `user, assistant (aborted), user`. |
+| Case                                                                                                                                                                  | Result                                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (a) Pause while a batch of two tool calls runs                                                                                                                        | PASS. One provider request. The tools finish and are not aborted.                                                                                               |
+| (a) Pause while the model reply streams (held)                                                                                                                        | PASS. One provider request. The reply completes and its tool runs.                                                                                              |
+| (b) Session file after the pause                                                                                                                                      | PASS. Message roles `user, assistant, toolResult, toolResult` (plus pi's `system` loadout entry). Nothing aborted.                                              |
+| A message in pi's own queue (`prompt(..., { streamingBehavior: "followUp" })`) during the pause                                                                       | FAIL without help: 3 requests. The post-run loop calls `agent.continue()` because pi's queue is not empty. With `session.clearQueue()` at the pause: 1 request. |
+| (c) Reopen the session file in a new node process, then `sendCustomMessage({ customType, content: "Resumed after a pause.", display: false }, { triggerTurn: true })` | PASS. One request with roles `user, assistant, toolResult, toolResult, user`, no duplicate. After the run: `..., custom, assistant`.                            |
+| Stop now during a tool batch (`session.abort()`), then resume with the cut-off note in a new process                                                                  | PASS. pi saves an error result for each aborted tool call. The request holds one result per call and the notes.                                                 |
+| Stop now while the model reply streams, then resume in a new process                                                                                                  | PASS. One request with `user, assistant (aborted), user`.                                                                                                       |
 
 Conclusions the design rests on:
 
@@ -82,7 +82,16 @@ New folder `apps/desktop/electron/thread-pause/`:
 - `pause-store.ts`: `ThreadPauseStore` owns `thread-pauses.json` in the user data folder:
 
   ```json
-  {"version":1,"trees":[{"root":{"workspaceId":"w","sessionId":"s"},"pausedAt":"2026-12-14T10:00:00.000Z","threads":[{"workspaceId":"w","sessionId":"s","cut":true}]}]}
+  {
+    "version": 1,
+    "trees": [
+      {
+        "root": { "workspaceId": "w", "sessionId": "s" },
+        "pausedAt": "2026-12-14T10:00:00.000Z",
+        "threads": [{ "workspaceId": "w", "sessionId": "s", "cut": true }]
+      }
+    ]
+  }
   ```
 
   It reads with `readJsonWithBackup` and writes with `writeFileAtomicQueued` (`persistence/atomic-file-write.ts`), like `scheduled-task-store.ts`. The decoder rejects unknown fields, a version other than 1, and malformed values. A file that fails to decode is isolated: the store keeps the error, every save and every pause or resume throws `thread-pauses.json could not be read: <reason>`, and the file is never written. Every change saves at once; `flushPersistence` waits for the store's queued writes. `stopping` is not saved: after a restart nothing runs.
@@ -252,6 +261,7 @@ The merge of `jk` brought the archived change "transcript-only thread messages" 
 ### Review bar addition
 
 The scenarios now also prove:
+
 - Thread messages to a paused tree never show in the queued list or the composer.
 - They arrive once, first and in arrival order, and then show as `thread-message-row`s.
 - Within one run, after a crash and after a restart, they are delivered exactly once on Resume.

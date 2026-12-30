@@ -14,7 +14,7 @@ All spikes used Playwright 1.58.2 and Prettier 3.9.8 from the primary checkout.
    - `apps/desktop/tests/demo/playwright.demo.config.ts` -> `<repo>/apps/desktop/test-results`
    - `apps/desktop/scripts/product-media/playwright.config.ts` -> `<repo>/apps/desktop/test-results`
    - `.agents/skills/verify-pi-gui/scripts/playwright.config.ts` -> `<repo>/test-results`
-   The reported paths are real paths (`/private/tmp/...` for `/tmp/...`).
+     The reported paths are real paths (`/private/tmp/...` for `/tmp/...`).
 4. Which suites delete folders. The desktop unit suite (`test:desktop-unit`) and all e2e lanes run `playwright test -c apps/desktop/playwright.config.ts`. `git grep` finds no `git clean`, no `rimraf` and no `rm -rf` of `test-results` or of `apps/desktop` folders in scripts. So Playwright's output folder clearing is the only way a test run deletes workload results.
 5. Ignore file. Prettier 3.9.8 reads only the `.gitignore` in its working folder. In a spike, a file under a folder ignored by a nested `.gitignore` was still checked, and a file ignored by the root `.gitignore` was skipped. `pnpm format:check` runs `prettier --check .` at the repo root, and `report.md` and `workload.json` are not Prettier-formatted. So the entry goes into the root `.gitignore`.
 

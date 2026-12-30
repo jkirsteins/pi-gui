@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import type { ModelSettingsScopeMode, PhoneAccessState } from "../../../contracts/desktop-state";
+import type {
+  DesktopAppState,
+  ModelSettingsScopeMode,
+  PhoneAccessState,
+} from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
-import type { MessageKey } from "../../i18n/catalog";
 import {
   SETTINGS_MODEL_SCOPE_KEY,
-  SETTINGS_PHONE_ACCESS_KEY,
   SETTINGS_TERMINAL_SHELL_KEY,
   settingsSkillCommandsKey,
 } from "../../app/actions/action-keys";
 import { isActionBusy } from "../../app/actions/action-feedback";
+import { useShownValue } from "../../app/actions/pending-values";
 import {
   logUnexpectedActionError,
   useActionStatuses,
@@ -17,25 +20,19 @@ import {
 } from "../../app/actions/use-desktop-actions";
 import { SettingsSegmented, SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
-
-const PHONE_ACCESS_STATUS_KEYS = {
-  off: "settings.general.phoneAccess.status.off",
-  connecting: "settings.general.phoneAccess.status.connecting",
-  connected: "settings.general.phoneAccess.status.connected",
-  reconnecting: "settings.general.phoneAccess.status.reconnecting",
-  stopped: "settings.general.phoneAccess.status.stopped",
-} as const satisfies Record<PhoneAccessState["status"], MessageKey>;
+import { SettingsPhoneSection, type SettingsPhoneSectionProps } from "./settings-phone-section";
 
 interface SettingsGeneralSectionProps {
   readonly runtime?: RuntimeSnapshot;
   readonly workspaceId?: string;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
+  readonly worktreeTotals: DesktopAppState["worktreeTotals"];
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
   readonly phoneAccess?: PhoneAccessState;
-  readonly onSetPhoneAccessEnabled: (enabled: boolean) => void;
+  readonly phoneActions: Omit<SettingsPhoneSectionProps, "phoneAccess">;
 }
 
 export function SettingsGeneralSection({
@@ -43,19 +40,25 @@ export function SettingsGeneralSection({
   workspaceId,
   modelSettingsScopeMode,
   integratedTerminalShell,
+  worktreeTotals,
   onSetModelSettingsScopeMode,
   onSetIntegratedTerminalShell,
   onToggleSkillCommands,
   phoneAccess,
-  onSetPhoneAccessEnabled,
+  phoneActions,
 }: SettingsGeneralSectionProps) {
   const { t } = useTranslation();
   const [terminalShellDraft, setTerminalShellDraft] = useState(integratedTerminalShell);
   const scopeStatuses = useActionStatuses([SETTINGS_MODEL_SCOPE_KEY]);
-  const skillCommandsStatuses = useActionStatuses([settingsSkillCommandsKey(workspaceId ?? "")]);
+  const skillCommandsKey = settingsSkillCommandsKey(workspaceId ?? "");
+  const skillCommandsStatuses = useActionStatuses([skillCommandsKey]);
   const shellStatuses = useActionStatuses([SETTINGS_TERMINAL_SHELL_KEY]);
-  const phoneAccessStatuses = useActionStatuses([SETTINGS_PHONE_ACCESS_KEY]);
   const shellBusy = isActionBusy(shellStatuses);
+  const shownScopeMode = useShownValue(SETTINGS_MODEL_SCOPE_KEY, modelSettingsScopeMode);
+  const skillCommands = useShownValue(
+    skillCommandsKey,
+    runtime?.settings.enableSkillCommands ?? true,
+  );
 
   useEffect(() => {
     if (!shellBusy) setTerminalShellDraft(integratedTerminalShell);
@@ -81,8 +84,7 @@ export function SettingsGeneralSection({
               { value: "app-global", label: t("settings.general.modelScope.appGlobal") },
               { value: "per-repo", label: t("settings.general.modelScope.perRepo") },
             ]}
-            value={modelSettingsScopeMode}
-            disabled={isActionBusy(scopeStatuses)}
+            value={shownScopeMode}
             onChange={onSetModelSettingsScopeMode}
           />
         </SettingsRow>
@@ -92,8 +94,7 @@ export function SettingsGeneralSection({
           actionStatuses={skillCommandsStatuses}
         >
           <SettingsSwitch
-            checked={runtime?.settings.enableSkillCommands ?? true}
-            disabled={isActionBusy(skillCommandsStatuses)}
+            checked={skillCommands}
             label={t("settings.general.skillCommands.label")}
             onChange={onToggleSkillCommands}
           />
@@ -125,24 +126,22 @@ export function SettingsGeneralSection({
         </SettingsRow>
       </SettingsGroup>
 
-      {phoneAccess ? (
-        <SettingsGroup title={t("settings.general.groupPhone")}>
-          <SettingsRow
-            title={t("settings.general.phoneAccess.title")}
-            description={t("settings.general.phoneAccess.status", {
-              status: t(PHONE_ACCESS_STATUS_KEYS[phoneAccess.status]),
-            })}
-            actionStatuses={phoneAccessStatuses}
-          >
-            <SettingsSwitch
-              checked={phoneAccess.enabled}
-              disabled={isActionBusy(phoneAccessStatuses)}
-              label={t("settings.general.phoneAccess.label")}
-              onChange={onSetPhoneAccessEnabled}
-            />
-          </SettingsRow>
-        </SettingsGroup>
-      ) : null}
+      <SettingsGroup title={t("settings.general.groupWorktrees")}>
+        <SettingsRow
+          title={t("settings.general.worktreesCreated.title")}
+          description={t("settings.general.worktreesCreated.description")}
+        >
+          <span data-testid="worktrees-created">{worktreeTotals.created}</span>
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.general.worktreesRemoved.title")}
+          description={t("settings.general.worktreesRemoved.description")}
+        >
+          <span data-testid="worktrees-removed">{worktreeTotals.removed}</span>
+        </SettingsRow>
+      </SettingsGroup>
+
+      {phoneAccess ? <SettingsPhoneSection phoneAccess={phoneAccess} {...phoneActions} /> : null}
     </>
   );
 }

@@ -4,6 +4,7 @@ import type {
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import type {
+  DesktopAppState,
   ModelSettingsScopeMode,
   NotificationPreferences,
   PhoneAccessState,
@@ -11,6 +12,11 @@ import type {
   TurnSlotSettings,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
+import type {
+  LeadDecisionType,
+  LeadDecisionValue,
+  LeadDecisionSettings,
+} from "../../../contracts/lead-decisions";
 import type {
   CustomProviderConfig,
   DesktopNotificationPermissionStatus,
@@ -20,12 +26,14 @@ import { useTranslation } from "../../i18n";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
+import { SettingsLeadDecisionsSection } from "./settings-lead-decisions-section";
 import { SettingsModelsSection } from "./settings-models-section";
 import { SettingsExperimentalSection } from "./settings-experimental-section";
 import { SettingsNotificationsSection } from "./settings-notifications-section";
 import { SettingsProvidersSection } from "./settings-providers-section";
 import { type SettingsSection, settingsSectionDefinition } from "./settings-sections";
 import { SettingsTurnsSection } from "./settings-turns-section";
+import type { SettingsPhoneSectionProps } from "./settings-phone-section";
 import { SettingsShortcutsSection } from "./settings-shortcuts-section";
 
 export type { SettingsSection } from "./settings-sections";
@@ -44,16 +52,23 @@ interface SettingsViewProps {
   readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
+  readonly worktreeTotals: DesktopAppState["worktreeTotals"];
   readonly themeMode: "system" | "light" | "dark";
   readonly themePresetId: ThemePresetId;
   readonly enableTransparency: boolean;
+  readonly quickAnswers: boolean;
+  readonly leadDecisions: LeadDecisionSettings;
+  readonly onSetLeadDecisionDefault: (type: LeadDecisionType, value: LeadDecisionValue) => void;
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetDefaultModel: (provider: string, modelId: string) => void;
   readonly onSetThinkingLevel: (
     thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],
   ) => void;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
-  readonly onSetScopedModelPatterns: (patterns: readonly string[]) => void;
+  readonly onSetScopedModelPatterns: (
+    patterns: readonly string[],
+    enabled: readonly string[],
+  ) => void;
   readonly onLoginProvider: (providerId: string) => void;
   readonly onLogoutProvider: (providerId: string) => void;
   readonly onSetProviderApiKey: (providerId: string, apiKey: string) => Promise<ActionOutcome>;
@@ -63,12 +78,13 @@ interface SettingsViewProps {
   readonly onSetNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
   readonly phoneAccess?: PhoneAccessState;
-  readonly onSetPhoneAccessEnabled: (enabled: boolean) => void;
+  readonly phoneActions: Omit<SettingsPhoneSectionProps, "phoneAccess">;
   readonly onRequestNotificationPermission: () => void;
   readonly onOpenSystemNotificationSettings: () => void;
   readonly onSetThemeMode: (mode: "system" | "light" | "dark") => void;
   readonly onSetThemePresetId: (presetId: ThemePresetId) => void;
   readonly onSetEnableTransparency: (enabled: boolean) => void;
+  readonly onSetQuickAnswers: (on: boolean) => void;
   readonly mcpActions: McpSettingsActions;
 }
 
@@ -85,9 +101,13 @@ export function SettingsView({
   notificationPermissionStatus,
   modelSettingsScopeMode,
   integratedTerminalShell,
+  worktreeTotals,
   themeMode,
   themePresetId,
   enableTransparency,
+  quickAnswers,
+  leadDecisions,
+  onSetLeadDecisionDefault,
   onSetModelSettingsScopeMode,
   onSetDefaultModel,
   onSetThinkingLevel,
@@ -102,12 +122,13 @@ export function SettingsView({
   onSetNotificationPreferences,
   onSetIntegratedTerminalShell,
   phoneAccess,
-  onSetPhoneAccessEnabled,
+  phoneActions,
   onRequestNotificationPermission,
   onOpenSystemNotificationSettings,
   onSetThemeMode,
   onSetThemePresetId,
   onSetEnableTransparency,
+  onSetQuickAnswers,
   mcpActions,
 }: SettingsViewProps) {
   const { t } = useTranslation();
@@ -169,11 +190,20 @@ export function SettingsView({
               workspaceId={workspace?.id}
               modelSettingsScopeMode={modelSettingsScopeMode}
               integratedTerminalShell={integratedTerminalShell}
+              worktreeTotals={worktreeTotals}
               onSetModelSettingsScopeMode={onSetModelSettingsScopeMode}
               onSetIntegratedTerminalShell={onSetIntegratedTerminalShell}
               phoneAccess={phoneAccess}
-              onSetPhoneAccessEnabled={onSetPhoneAccessEnabled}
+              phoneActions={phoneActions}
               onToggleSkillCommands={onToggleSkillCommands}
+            />
+          ) : null}
+
+          {section === "lead-decisions" && workspace ? (
+            <SettingsLeadDecisionsSection
+              workspaceId={workspace.id}
+              settings={leadDecisions}
+              onSetDefault={onSetLeadDecisionDefault}
             />
           ) : null}
 
@@ -206,7 +236,12 @@ export function SettingsView({
             <SettingsMcpSection actions={mcpActions} workspaceId={workspace.id} />
           ) : null}
 
-          {section === "experimental" ? <SettingsExperimentalSection /> : null}
+          {section === "experimental" ? (
+            <SettingsExperimentalSection
+              quickAnswers={quickAnswers}
+              onSetQuickAnswers={onSetQuickAnswers}
+            />
+          ) : null}
 
           {section === "turns" ? (
             <SettingsTurnsSection

@@ -1,3 +1,5 @@
+//! Tests for static keys and device checks.
+
 mod common;
 use common::forged::{forged_first, torsion_twin};
 use common::*;

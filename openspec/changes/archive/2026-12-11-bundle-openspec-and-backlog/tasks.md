@@ -43,7 +43,7 @@ All six findings are accepted. The contract changed: scenarios 1, 3, 4, 5 and 6 
 - [x] R1.2 The packaging check runs the packaged files (finding 2, `packaged-bundled-tools.spec.ts`).
   - In "the packaged app carries the pinned openspec and backlog for its platform", extend the `electronApp.evaluate` callback. Require `node:child_process` through `process.mainModule!.require`, as `fs` is required there. Then also return:
     - `openspecRuns`: `execFileSync(process.execPath, [path.join(modules, "@fission-ai", "openspec", "bin", "openspec.js"), "--version"], { encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", OPENSPEC_NO_UPDATE_CHECK: "1" } }).trim()`
-    - `backlogRuns`: `execFileSync(path.join(modules, \`backlog.md-${os}-${process.arch}\`, process.platform === "win32" ? "backlog.exe" : "backlog"), ["--version"], { encoding: "utf8" }).trim()`, with `os` computed inside the callback as `process.platform === "win32" ? "windows" : process.platform`.
+    - `backlogRuns`: `execFileSync(path.join(modules, \`backlog.md-${os}-${process.arch}\`, process.platform === "win32" ? "backlog.exe" : "backlog"), ["--version"], { encoding: "utf8" }).trim()`, with `os`computed inside the callback as`process.platform === "win32" ? "windows" : process.platform`.
   - Expect `openspecRuns` to be `openspecPin` and `backlogRuns` to be `backlogPin`. Keep the existing assertions.
   - Why it now catches the bug: with only manifests in the folder, `execFileSync` throws ENOENT and the test fails. Do not run a mutation for this one: it would need a second packaging run. Verify with the scenario 1 command.
 
@@ -54,7 +54,7 @@ All six findings are accepted. The contract changed: scenarios 1, 3, 4, 5 and 6 
   export async function replaceToolLaunchers(
     harness: DesktopHarness,
     scripts: { readonly openspec?: string; readonly backlog?: string },
-  ): Promise<void>
+  ): Promise<void>;
   ```
 
   It reads the profile with `harness.electronApp.evaluate(({ app }) => app.getPath("userData"))`. For each given name it throws `Error("No <name> launcher at <file>")` when `<userData>/bin/<name>` does not exist. Otherwise it writes the script and runs `chmod 0o755`. Call it after the first window is up and before the step under test. The launchers are written before any window opens, so nothing rewrites them later.

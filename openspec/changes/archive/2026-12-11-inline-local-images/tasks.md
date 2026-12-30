@@ -49,7 +49,7 @@ Review of PR #91 (head bf6edc95). All 12 findings are accepted. Findings 1, 2, 3
     - `localImagePath(x, "win32")`: `C:/Users/a.png` -> `C:\Users\a.png`; `file:///C:/Users/a.png` -> `C:\Users\a.png`; `file://localhost/C:/a.png` -> `C:\a.png`; `null` for `file://srv/share/a.png`, `/%2Fsrv/a.png`, `/\srv\a.png`, `\\?\C:\a.png`, `/a.png`.
     - `localImagePath(x, "posix")`: `/tmp/a%20b.png` -> `/tmp/a b.png`; `file:///tmp/a%20b.png` -> `/tmp/a b.png`; `file://localhost/tmp/a.png` -> `/tmp/a.png`; `null` for `file://srv/a.png` and `/%2Fsrv/a.png`.
     - The name cases of R1.3.
-    It fails on bf6edc95 because `C:/a.png` returns `null` and `localImagePath` does not exist.
+      It fails on bf6edc95 because `C:/a.png` returns `null` and `localImagePath` does not exist.
 
 - [x] R1.2 Findings 2 and 3 (check and read the same handle; bounded memory). In `localImageResponse`, after the path and extension checks:
   1. `const handle = await fs.open(p, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))`. Call it as `fs.open` on the `promises` object imported as today, so a test can patch `fs.promises.open`.
@@ -70,14 +70,14 @@ Review of PR #91 (head bf6edc95). All 12 findings are accepted. Findings 1, 2, 3
 - [x] R1.5 Finding 7 (focus lost when a nav button disables). In `ImageViewer`, replace the `[index]` effect body: when `document.activeElement` is not an enabled element inside the dialog, focus the first enabled of `.image-viewer__next`, `.image-viewer__prev`, `.image-viewer__close`, in that order. Never focus the dialog root.
   - Test: extend "the image viewer steps through the images of one message": after clicking Next (Next now disabled), expect `Previous image` to be focused; press Shift+Tab and expect focus still inside `[data-testid=image-viewer]` (`viewer.evaluate(el => el.contains(document.activeElement))`); press ArrowLeft and expect `steps.png`. It fails on bf6edc95: focus is on the dialog root, and Shift+Tab moves to the composer.
 
-- [x] R1.6 Finding 8 (tests use `confirm`, but `ask_user` uses `select` with context in the title). In `inline-images.spec.ts`, replace `askConfirm` with `askSelect(harness, sessionRef, context)` that emits `{ kind: "select", requestId: "image-card", title: \`Which mockup?\n\n${context}\`, options: ["A", "B"] }` (the shape `questionTitle` builds). Use it in every card test. Scope card locators to `[data-testid=question-card-body]`. Fails on bf6edc95 only if select context is dropped; no product change.
+- [x] R1.6 Finding 8 (tests use `confirm`, but `ask_user` uses `select` with context in the title). In `inline-images.spec.ts`, replace `askConfirm` with `askSelect(harness, sessionRef, context)` that emits `{ kind: "select", requestId: "image-card", title: \`Which mockup?\n\n${context}\`, options: ["A", "B"] }`(the shape`questionTitle`builds). Use it in every card test. Scope card locators to`[data-testid=question-card-body]`. Fails on bf6edc95 only if select context is dropped; no product change.
 
 - [x] R1.7 Finding 9 (width cap untested). In scenario 2's test, add `wide.png` (`writeSolidPng`, 2000x500) to the card context after `big.png`: `![Wide](<dir>/wide.png)`. After it loads (`naturalWidth === 2000`), expect its box width between 319 and 321 and height at most 160. It fails when the 320px rule is removed (the reviewer measured 640x160).
 
 - [x] R1.8 Finding 10 (sleep before the no-request check). In "an image that cannot be shown leaves its alt text and source":
   - Do not seed the message in the session file. Launch, create the thread, then register a recorder in main: `harness.electronApp.evaluate(({ session }, origin) => { globalThis.remoteHits = []; session.defaultSession.webRequest.onBeforeRequest({ urls: [\`${origin}/*\`] }, (details, callback) => { globalThis.remoteHits.push(details.url); callback({ cancel: true }); }); }, origin)`. Then add the message with `seedTranscriptMessages(harness, window, { count: 1, textFactory: () => text })`.
   - Append a sentinel `![Ok](<dir>/steps.png)` as the last image of the message. Wait until the four fallbacks show and the sentinel's `naturalWidth` is above 0.
-  - Expect `document.querySelectorAll(\`[src^="${origin}"], [href^="${origin}"]\`).length` to be 0 in the window, then `remoteHits` to equal `[]` and the server's request list to equal `[]`. Remove `waitForTimeout`.
+  - Expect `document.querySelectorAll(\`[src^="${origin}"], [href^="${origin}"]\`).length`to be 0 in the window, then`remoteHits`to equal`[]`and the server's request list to equal`[]`. Remove `waitForTimeout`.
   - The scenario's expected fallbacks are unchanged; the message also holds the sentinel image.
 
 - [x] R1.9 Finding 11 (tool row images are identical). In "the image viewer steps through a tool row's images", use two different images: the existing 4x4 PNG and an 8x8 PNG. Export `solidPng(width, height, rgb?)` returning the `Buffer` from `apps/desktop/tests/helpers/electron-app.ts`, have `writeSolidPng` call it, and use `solidPng(8, 8, [40, 80, 200]).toString("base64")` as the second block. After ArrowRight, expect the viewer `img` `src` to equal the second thumb's `img` `src`, and its `naturalWidth` to be 8. It fails if the viewer keeps the first image's source.
@@ -98,6 +98,7 @@ Review of PR #91 (head bf6edc95). All 12 findings are accepted. Findings 1, 2, 3
 Review of PR #91 at 64640e9a. All 4 findings are accepted. No scenario or requirement text changes; the fixes are code and test changes only. Write each test change first and see it fail on 64640e9a.
 
 - [x] R2.1 Finding 1 (the stream restarts at byte 0, so bytes rewritten after the check are served). In `localImageResponse` in `apps/desktop/electron/conversation/local-images.ts`, replace the body with one that sends the checked prefix, then the rest of the same handle from `bytesRead`:
+
   ```ts
   const prefix = Buffer.from(head.subarray(0, bytesRead));
   const opened = handle;
@@ -111,6 +112,7 @@ Review of PR #91 at 64640e9a. All 4 findings are accepted. No scenario or requir
   }
   const body = Readable.toWeb(Readable.from(chunks())) as WebReadableStream;
   ```
+
   The `finally` closes the handle when the stream ends, fails or is cancelled. Nothing else changes.
   - Test: new regression test "a file rewritten after its signature check is served with the checked prefix" in `apps/desktop/tests/unit/local-images.spec.ts` (a regression test, not a scenario). Write `swap.png` = PNG signature + 16 bytes. Patch `fs.promises.open` (from `node:fs`, the object the handler uses) with a wrapper. For a path that ends with `swap.png`, it returns the real handle with `read` wrapped: after the real `read` resolves, it calls `writeFileSync(path, "REPLACED-TEXT-REPLACED-TEXT")`. Restore `open` in `finally`. Read the whole response body. Expect status 200 and the first 8 body bytes to equal the PNG signature. It fails on 64640e9a: the body is the replacement text.
 

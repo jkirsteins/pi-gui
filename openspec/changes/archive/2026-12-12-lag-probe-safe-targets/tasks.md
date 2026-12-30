@@ -6,7 +6,7 @@
 
 ## Review fix round 1
 
-- [x] R1.1 Write the failing test first. In `apps/desktop/tests/unit/lag-probe.spec.ts`, inside the `"lag probe core"` describe block, after the test "other test ids are recorded unchanged", add a test named exactly "an extension workbench tab is recorded without its ids". Import `toolRefId` from `"../../contracts/workbench"`. Build the id as ``workbench-tab-${toolRefId({ kind: "extension", extensionId: "0123456789abcdef01234567", viewId: "private-project" })}``. Call the existing helper `recordedTargets([id])`. Assert `expect(targets).toEqual(["workbench-tab-extension"])` and `expect(targets.join(" ")).not.toMatch(/0123456789abcdef01234567|private-project/)`. Run it and see it fail: today the raw id is recorded unchanged.
+- [x] R1.1 Write the failing test first. In `apps/desktop/tests/unit/lag-probe.spec.ts`, inside the `"lag probe core"` describe block, after the test "other test ids are recorded unchanged", add a test named exactly "an extension workbench tab is recorded without its ids". Import `toolRefId` from `"../../contracts/workbench"`. Build the id as `workbench-tab-${toolRefId({ kind: "extension", extensionId: "0123456789abcdef01234567", viewId: "private-project" })}`. Call the existing helper `recordedTargets([id])`. Assert `expect(targets).toEqual(["workbench-tab-extension"])` and `expect(targets.join(" ")).not.toMatch(/0123456789abcdef01234567|private-project/)`. Run it and see it fail: today the raw id is recorded unchanged.
 - [x] R1.2 In `apps/desktop/electron/diagnostics/lag-probe-renderer-core.ts`, replace `DYNAMIC_TEST_ID_PREFIXES` with:
   ```ts
   const DYNAMIC_TEST_IDS: readonly (readonly [prefix: string, target: string])[] = [
