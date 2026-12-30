@@ -402,7 +402,9 @@ test("the lead starts implementers at low and pi-gui raises them after a failed 
   const build = section(read("lead.md"), "Build");
   assert.doesNotMatch(build, /`medium` by default/);
   assert.match(build, /^\s*- `low` by default\./m);
-  assert.match(build, /pi-gui runs the implementer at `high`/);
+  hasLines(build, [
+    "  - Do not raise it yourself for a failed scenario check. When one fails at the gate into `pr` or `monitor`, pi-gui runs the implementer at `high` from its next run for the rest of the task, unless the user picked its effort.",
+  ]);
 });
 
 test("the lead raises effort only after a worker skipped work", () => {

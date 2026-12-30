@@ -111,3 +111,65 @@ These use an implementer brief at `medium` but never pass it through the plugin,
 #### Default gives a running thread the value pi-gui would use now
 
 - Each kind of thread has its own default: `pnpm build:shared && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-default.spec.ts -g "each kind of thread has its own default"`
+
+## Review fix round 1
+
+All three findings are accepted under blocking rule 3: a check misses a failure that its scenario and the review bar cover. The product code is right and does not change. Only tests change. No scenario text, review bar or check command changes. Paths are under `plugins/lifecycle/`.
+
+The designer ran these edits in a scratch clone of `15caad49f`: 523 of 523 plugin tests pass, and each mutation below makes its test fail.
+
+- [x] R1.1 Finding 1 (rule 3): the check counts the effort note also when it is hidden. In `test/lifecycle-worker-model.test.ts`, test "a failed scenario check at either gate runs the implementer at high from its next run", add these lines right after the `assert.match(raises(implementer.messages)[0]!, ...)` line:
+
+  ```ts
+  const note = implementer.messages.find((m) => m.customType === "lifecycle-effort-raise");
+  assert.equal(note?.display, true);
+  ```
+
+  - Proof: in `extensions/lifecycle.ts`, set `display: false` in the `lifecycle-effort-raise` message. The test must fail with expected `true`, actual `false`. Undo it.
+- [x] R1.2 Finding 2 (rule 3): the stopped gate in the test has no failed check before the stop. Edit `test/lifecycle-worker-model.test.ts`:
+  - In the `thread` helper, `call` stops only while the named check runs. Without this, the stop could hit the first check:
+
+    ```ts
+    async call(name: string, params: unknown, stopDuringCheck?: string): Promise<string> {
+      const execute = tools.get(name);
+      if (!execute) throw new Error(`no tool ${name}`);
+      const stop = new AbortController();
+      const onUpdate = (update: unknown) => {
+        if (stopDuringCheck && JSON.stringify(update).includes(stopDuringCheck))
+          setTimeout(() => stop.abort(), 200);
+      };
+    ```
+
+  - `change` takes one or more checks and writes one scenario for each. Replace its signature and its two `writeFileSync` texts:
+
+    ```ts
+    function change(root: string, ...checks: string[]) {
+      const names = checks.map((_, i) => (i === 0 ? "Hello" : `Hello ${i + 1}`));
+      // spec.md:
+      `## ADDED Requirements\n\n### Requirement: Greet\n\nIt SHALL greet.\n${names
+        .map((name) => `\n#### Scenario: ${name}\n\n- **WHEN** opened\n- **THEN** it greets\n`)
+        .join("")}`
+      // tasks.md:
+      `## Scenario checks\n\n### a\n\n#### Greet\n\n${names.map((name, i) => `- ${name}: \`${checks[i]}\`\n`).join("")}`
+    ```
+
+    The two `//` lines above only say which text is which. Do not copy them.
+  - In the test "a gate that fails for another reason, a stopped check and check_gate do not raise the implementer", use these cases. Rename `check` to `checks` in the loop, call `change(root, ...checks)`, and use `checks.join(", ")` as the message of the `levelsSet` assertion:
+
+    ```ts
+    [["true"], "set_stage", undefined, /not pushed|uncommitted|upstream|commit/i],
+    [["exit 1", "sleep 20"], "set_stage", "sleep 20", /was stopped/],
+    [["exit 1"], "check_gate", undefined, /Scenario "Hello" fails/],
+    ```
+
+  - Proof: in `setStage` in `extensions/lifecycle.ts`, delete the line `if (signal?.aborted) return refused(...)` that comes right after the `scriptGate` call with `onCheckFailed`. The test must fail because `levelsSet` is `["high"]`. Undo it.
+- [x] R1.3 Finding 3 (rule 3): the prompt check misses the exception for an effort the user picked, and the two gates. In `test/prompts.test.ts`, test "the lead starts implementers at low and pi-gui raises them after a failed check", replace the last assertion with the whole line of the rule:
+
+  ```ts
+  hasLines(build, [
+    "  - Do not raise it yourself for a failed scenario check. When one fails at the gate into `pr` or `monitor`, pi-gui runs the implementer at `high` from its next run for the rest of the task, unless the user picked its effort.",
+  ]);
+  ```
+
+  - Proof: delete `, unless the user picked its effort` from `prompts/lead.md`. The test must fail with "missing line". Undo it.
+- [x] R1.4 Run `node bin/test.mjs` in `plugins/lifecycle`, and `pnpm check` at the root. Check that `git diff` shows no change under `extensions/`, `src/` or `prompts/`. Commit this section of `tasks.md` with the tests, and push.

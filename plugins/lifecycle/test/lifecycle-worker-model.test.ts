@@ -154,12 +154,13 @@ async function thread(root: string, opts: Opts) {
     calls,
     saved,
     names,
-    async call(name: string, params: unknown, stopDuringCheck = false): Promise<string> {
+    async call(name: string, params: unknown, stopDuringCheck?: string): Promise<string> {
       const execute = tools.get(name);
       if (!execute) throw new Error(`no tool ${name}`);
       const stop = new AbortController();
-      const onUpdate = () => {
-        if (stopDuringCheck) setTimeout(() => stop.abort(), 200);
+      const onUpdate = (update: unknown) => {
+        if (stopDuringCheck && JSON.stringify(update).includes(stopDuringCheck))
+          setTimeout(() => stop.abort(), 200);
       };
       const reply = await execute("call", params, stop.signal, onUpdate, ctx);
       return reply.content.map((part) => part.text).join("\n");
@@ -431,16 +432,19 @@ test("a worker whose new model cannot keep its effort names both efforts in the 
   assert.ok(body.includes("now runs at effort off."));
 });
 
-function change(root: string, check: string) {
+function change(root: string, ...checks: string[]) {
+  const names = checks.map((_, i) => (i === 0 ? "Hello" : `Hello ${i + 1}`));
   const dir = join(root, "openspec", "changes", "x");
   mkdirSync(join(dir, "specs", "a"), { recursive: true });
   writeFileSync(
     join(dir, "specs", "a", "spec.md"),
-    "## ADDED Requirements\n\n### Requirement: Greet\n\nIt SHALL greet.\n\n#### Scenario: Hello\n\n- **WHEN** opened\n- **THEN** it greets\n",
+    `## ADDED Requirements\n\n### Requirement: Greet\n\nIt SHALL greet.\n${names
+      .map((name) => `\n#### Scenario: ${name}\n\n- **WHEN** opened\n- **THEN** it greets\n`)
+      .join("")}`,
   );
   writeFileSync(
     join(dir, "tasks.md"),
-    `## Scenario checks\n\n### a\n\n#### Greet\n\n- Hello: \`${check}\`\n`,
+    `## Scenario checks\n\n### a\n\n#### Greet\n\n${names.map((name, i) => `- ${name}: \`${checks[i]}\`\n`).join("")}`,
   );
 }
 
@@ -469,6 +473,8 @@ test("a failed scenario check at either gate runs the implementer at high from i
     assert.equal(implementer.calls.at(-1), "level:high", to);
     assert.equal(raises(implementer.messages).length, 1);
     assert.match(raises(implementer.messages)[0]!, /from low to high.*scenario check failed/);
+    const note = implementer.messages.find((m) => m.customType === "lifecycle-effort-raise");
+    assert.equal(note?.display, true);
     await implementer.run("more");
     assert.equal(raises(implementer.messages).length, 1);
 
@@ -480,21 +486,21 @@ test("a failed scenario check at either gate runs the implementer at high from i
 
 test("a gate that fails for another reason, a stopped check and check_gate do not raise the implementer", async () => {
   const cases = [
-    ["true", "set_stage", false, /not pushed|uncommitted|upstream|commit/i],
-    ["sleep 20", "set_stage", true, /was stopped/],
-    ["exit 1", "check_gate", false, /Scenario "Hello" fails/],
+    [["true"], "set_stage", undefined, /not pushed|uncommitted|upstream|commit/i],
+    [["exit 1", "sleep 20"], "set_stage", "sleep 20", /was stopped/],
+    [["exit 1"], "check_gate", undefined, /Scenario "Hello" fails/],
   ] as const;
-  for (const [check, tool, stop, shown] of cases) {
+  for (const [checks, tool, stop, shown] of cases) {
     const root = project();
     workers(root, "implementer");
-    change(root, check);
+    change(root, ...checks);
     writeState(root, { stage: "build", taskName: "Ship it", change: "x" });
     const lead = await thread(root, { role: "lead" });
     assert.match(await lead.call(tool, { stage: "pr" }, stop), shown);
     assert.equal(readState(root)?.stage, "build");
     const implementer = await implementerAt(root, "low");
     await implementer.run("go on");
-    assert.deepEqual(implementer.levelsSet, [], check);
+    assert.deepEqual(implementer.levelsSet, [], checks.join(", "));
     assert.deepEqual(raises(implementer.messages), []);
   }
 });
