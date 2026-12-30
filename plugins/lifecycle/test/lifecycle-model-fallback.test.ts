@@ -109,7 +109,7 @@ test("a reviewer is blocked when neither its model nor its fallback can be set",
 
 test("an implementer whose model cannot be set is blocked and tries no fallback", async () => {
   const sonnet = "claude-bridge/claude-sonnet-5-6";
-  const r = await start("Role: implementer | Effort: medium | Task: Ship it\n\nGo.", {
+  const r = await start("Role: implementer | Effort: low | Task: Ship it\n\nGo.", {
     refused: [sonnet],
   });
   assert.deepEqual(r.models, [sonnet]);

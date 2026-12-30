@@ -312,7 +312,7 @@ test("a card closed without an answer is offered again in the next thread", asyn
 test("briefed threads and threads without a UI get no setup card", async () => {
   const p = project();
   const briefed = await startThread(p.worktree());
-  const brief = await briefed.send("Role: implementer | Effort: medium | Task: Toggle\nBuild it.");
+  const brief = await briefed.send("Role: implementer | Effort: low | Task: Toggle\nBuild it.");
   assert.equal(briefed.cards.length, 0, "a briefed thread gets no card");
   assertOff(brief, "the briefed thread");
 
