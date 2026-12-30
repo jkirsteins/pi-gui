@@ -61,6 +61,7 @@ function fixture() {
       clearQueue: () => undefined,
       sessionManager: {
         getBranch: () => [{ type: "message", id: "reply-1", message: { role: "assistant" } }],
+        getEntries: () => [],
       },
     },
   };
