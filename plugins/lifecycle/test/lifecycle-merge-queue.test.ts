@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
 import { readState, writeState } from "../src/state.ts";
@@ -144,6 +144,10 @@ async function setUp(
         ?.execute("c", params, undefined, undefined, ctx());
       return result?.content.map((c) => c.text).join("\n") ?? "";
     },
+    runTool: async (name: string, params: Record<string, unknown>) => {
+      const result = await tools.get(name)?.execute("c", params, undefined, undefined, ctx());
+      return result?.content.map((c) => c.text).join("\n") ?? "";
+    },
     command: async (args: string, idle: boolean) => {
       const handler = commands.get("lifecycle-merge-queue-left");
       assert.ok(handler, "the command is registered");
@@ -185,6 +189,9 @@ test("the tool joins only a lead at monitor with an open pull request", async ()
   }
 });
 
+const LEFT =
+  "This pull request left the merge queue before it merged: it was removed, or the queue was off. A Merge option puts it in the queue again.";
+
 test("leaving the queue clears the approval, tells the lead, and the card comes back", async () => {
   const first = await setUp({ reply: READY });
   try {
@@ -206,6 +213,8 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     await first.fire("agent_settled");
     assert.equal(first.selects.length, 2);
     assert.equal(first.selects[1]?.title.split("\n")[0], "PR #21 is ready. Merge it?");
+    assert.ok(!first.selects[0]?.title.includes(LEFT));
+    assert.ok(first.selects[1]?.title.includes(LEFT), first.selects[1]?.title);
   } finally {
     first.restore();
   }
@@ -238,42 +247,6 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     return before;
   };
 
-  const flow = await setUp({ reply: READY, workflow: true });
-  try {
-    await flow.fire("agent_settled");
-    assert.equal(flow.joins().length, 1);
-    const before = await afterLeave(flow);
-    const sentAfterLeave = flow.sent.length;
-    assert.equal(readState(flow.wt)?.mergeApproval, undefined);
-    await flow.fire("agent_settled");
-    await flow.fire("agent_settled");
-    assert.equal(readState(flow.wt)?.mergeApproval, undefined);
-    assert.equal(flow.joins().length, before.joins);
-    assert.equal(
-      flow.sent.slice(sentAfterLeave).filter((m) => m.message.customType === "merge-queued").length,
-      0,
-    );
-  } finally {
-    flow.restore();
-  }
-
-  const off = await setUp({ reply: READY, workflow: true });
-  try {
-    await off.fire("agent_settled");
-    assert.equal(off.joins().length, 1);
-    const joinsBefore = off.joins().length;
-    await off.command("off The merge queue is off: merge-queue.json is invalid.", true);
-    const sentAfter = off.sent.length;
-    assert.equal(off.sent.at(-1)?.options?.triggerTurn, true, "the off message starts one turn");
-    await off.fire("agent_settled");
-    await off.fire("agent_settled");
-    assert.equal(readState(off.wt)?.mergeApproval, undefined);
-    assert.equal(off.joins().length, joinsBefore);
-    assert.equal(off.sent.length, sentAfter);
-  } finally {
-    off.restore();
-  }
-
   const lead = await setUp({ reply: READY, leadDecides: true });
   try {
     await lead.fire("agent_settled");
@@ -282,10 +255,9 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     const before = await afterLeave(lead);
     const sentAfterLeave = lead.sent.length;
     await lead.fire("agent_settled");
-    assert.equal(
-      lead.selects.filter((c) => c.title.split("\n")[0] === "PR #21 is ready. Merge it?").length,
-      1,
-    );
+    const card = lead.selects.at(-1);
+    assert.equal(card?.title.split("\n")[0], "PR #21 is ready. Merge it?");
+    assert.ok(card?.title.includes(LEFT), card?.title);
     assert.equal(lead.joins().length, before.joins);
     assert.equal(
       lead.sent
@@ -300,29 +272,57 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
   } finally {
     lead.restore();
   }
+
+  const subtask = await setUp({ reply: READY, workflow: true });
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-30T09:18:05.123Z") });
+  try {
+    await subtask.fire("agent_settled");
+    subtask.selects[0]?.answer("Merge, keep open");
+    await tick();
+    assert.equal(subtask.joins().length, 1);
+    const before = await afterLeave(subtask);
+    assert.equal(readState(subtask.wt)?.mergeApproval, undefined);
+    await subtask.fire("agent_settled");
+    assert.equal(subtask.selects.length, 2);
+    const card = subtask.selects[1];
+    assert.equal(card?.title.split("\n")[0], "PR #21 is ready. Merge it?");
+    assert.ok(card?.title.includes(LEFT), card?.title);
+    assert.equal(subtask.joins().length, before.joins);
+    card?.answer("Merge, keep open");
+    await tick();
+    assert.equal(subtask.joins().length, before.joins + 1);
+
+    const second = await afterLeave(subtask);
+    await subtask.fire("agent_settled");
+    assert.equal(subtask.selects.length, 3);
+    assert.ok(card?.title.includes("Times this task left the queue: 1."), card?.title);
+    const third = subtask.selects[2]?.title;
+    assert.ok(third?.includes("Times this task left the queue: 2."), third);
+    assert.notEqual(third, card?.title);
+    assert.equal(subtask.joins().length, second.joins);
+  } finally {
+    mock.timers.reset();
+    subtask.restore();
+  }
 });
 
-test("a workflow lead's open pull request joins the merge queue before its checks pass", async () => {
-  const pending = await setUp({ reply: PR, workflow: true });
+test("a removal from the queue during a stage change keeps the count", async () => {
+  const t = await setUp({ reply: READY });
   try {
-    await pending.fire("agent_settled");
-    assert.equal(pending.joins().length, 1);
-    assert.deepEqual(readState(pending.wt)?.mergeApproval, { pr: 21, archive: false });
-    await pending.fire("agent_settled");
-    assert.equal(pending.joins().length, 1, "one join after the second settle");
+    writeState(t.wt, {
+      stage: "discuss",
+      taskName: "ship it",
+      mergeLeaves: 1,
+      mergeApproval: { pr: 21, archive: false },
+    });
+    const running = t.runTool("set_stage", { stage: "design", understanding: "Ship it." });
+    while (t.selects.length === 0) await tick();
+    await t.command("removed", true);
+    assert.equal(readState(t.wt)?.mergeLeaves, 2);
+    t.selects[0]?.answer("Yes, that's right");
+    assert.match(await running, /Stage is now design/);
+    assert.equal(readState(t.wt)?.mergeLeaves, 2);
   } finally {
-    pending.restore();
-  }
-
-  const draft = await setUp({
-    reply: JSON.stringify({ ...JSON.parse(READY), isDraft: true }),
-    workflow: true,
-  });
-  try {
-    await draft.fire("agent_settled");
-    assert.deepEqual(draft.joins(), []);
-    assert.equal(readState(draft.wt)?.mergeApproval, undefined);
-  } finally {
-    draft.restore();
+    t.restore();
   }
 });

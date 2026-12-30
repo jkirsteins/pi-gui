@@ -505,6 +505,20 @@ test("only a task lead outside an epic or a workflow thread decides", async () =
   assert.equal(inEpic.selected.length, 1);
   assert.equal(decisionsOf(inEpic).length, 0);
 
+  const subtask = await monitor({ decisions: all, flags: { "pi-gui-workflow-lead": "wf-1" } });
+  try {
+    await subtask.settle();
+    assert.deepEqual(
+      subtask.selects.map((card) => card.title.split("\n")[0]),
+      ["PR #21 is ready. Merge it?"],
+    );
+    assert.deepEqual(joinsOf(subtask), []);
+    assert.equal(decisionsSent(subtask.sent).length, 0);
+    assert.equal(readState(subtask.wt)?.mergeApproval, undefined);
+  } finally {
+    subtask.restore();
+  }
+
   const nested = harness({
     decisions: { all: "lead", workflowThread: true },
     flags: { "pi-gui-workflow-lead": "wf-1" },
@@ -661,6 +675,7 @@ async function monitor(options: {
   state?: Partial<TaskState>;
   /** Holds the first policy reply until `release()` is called. */
   holdFirstPolicy?: boolean;
+  flags?: Record<string, unknown>;
 }) {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-lead-merge-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
@@ -748,7 +763,7 @@ async function monitor(options: {
       name: string,
       command: { handler: (args: string, ctx: unknown) => Promise<unknown> },
     ) => commands.set(name, command.handler),
-    getFlag: () => undefined,
+    getFlag: (flag: string) => options.flags?.[flag],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };

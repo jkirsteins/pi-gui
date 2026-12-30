@@ -1,10 +1,10 @@
 ---
 id: TASK-423.5
 title: Implementer at low effort first, retry at high after a failed gate or CI run
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T12:12:14Z'
-updated_date: '2026-12-16T12:30:14Z'
+updated_date: '2026-12-30T12:42:09Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -27,8 +27,8 @@ Idea: default the implementer brief to low; when the pr gate or CI fails on its 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The implementer starts at low effort by default and a retry after a failed pr gate or CI run uses high effort
-- [ ] #2 A before and after comparison of implementer tokens per merged task and gate failure rate is recorded in the task notes
+- [ ] #1 The implementer starts at low effort by default, and pi-gui raises it to high for the rest of the task after a failed scenario check in a gate
+- [ ] #2 The before numbers (implementer cost per merged task and gate failure rate at medium) are recorded in the task notes
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -49,4 +49,14 @@ Design options considered:
 In all options, once raised, the implementer stays at high for the rest of the task, and the 3-attempt cap (TASK-398) stays as it is. roles.json implementer effort would go medium -> low, and lead.md's implementer effort rule would change to match.
 
 Lifecycle task "Implementer low-then-high effort retry" was dropped: Deferred by the user; the low-then-high implementer retry waits until after 423.1, 423.2 and 423.3
+
+OpenSpec change: implementer-low-effort-first
+
+User decision 2026-12-30: raise after a failed scenario check only. The CI trigger was dropped: a search of the messages to 148 implementer threads since Dec 17 found 2 real CI failures passed on (a prettier error, and a semantic conflict from merging jk). Back when CI failures often reach the implementer. The "after" numbers moved to a follow-up task, because they need merged tasks on the new default.
+
+Before numbers (from ~/.pi/agent/sessions/*.jsonl, tasks whose lead is titled [Merged], implementer started at medium, threads created since 2026-12-17, 125 tasks):
+- Cost per task at approximate API list prices (USD per million tokens: input 3, output 15, cache read 0.3, cache write 6): quartile 1 $2.61, median $6.17, quartile 3 $12.88, mean $10.80
+- Tokens per task, all kinds: median 11.2M, mean 21.8M. Assistant turns: median 99, mean 119
+- Tasks with a failed scenario check at the pr gate: 22 of 125 (18%), 26 failures. Any pr gate failure: 42 of 125
+- Low effort: only 9 tasks, all small (mean $0.73), so not comparable
 <!-- SECTION:NOTES:END -->
