@@ -81,9 +81,21 @@ It keeps one flag: whether "running" is paused. `pause` and `resume` set it, ans
 
 None. Old phones and desktops agree on version 18 and show no pause.
 
+## Review fix round 1
+
+Decision 8. The proposal says that how pausing works does not change. One fault in it had to be fixed, because the phone must get the real result of a resume. The fault is on `jk` too, for the Mac's own Resume.
+
+- Fault: `resumeAfterPause` in `session-supervisor.ts` resolved also when the run did not start. The pause owner then deleted the pause, and the thread stayed idle with no message.
+- Now it rejects. The pause owner already keeps the tree and passes the error on in that case.
+- A `runFailed` event can come before or after that rejection, since events and answers cross the process boundary apart. The owner takes a failed run out of the threads to continue, so a second Resume would start nothing and still succeed. So the driver marks the event with `resumeNotStarted`, and main does not tell the owner about such an event.
+- The Mac's Resume changes in this case only: the pause stays, and the header or the row shows the error.
+- The thread's own error on the Mac stays. A failed run is a fact about the thread, and a phone message that fails to start sets the same error. The earlier text "a failure SHALL not show on the desktop" was wrong for it.
+
+Alternative: check the thread's status after a phone resume. It would leave the pause lost and the Mac wrong.
+
 ## Size
 
-The gate counts 17 scenarios. Twelve are new. The other five belong to requirements whose text changes, and OpenSpec needs them copied; one of these changes a line on the version range, and one a line on what a snapshot carries. Keep one change: the user asked for the phone and the Mac together, and both use the same rule. A split would give the phone or the Mac its own copy of the rule for a time.
+The gate counts 19 scenarios. Fourteen are new. The other five belong to requirements whose text changes, and OpenSpec needs them copied; one of these changes a line on the version range, and one a line on what a snapshot carries. Keep one change: the user asked for the phone and the Mac together, and both use the same rule. A split would give the phone or the Mac its own copy of the rule for a time.
 
 ## Review bar
 
@@ -92,7 +104,8 @@ The checks prove:
 - The rule in the shared core, for each pause state.
 - In the running Mac app: pause and resume from the row menu of a thread that is not open, the same entries in the header's menu, both entries in the command palette, one next request to the model, and the progress and the error on the row.
 - In a unit test of the Mac's menu: "Resume thread anyway" for a full disk, "Resume thread" after it has space, and that both resume.
-- In the running Mac app over the relay: a phone's pause and resume, the state it gets back, and the two refusals.
+- In the running Mac app over the relay: a phone's pause and resume, the state it gets back, the two refusals, and a resume that cannot start and is tried again.
+- On the driver: a resume that cannot start rejects, for a missing credential and for a failure inside pi's start.
 - On the phone core: the marks and their order, the offered action, one command per tap, the early mark, its three ends (answer and change, refusal, lost connection), and no pause with a desktop of version 18.
 - On the iPhone simulator with a fake desktop: the full swipe, the short swipe, the long press, that Archive is still on the other side, and the labels "Pausing", "Paused", "Paused, disk almost full" and "Resume anyway". The three marks are checked in the list and under the title of the open thread.
 
@@ -103,5 +116,6 @@ The checks leave out:
 - A refusal on the phone's screen. The phone core puts it in the project header's errors, which the screen shows today for Archive.
 - The app against a real desktop in one test. The relay test covers the desktop's half, and the simulator test the phone's.
 - Running an entry from the command palette. The check covers that the entries show; the palette runs the same action object as the header's menu.
+- The Mac's own button for a resume that cannot start. It calls the same `resumeThread` as the phone, and a failed action already shows on the row and in the header.
 - An iPad in the automatic checks. See the answers above for what the spike did.
 - Colours, icons and animation. The implementer looks at screenshots.

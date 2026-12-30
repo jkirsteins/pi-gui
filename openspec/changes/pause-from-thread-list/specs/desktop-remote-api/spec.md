@@ -12,7 +12,7 @@ Each thread the desktop sends to a phone SHALL carry its pause state and the pau
 
 ### Requirement: The desktop takes pause and resume from the phone
 
-A `pause` command SHALL do what the desktop's Pause does, and a `resume` command what its Resume does. The desktop SHALL answer when the action is done, with the real result. It SHALL refuse an action that the thread does not offer now with "This thread cannot be paused now." or "This thread cannot be resumed now." A refusal or a failure SHALL not show on the desktop.
+A `pause` command SHALL do what the desktop's Pause does, and a `resume` command what its Resume does. The desktop SHALL answer when the action is done, with the real result. It SHALL refuse an action that the thread does not offer now with "This thread cannot be paused now." or "This thread cannot be resumed now." Such a refusal SHALL not show on the desktop.
 
 #### Scenario: A phone pauses and resumes a thread, and an action that is not offered is refused
 
@@ -23,3 +23,14 @@ A `pause` command SHALL do what the desktop's Pause does, and a `resume` command
 - **THEN** the answer is ok, the model gets exactly one next request for A, which ends with the note "Resumed after a pause.", and the phone gets A with no `pause`
 - **WHEN** A's run has ended and the phone sends `resume` and then `pause` for A
 - **THEN** both answers are not ok, with "This thread cannot be resumed now." and "This thread cannot be paused now.", and the desktop window shows no error
+
+### Requirement: A phone resume that cannot start a run is answered with the reason
+
+A `resume` that cannot start the thread's run SHALL be answered as not ok with the reason, and MAY also show as the thread's error on the desktop, as for a message from the phone.
+
+#### Scenario: A phone resume whose run cannot start says why and can be tried again
+
+- **WHEN** thread A is paused after its first step, an extension makes the start of its next run fail, and the phone sends `resume` for A
+- **THEN** the answer is not ok with a reason, the model gets no request, and the phone gets A with `pause` `paused` and `pause_action` `resume` and still has that 1 second later
+- **WHEN** the extension lets runs start again and the phone sends `resume` for A
+- **THEN** the answer is ok, and the model gets exactly one next request for A, which holds "Resumed after a pause." exactly once

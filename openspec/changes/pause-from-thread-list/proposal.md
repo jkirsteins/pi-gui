@@ -13,7 +13,7 @@ The user chose "Phone slide + Mac right-click menu". There is no backlog task.
 - A thread paused by a full disk offers "Resume anyway" on the phone and "Resume thread anyway" in the Mac's menu. The Mac's header says "Resume anyway" today.
 - The protocol goes to version 19, with two thread actions and two optional thread fields. Older phones and desktops keep working. They get no pause.
 
-Not in this change: a swipe on the Mac; restore, pin, rename and mark read on the phone; Pause all, Resume all and Stop now on the phone; a pause button in the phone's open thread; pause marks on the pills of a task; any change to how pausing works.
+Not in this change: a swipe on the Mac; restore, pin, rename and mark read on the phone; Pause all, Resume all and Stop now on the phone; a pause button in the phone's open thread; pause marks on the pills of a task; any change to how pausing works, except one fault: a Resume whose run cannot start now fails and keeps the pause, on the Mac too. Before, it lost the pause with no message.
 
 ## Capabilities
 

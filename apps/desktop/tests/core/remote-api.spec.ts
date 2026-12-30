@@ -36,6 +36,7 @@ import {
 import { applyDesktopStateDelta } from "../../contracts/desktop-state-delta";
 import type { PiDesktopStatePush } from "../../contracts/ipc";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
+import { installBrokenRunStartExtension } from "../helpers/broken-run-start-extension";
 import { installSendGateExtension } from "../helpers/send-gate-extension";
 import { type ScriptedChatRequest, type ScriptedReply } from "../helpers/scripted-openai-server";
 import {
@@ -618,6 +619,80 @@ test("a phone pauses and resumes a thread, and an action that is not offered is 
     const state = await getDesktopState(window);
     expect(state.actionError).toBeUndefined();
     expect(state.lastError).toBeUndefined();
+  } finally {
+    release();
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+test("a phone resume whose run cannot start says why and can be tried again", async () => {
+  test.setTimeout(240_000);
+  let release!: () => void;
+  const hold = new Promise<void>((done) => {
+    release = done;
+  });
+  let held = false;
+  let brokenFlag = "";
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-resume-fails",
+    seed: (_agentDir, workspacePath) => {
+      brokenFlag = join(workspacePath, "break-run-start");
+      return installBrokenRunStartExtension(workspacePath, brokenFlag);
+    },
+    reply: () => {
+      if (held) return { text: "Scripted reply" };
+      held = true;
+      return { tool: "list_threads", args: {}, hold };
+    },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+    const onPhone = () =>
+      phone!.received
+        .flatMap((message) =>
+          isSnapshot(message) || isChange(message) ? message.content.threads : [],
+        )
+        .filter((thread) => thread.id === alphaId)
+        .at(-1);
+    const answer = async (id: string, type: "pause" | "resume") => {
+      phone!.send(sendCommand(id, alphaId, { type }));
+      return (await resultOf(phone!, id)).content;
+    };
+    const agentRequests = () => rig.server.requests.filter((request) => !isTitleRequest(request));
+
+    phone.send(sendCommand("c1", alphaId, say("send", "phone work")));
+    expect((await resultOf(phone, "c1")).content.ok).toBe(true);
+    await expect.poll(() => agentRequests().length).toBe(1);
+    expect(await answer("p1", "pause")).toEqual({ id: "p1", ok: true });
+    release();
+    await expect.poll(() => onPhone()?.pause).toBe("paused");
+
+    await writeFile(brokenFlag, "");
+    const failed = await answer("p2", "resume");
+    expect(failed.ok).toBe(false);
+    expect(failed.error).toBeTruthy();
+    expect(agentRequests()).toHaveLength(1);
+    await expect.poll(() => onPhone()?.pause).toBe("paused");
+    expect(onPhone()!.pause_action).toBe("resume");
+    // The failed run's event can arrive after the answer and must not end the pause.
+    await window.waitForTimeout(1_000);
+    expect(onPhone()!.pause).toBe("paused");
+    expect(onPhone()!.pause_action).toBe("resume");
+
+    await rm(brokenFlag);
+    expect(await answer("p3", "resume")).toEqual({ id: "p3", ok: true });
+    await expect.poll(() => agentRequests().length).toBe(2);
+    await expect.poll(() => onPhone()?.status).toBe("idle");
+    expect(agentRequests()).toHaveLength(2);
+    const sent = JSON.stringify(agentRequests()[1]!.messages);
+    expect(sent.split("Resumed after a pause.")).toHaveLength(2);
   } finally {
     release();
     await phone?.close();

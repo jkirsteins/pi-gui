@@ -26,6 +26,17 @@ The thread menu, in the sidebar row, the header and the command palette, SHALL o
 - **THEN** the first menu has "Resume thread anyway" and no "Resume thread", the second has "Resume thread" and no "Resume thread anyway", and the third has neither
 - **AND** clicking the entry of the first and of the second each calls the resume of that thread once
 
+### Requirement: A Resume that cannot start a run fails and keeps the pause
+
+When a thread's run cannot start on Resume, Resume SHALL fail with the reason and the tree SHALL stay paused with that thread still to continue. This SHALL hold for a Resume from the desktop and from the phone.
+
+#### Scenario: The driver reports a resume that did not start
+
+- **WHEN** a pause ended a thread's run, and the driver resumes it once while the thread's provider has no credential for its billing type, and in a second case while an extension makes the start of the run fail
+- **THEN** each resume rejects with the reason, and the model gets no request
+- **AND** the first case reports no failed run, and the second reports one that is marked as a resume that did not start
+- **AND** after the cause is gone, a second resume in each case resolves, and the model gets exactly one next request, which holds "Resumed after a pause." exactly once
+
 ## MODIFIED Requirements
 
 ### Requirement: Pause and Resume on a top-level thread cover its whole tree

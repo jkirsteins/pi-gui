@@ -6491,7 +6491,9 @@ export class DesktopAppStore {
           this.activityRefs.set(key, event.sessionRef);
           this.threadActivity.runEnded(key);
           this.providerLimits.handle(event);
-          this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
+          if (!event.resumeNotStarted) {
+            this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
+          }
           this.state = {
             ...this.state,
             lastError: event.error.message,
