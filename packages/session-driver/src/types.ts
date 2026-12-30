@@ -1,5 +1,5 @@
 import type { BillingType } from "./billing.js";
-import type { SessionUsageSnapshot } from "./usage.js";
+import type { SessionUsageSnapshot, SessionPlanLimit } from "./usage.js";
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type {
   SessionTranscriptCard,
@@ -526,6 +526,8 @@ export interface ProviderLimitEvent extends SessionEventBase {
   readonly state: ProviderLimitState;
   /** Refused only, when known. */
   readonly resetsAt?: Timestamp;
+  /** The plan windows of the response, when it has any. */
+  readonly limits?: readonly SessionPlanLimit[];
 }
 
 /** The merge queue took the task's head place away: it stays approved and is fixed outside the queue. */

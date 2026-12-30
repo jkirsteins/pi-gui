@@ -3,12 +3,11 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "./notification-permission";
-import type { ThreadNotification } from "./thread-notifier";
+import type { LimitNotification, ThreadNotification } from "./thread-notifier";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { getSelectedSession } from "../../contracts/desktop-state";
-import { limitStatusLines, type ProviderLimitStatus } from "../../contracts/limit-status";
 import { formatRunDuration, type ScriptRunRecord } from "../../contracts/project-runs";
 import { isSessionActivelyViewed } from "../conversation/session-visibility";
 
@@ -68,11 +67,6 @@ export class NotificationManager {
         console.error("[notification-manager] reevaluateOnboardingState failed", error);
       });
     });
-    const stopLimits = this.store.subscribeToProviderLimitStarts((status) => {
-      void this.notifyProviderLimit(status).catch((error: unknown) => {
-        console.error("[notification-manager] notifyProviderLimit failed", error);
-      });
-    });
     const stopRunEnds = this.store.subscribeToScriptRunEnds((run) => {
       const projectName =
         this.latestState?.workspaces.find((workspace) => workspace.id === run.workspaceId)?.name ??
@@ -87,7 +81,6 @@ export class NotificationManager {
     return () => {
       stopState();
       stopEvents();
-      stopLimits();
       stopRunEnds();
       this.trackWindow(null);
     };
@@ -263,27 +256,16 @@ export class NotificationManager {
     notification.show();
   }
 
-  /** One notification when a provider's limit status starts; no thread is named or opened. */
-  private async notifyProviderLimit(status: ProviderLimitStatus): Promise<void> {
-    const preferences = this.latestState?.notificationPreferences;
-    if (
-      preferences &&
-      !(status.kind === "refused" ? preferences.backgroundFailure : preferences.attentionNeeded)
-    ) {
-      return;
-    }
+  /** Shows a limit notification; no thread is named or opened. */
+  async showLimitNotification({ provider, title, body }: LimitNotification): Promise<void> {
     if (!Notification.isSupported()) {
       return;
     }
-    const line = limitStatusLines([status], Date.now())[0];
-    if (!line) {
-      return;
-    }
-    await this.writeLogLine({ provider: status.provider, title: line.title, body: line.detail });
+    await this.writeLogLine({ provider, title, body });
     if (process.env.PI_APP_TEST_MODE) {
       return;
     }
-    const notification = new Notification({ title: line.title, body: line.detail, silent: false });
+    const notification = new Notification({ title, body, silent: false });
     notification.on("click", () => {
       const window = this.getWindow();
       if (!window || window.isDestroyed()) return;

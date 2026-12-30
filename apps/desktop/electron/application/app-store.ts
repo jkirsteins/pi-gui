@@ -4,6 +4,7 @@ import type { ThreadProcess } from "../../contracts/new-thread";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
+import { parseBridgeLimitNotice } from "../conversation/bridge-limit-notice";
 import { ProviderLimitTracker } from "../conversation/provider-limits";
 import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
@@ -495,6 +496,8 @@ async function waitOnTestHold(hold: TestHold | undefined): Promise<void> {
   await hold.promise;
 }
 
+type ProviderLimitStartListener = (status: ProviderLimitStatus, state: DesktopAppState) => void;
+
 export class DesktopAppStore {
   private state = createEmptyDesktopAppState();
   private readonly listeners = new Set<StateListener>();
@@ -507,14 +510,14 @@ export class DesktopAppStore {
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
   private readonly extensionUiListeners = new Set<(update: SessionExtensionUiUpdate) => void>();
   private readonly sessionEventListeners = new Set<SessionEventListener>();
-  private readonly providerLimitStartListeners = new Set<(status: ProviderLimitStatus) => void>();
+  private readonly providerLimitStartListeners = new Set<ProviderLimitStartListener>();
   private readonly providerLimits = new ProviderLimitTracker({
     changed: (providerLimits) => {
       this.state = { ...this.state, providerLimits, revision: this.state.revision + 1 };
       this.emit();
     },
     started: (status) => {
-      for (const listener of this.providerLimitStartListeners) listener(status);
+      for (const listener of this.providerLimitStartListeners) listener(status, this.state);
     },
   });
   private readonly sessionEventQueues = new Map<string, Promise<void>>();
@@ -1922,7 +1925,7 @@ export class DesktopAppStore {
     };
   }
 
-  subscribeToProviderLimitStarts(listener: (status: ProviderLimitStatus) => void): () => void {
+  subscribeToProviderLimitStarts(listener: ProviderLimitStartListener): () => void {
     this.providerLimitStartListeners.add(listener);
     return () => {
       this.providerLimitStartListeners.delete(listener);
@@ -6289,6 +6292,27 @@ export class DesktopAppStore {
           );
           return true;
         }
+        // The app shows plan limits itself, once for all threads.
+        const limitNotice =
+          event.request.level === "warning"
+            ? parseBridgeLimitNotice(event.request.message)
+            : undefined;
+        if (limitNotice) {
+          // No response header reports a request billed while no limit is reached.
+          if (limitNotice === "extraUsage") {
+            this.providerLimits.handle({
+              type: "providerLimit",
+              sessionRef: event.sessionRef,
+              timestamp: event.timestamp,
+              provider: "claude-bridge",
+              model: "",
+              modelName: "",
+              billing: "plan",
+              state: "extraUsage",
+            });
+          }
+          return true;
+        }
         this.addExtensionNotice(
           event.sessionRef,
           extensionNoticeFromRequest(event.request, event.timestamp),
@@ -6443,7 +6467,7 @@ export class DesktopAppStore {
     // sessionUpdated ticks must not publish a full app snapshot per token.
     // First running tick for a new runningRunId still emits immediately.
     const deferPublish = this.streamingUiPublisher.shouldDefer(event);
-    let takenByMcpCard = false;
+    let takenByApp = false;
     try {
       const knownSession = this.sessionFromState(event.sessionRef);
       const shouldFollowSessionMutation =
@@ -6573,7 +6597,7 @@ export class DesktopAppStore {
         case "toolFinished":
           break;
         case "hostUiRequest":
-          takenByMcpCard = this.applyHostUiRequest(event);
+          takenByApp = this.applyHostUiRequest(event);
           break;
         default:
           break;
@@ -6633,7 +6657,7 @@ export class DesktopAppStore {
     } finally {
       if (deferPublish) {
         this.streamingUiPublisher.schedule(event.sessionRef);
-        if (!takenByMcpCard) await this.emitSessionEvent(event, this.state);
+        if (!takenByApp) await this.emitSessionEvent(event, this.state);
       } else {
         this.streamingUiPublisher.cancel(event.sessionRef);
         const snapshot = this.emit();
@@ -6649,7 +6673,7 @@ export class DesktopAppStore {
           }
         }
         this.publishSelectedTranscriptFor(event.sessionRef);
-        if (!takenByMcpCard) await this.emitSessionEvent(event, snapshot);
+        if (!takenByApp) await this.emitSessionEvent(event, snapshot);
       }
       this.streamingUiPublisher.observe(event);
     }
