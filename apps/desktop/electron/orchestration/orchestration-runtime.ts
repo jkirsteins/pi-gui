@@ -1,4 +1,5 @@
 import type { ThreadProcess } from "../../contracts/new-thread";
+import type { SessionPicks } from "../../contracts/extension-flags";
 import type {
   AgentToolResult,
   ExtensionAPI,
@@ -181,6 +182,8 @@ export interface DecisionPolicy {
   readonly workflowThread: boolean;
   /** The thread's queue holds a message. */
   readonly queued: boolean;
+  /** The values the user picked for the thread, as they are now. */
+  readonly picks: SessionPicks;
 }
 
 /** Event on the bus: an extension says the thread it runs in must send no notifications. */

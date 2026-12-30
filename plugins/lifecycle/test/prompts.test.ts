@@ -9,9 +9,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { marked } from "marked";
+import { buildGatePrompt } from "../src/gate-agent.ts";
 import { SIZE_NOTE_THRESHOLD } from "../src/gates.ts";
 import { readCheckRetries } from "../src/check-retries.ts";
 import { taskDir } from "../src/state.ts";
@@ -41,6 +43,9 @@ function hasLines(text: string, lines: string[]) {
   const all = text.split("\n");
   for (const l of lines) assert.ok(all.includes(l), `missing line: ${l.slice(0, 80)}`);
 }
+
+const DESIGNER_MAPPING =
+  "- Map every scenario to its check in the `## Scenario checks` section of the change's `tasks.md`, as rule 2 shows. Put no check commands in the specs. The command needs no human and exits non-zero when the behaviour is wrong. Prefer a named test. Name the test file even though it does not exist yet; the implementer writes it first.";
 
 function section(text: string, heading: string): string {
   const start = text.indexOf(`## ${heading}\n`);
@@ -93,7 +98,7 @@ test("the reviewer, the lead and the designer state the same blocking rules", ()
 
 test("the reviewer judges each check against the review bar", () => {
   hasLines(firstPass(), [
-    "- Judge each scenario's \"Verified by\" check against the review bar in the change's `design.md`. The bar says what the checks prove and what they leave out. What they leave out is an accepted risk. A check gap is BLOCKING only under rule 3: you ran the check against a failure the bar covers, and it still passed.",
+    "- Judge each scenario's check, mapped in the `## Scenario checks` section of the change's `tasks.md`, against the review bar in the change's `design.md`. The bar says what the checks prove and what they leave out. What they leave out is an accepted risk. A check gap is BLOCKING only under rule 3: you ran the check against a failure the bar covers, and it still passed.",
   ]);
 });
 
@@ -177,12 +182,12 @@ test("scratch files go in the task's scratch folder, never under /tmp", () => {
   assert.match(rule, /delete it when you are done/);
 });
 
-test("the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead", () => {
+test("the designer instructions cover spikes, scenario checks in tasks.md, check_gate build and reporting to the lead", () => {
   const text = read("designer.md");
   assert.match(text, /^# Your role: designer/);
   assert.match(text, /spikes in a throwaway folder outside the worktree/i);
   assert.match(text, /openspec new change/);
-  assert.match(text, /\*\*Verified by:\*\*/);
+  hasLines(text, [DESIGNER_MAPPING]);
   assert.match(text, /Edit only files under `openspec\/`/);
   assert.match(text, /Do not run git commit/);
   assert.match(text, /`check_gate` with `stage: "build"`/);
@@ -659,7 +664,7 @@ test("the prompts know one kind of task and no Plan", () => {
     read(file)
       .split("\n")
       .some((l) => phrases.every((phrase) => l.includes(phrase)));
-  assert.ok(line("babysitter.md", "re-run the scenarios'"));
+  assert.ok(line("babysitter.md", "re-run the check commands"));
   for (const text of ["`set_stage`", "`backlog_task`", "OpenSpec change"])
     assert.ok(!read("backlog.md").includes(text), `backlog.md mentions ${text}`);
   assert.ok(line("lead-backlog.md", "change name"));
@@ -697,8 +702,8 @@ test("review fixes are amended in review and re-checked at monitor", () => {
   const lead = read("lead.md");
   const designer = read("designer.md");
   hasLines(section(designer, "Review findings"), [
-    "- Fixing a test, adding a regression test, or changing code so a check passes is not a contract change, as long as every scenario's text and its `Verified by` command stay the same. Such fixes go only into the fix plan.",
-    '- If a fix changes what a scenario says, change the contract yourself in the review stage: edit the change\'s delta specs. Give every new or changed scenario a "Verified by" line, and put its test in the fix plan, with a task to commit your spec edits with the fix. Report each added, removed or reworded scenario to the lead. The task does not go back to design: the lead records the change with `amend_contract` after the fixes are pushed.',
+    "- Fixing a test, adding a regression test, or changing code so a check passes is not a contract change, as long as every scenario's text and the check command `tasks.md` maps to it stay the same. Such fixes go only into the fix plan.",
+    "- If a fix changes what a scenario says, change the contract yourself in the review stage: edit the change's delta specs. Map every new or changed scenario to its check in the `## Scenario checks` section of `tasks.md`, and put its test in the fix plan, with a task to commit your spec edits with the fix. Report each added, removed or reworded scenario to the lead. The task does not go back to design: the lead records the change with `amend_contract` after the fixes are pushed.",
   ]);
   hasLines(section(lead, "Review"), [
     "- If the designer reports that it changed the contract (added, removed or reworded scenarios), the task stays in review and does not go back to design. Send the implementer the fix round as usual. When it reports the fixes pushed, call `amend_contract` with a `reason` before the second pass. It runs an independent check of the amendment and only the checks of the added and changed scenarios, then asks the user on a card that shows only the changes since approval. If it refuses, send its output to the designer for a contract problem or a failed amendment check, or to the implementer for a failing scenario check. This stays the same fix round.",
@@ -1218,4 +1223,41 @@ test("a lead asks the user against Lead decides only with a reason, never in its
   hasLines(section(read("lead.md"), "Decisions you make"), [
     "- Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Call `ask_user` with `ask_reason`, one sentence on why the user must answer. The card then shows with your reason on it. Never put such a question in your reply text: the user gets no card and no mark for it.",
   ]);
+});
+
+test("the prompts and gate checklists put scenario checks in tasks.md and none mentions Verified by", () => {
+  const rule2 = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("2. "));
+  assert.equal(
+    rule2,
+    "2. Specs describe behaviour and carry no check commands. Every scenario has a check: a command that needs no human and exits non-zero when the behaviour is wrong. The change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section: a `### <capability>` heading, a `#### <requirement>` heading, then one line per scenario, exactly `- <scenario name>: \\`<command>\\``. A scenario that cannot be given such a command is reworded into something measurable or cut from scope with the user's agreement. \"Verified manually\" does not exist.",
+  );
+  hasLines(read("implementer.md"), [
+    "- Work one scenario at a time. Write the test or script that the change's `tasks.md` maps to the scenario under `## Scenario checks` first, run it and see it fail, then make it pass.",
+  ]);
+  hasLines(read("babysitter.md"), [
+    "- After anything you push, except the merge queue's update and an empty commit, re-run the check commands in the `## Scenario checks` section of the change's `tasks.md`, so a fix cannot break acceptance.",
+  ]);
+  const design = buildGatePrompt("design", []);
+  assert.ok(
+    design.includes(
+      "Every scenario's check command in the `## Scenario checks` section of tasks.md could actually fail if the behaviour were wrong.",
+    ),
+  );
+  const amendment = buildGatePrompt("amendment", []);
+  assert.ok(
+    amendment.includes(
+      'has a check command on its "Check:" line that could actually fail if the behaviour were wrong.',
+    ),
+  );
+  const root = new URL("../", import.meta.url);
+  const walk = (folder: URL): string[] =>
+    readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? walk(new URL(`${entry.name}/`, folder))
+        : [fileURLToPath(new URL(entry.name, folder))],
+    );
+  for (const file of [...walk(new URL("prompts/", root)), ...walk(new URL("src/", root))])
+    assert.ok(!readFileSync(file, "utf8").includes("Verified by"), `${file} mentions Verified by`);
 });

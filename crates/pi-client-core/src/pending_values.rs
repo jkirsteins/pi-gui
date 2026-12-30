@@ -89,6 +89,11 @@ impl<K: Ord + Clone, I: PartialEq, V> PendingValues<K, I, V> {
         dropped
     }
 
+    /// Stops holding the value of a setting, answered or not.
+    pub fn remove(&mut self, key: &K) {
+        self.entries.remove(key);
+    }
+
     /// The held value of a setting.
     #[must_use]
     pub fn shown(&self, key: &K) -> Option<&V> {

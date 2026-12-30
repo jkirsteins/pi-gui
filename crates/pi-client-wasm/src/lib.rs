@@ -6,6 +6,7 @@
 mod client;
 mod events;
 mod merge_queue;
+mod picker;
 mod thread_actions;
 mod thread_list;
 
@@ -132,6 +133,13 @@ pub fn merge_queue_stage_badge(input: &str) -> String {
     merge_queue::stage_badge_json(input)
 }
 
+/// What the model and effort pickers show, as JSON.
+#[wasm_bindgen(js_name = pickerView)]
+#[must_use]
+pub fn picker_view(input: &str) -> String {
+    picker::view_json(input)
+}
+
 /// The thread's cost text, which follows its billing type.
 #[wasm_bindgen(js_name = usageCostText)]
 #[must_use]
@@ -166,6 +174,13 @@ pub fn thread_cost_rows(billing: Option<String>, subscription: bool, dollars: &s
         })
         .collect();
     json(&rows)
+}
+
+/// What a running thread's status line says: that it stops, or `live`.
+#[wasm_bindgen(js_name = runningText)]
+#[must_use]
+pub fn running_text(stopping: bool, live: &str) -> String {
+    pi_client_core::stops::running_text(stopping, live)
 }
 
 /// The client core of one window.
@@ -566,6 +581,45 @@ impl ClientCore {
     #[must_use]
     pub fn hidden_attachment_ids(&self) -> Vec<String> {
         self.client.hidden_attachment_ids().to_vec()
+    }
+
+    /// The user pressed Stop; the id of the stop to send, or undefined when it must not be sent.
+    #[wasm_bindgen(js_name = stopBegin)]
+    pub fn stop_begin(
+        &mut self,
+        workspace_id: &str,
+        session_id: &str,
+        running: bool,
+        led: bool,
+    ) -> Option<u32> {
+        self.client
+            .stop_begin(workspace_id, session_id, running, led)
+    }
+
+    /// The host answered a stop; returns the effects to run.
+    #[wasm_bindgen(js_name = stopSettled)]
+    pub fn stop_settled(&mut self, stop: u32, ok: bool) -> String {
+        json(&self.client.stop_settled(stop, ok))
+    }
+
+    /// The timer of an answered stop fired.
+    #[wasm_bindgen(js_name = stopExpired)]
+    pub fn stop_expired(&mut self, stop: u32) {
+        self.client.stop_expired(stop);
+    }
+
+    /// Whether the thread runs and the user pressed Stop.
+    #[wasm_bindgen]
+    #[must_use]
+    pub fn stopping(
+        &self,
+        workspace_id: Option<String>,
+        session_id: Option<String>,
+        running: bool,
+    ) -> bool {
+        workspace_id
+            .zip(session_id)
+            .is_some_and(|(workspace, session)| self.client.stopping(&workspace, &session, running))
     }
 
     /// The user picked `value` for the setting `key`, in the request `id`. Ignores an undefined value.

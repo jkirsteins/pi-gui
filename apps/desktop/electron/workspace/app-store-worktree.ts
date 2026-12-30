@@ -26,6 +26,7 @@ import {
 } from "./app-store-workspace";
 import { runWithoutLease } from "../application/action-queue-lease";
 import { withoutWorkflowLeadFlag } from "../orchestration/child-parent-flag";
+import { withoutPicks } from "../../contracts/extension-flags";
 import {
   NEW_THREAD_PLACEHOLDER_TITLE,
   PLACEHOLDER_TITLES,
@@ -201,7 +202,7 @@ async function createThreadSession(
         ...(initialModel ? { initialModel } : {}),
         ...(input.provider && input.modelId && input.billing ? { billing: input.billing } : {}),
         ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
-        extensionFlagValues: { ...extensionFlags.applied, ...input.appFlags },
+        extensionFlagValues: { ...withoutPicks(extensionFlags.applied), ...input.appFlags },
       });
     } catch (error) {
       if (rollbackWorktree) {
@@ -621,7 +622,7 @@ async function beginForkStart(
               targetWorkspace,
               ...forkOptions,
               sessionId,
-              extensionFlagValues,
+              extensionFlagValues: withoutPicks(extensionFlagValues) ?? {},
             });
           } catch (error) {
             await added?.rollback();

@@ -160,12 +160,19 @@ export interface SessionTranscriptShell {
 export const QUESTION_RECORD_CUSTOM_TYPE = "pi-gui.question";
 
 export type QuestionRecordQuestion =
-  | { readonly kind: "select"; readonly title: string; readonly options: readonly string[] }
+  | {
+      readonly kind: "select";
+      readonly title: string;
+      readonly options: readonly string[];
+      readonly askUser?: true;
+      readonly decisionType?: string;
+    }
   | {
       readonly kind: "confirm";
       readonly title: string;
       readonly message: string;
       readonly tabs?: readonly HostUiTab[];
+      readonly decisionType?: string;
     };
 
 /** The subtask a mirrored question belongs to, shown over its record. */
@@ -202,6 +209,11 @@ export interface SessionTranscriptQuestion {
   readonly outcome?: QuestionRecordOutcome;
 }
 
+/** A non-empty decision type, kept on a question record so a restored card routes like the live one. */
+export function decisionTypeOf(value: unknown): { readonly decisionType?: string } {
+  return typeof value === "string" && value !== "" ? { decisionType: value } : {};
+}
+
 /** The only definition of a question card: a request the user answers by picking or confirming. */
 export function questionOf(request: HostUiRequest): QuestionRecordQuestion | undefined {
   switch (request.kind) {
@@ -211,9 +223,16 @@ export function questionOf(request: HostUiRequest): QuestionRecordQuestion | und
         title: request.title,
         message: request.message,
         ...(request.tabs && request.tabs.length > 0 ? { tabs: request.tabs } : {}),
+        ...decisionTypeOf(request.decisionType),
       };
     case "select":
-      return { kind: "select", title: request.title, options: [...request.options] };
+      return {
+        kind: "select",
+        title: request.title,
+        options: [...request.options],
+        ...(request.askUser === true ? { askUser: true as const } : {}),
+        ...decisionTypeOf(request.decisionType),
+      };
     case "input":
     case "editor":
     case "notify":

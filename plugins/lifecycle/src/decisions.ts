@@ -45,12 +45,15 @@ export interface Policy {
   workflowThread: boolean;
   /** pi-gui says a message waits in the thread's queue. */
   queued: boolean;
+  /** What the user picked for the thread, as it is now; the rest is on Default. */
+  picks: { model: boolean; effort?: string };
 }
 
 export const ASK_POLICY: Policy = {
   values: Object.fromEntries(DECISION_TYPES.map((type) => [type, "ask"])) as Policy["values"],
   workflowThread: false,
   queued: false,
+  picks: { model: false },
 };
 
 interface Bus {
@@ -72,12 +75,22 @@ export async function askPolicy(events: Bus, sessionId: string): Promise<Policy>
       values?: Record<string, unknown>;
       workflowThread?: unknown;
       queued?: unknown;
+      picks?: { model?: unknown; effort?: unknown };
     };
     const values = { ...ASK_POLICY.values };
     for (const type of DECISION_TYPES) {
       if (raw?.values?.[type] === "lead") values[type] = "lead";
     }
-    return { values, workflowThread: raw?.workflowThread === true, queued: raw?.queued === true };
+    const effort = raw?.picks?.effort;
+    return {
+      values,
+      workflowThread: raw?.workflowThread === true,
+      queued: raw?.queued === true,
+      picks: {
+        model: raw?.picks?.model === true,
+        ...(typeof effort === "string" ? { effort } : {}),
+      },
+    };
   } catch {
     return ASK_POLICY;
   }

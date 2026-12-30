@@ -20,7 +20,6 @@ Main SHALL serve one phone view per phone connection. Every `subscribe` SHALL ge
 - **AND** at 400 ms one `state_snapshot` with `seq` 5 is sent that holds thread B's newest title and not thread C
 - **WHEN** the phone sends `subscribe` at 410 ms and `subscribe` with thread A's id at 420 ms
 - **THEN** nothing is sent between 401 ms and 449 ms, and at 450 ms exactly one `state_snapshot` with `seq` 6 is sent, whose `transcript` is for thread A
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "every subscribe gets a snapshot and changes are numbered and batched"`
 
 #### Scenario: A paired phone gets the thread list and live numbered changes
 
@@ -30,7 +29,6 @@ Main SHALL serve one phone view per phone connection. Every `subscribe` SHALL ge
 - **THEN** the phone decrypts a `state_change` whose `base` is the `seq` of the last push it decrypted and whose `threads` holds Beta with the title "Beta renamed"
 - **WHEN** the phone sends `subscribe` again
 - **THEN** it decrypts a `state_snapshot` with a higher `seq` than every push before it, holding Beta with the title "Beta renamed"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a paired phone gets the thread list and live numbered changes"`
 
 ### Requirement: The snapshot lists projects and threads with the MVP fields
 
@@ -48,7 +46,6 @@ The projection SHALL come from `buildThreadSidebarModel(state)`. Each `recencyOr
 - **AND** `needs_you` is true for the thread with the card, for the parent of the child with the card and for the workflow thread, and false for the Done thread and for the lead thread
 - **WHEN** the projection is built from a state with 400 primary workspaces, each named with 120 four-byte characters and holding one thread
 - **THEN** the JSON of the projects is at most 16384 bytes, they are the first workspaces in sidebar order, all 400 threads are listed, and every message of the snapshot is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the projection lists projects and threads with the mvp fields"`
 
 ### Requirement: The phone opens a thread and pages its transcript without changing any window
 
@@ -63,7 +60,6 @@ A `subscribe` with a listed `thread` SHALL open it on the phone: the snapshot ho
 - **AND** no entry of the idle thread is streaming, and the running tool row's entry is streaming
 - **AND** the snapshot's `transcript` has `start` 80 and the entries 80 to 129
 - **AND** `before` 80 gets `start` 30 with entries 30 to 79, `before` 30 gets `start` 0 with entries 0 to 29, and `before` 0 and the other thread get no answer
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a thread's transcript is projected, streams and pages newest first"`
 
 #### Scenario: Slow, failed and returning transcript reads never leave the phone with a wrong transcript
 
@@ -73,7 +69,6 @@ A `subscribe` with a listed `thread` SHALL open it on the phone: the snapshot ho
 - **THEN** the push that lists B again is a `state_snapshot` whose `transcript` holds B's changed entries
 - **WHEN** the phone subscribes to thread A while every read of A's transcript fails, and A's transcript then reads again and a state is emitted
 - **THEN** the phone first gets a `state_snapshot` that lists the threads and has no `transcript`, and then a `state_snapshot` whose `transcript` is for A
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "slow, failed and returning transcript reads never leave the phone with a wrong transcript"`
 
 #### Scenario: A phone opens a thread, pages back and follows streaming without changing the window
 
@@ -84,7 +79,6 @@ A `subscribe` with a listed `thread` SHALL open it on the phone: the snapshot ho
 - **WHEN** the phone sends a `send` command with "stream please" to Long, and the scripted model streams "part one", pauses, and then sends " part two"
 - **THEN** the phone decrypts `state_change` messages whose `transcript` is for Long, one of which holds an assistant entry "part one" that is streaming, and a later one in which that entry reads "part one part two" and is not streaming
 - **AND** after each step the window's header shows "Alpha", main's view for the window has Alpha selected, and Long's sidebar row is not selected
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a phone opens a thread, pages back and follows streaming without changing the window"`
 
 ### Requirement: Every message to the phone fits the plaintext limit
 
@@ -101,7 +95,6 @@ Every message main hands to the bridge for the phone SHALL be at most 65519 byte
 - **AND** the first message sent for the replaced entries is a `state_snapshot`
 - **AND** the third view's card has a heading of 500 characters, options of 200 characters that are the first options in order, and JSON of at most 16384 bytes, and every outcome, subtask label and section label of its entries has 200 characters
 - **AND** every message each view hands to the sender is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "every message fits the plaintext limit"`
 
 ### Requirement: Phone commands are checked like window requests
 
@@ -114,7 +107,6 @@ A frame that does not decode as a protocol `Message` closes the session in the b
 - **THEN** each of the first four gets `ok` true with its id, and the fake records, in order, a submit of "hi" with no delivery mode, of "s" with `steer`, of "q" with `followUp`, and a stop, each for the right thread
 - **AND** each invalid command whose id has at most 128 characters gets `ok` false with a non-empty error, and its answer is at most 65519 bytes as UTF-8 JSON
 - **AND** the command with no id and the one with the 129-character id get no answer, and the fake records nothing more
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "phone commands are checked and an invalid one changes nothing"`
 
 #### Scenario: Phone commands drive a thread, and invalid ones change nothing
 
@@ -131,7 +123,6 @@ A frame that does not decode as a protocol `Message` closes the session in the b
 - **THEN** `stop` gets `ok` true and the window shows Alpha not running
 - **WHEN** the phone sends `send` for the thread id "nope:nope" and `send` for the archived thread "Gamma"
 - **THEN** both get `ok` false with an error, the model gets no new request, and the window's transcript of Alpha does not change
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "phone commands drive a thread and invalid ones change nothing"`
 
 ### Requirement: Messages from the phone are marked in the desktop transcript
 
@@ -143,7 +134,6 @@ A user message sent from the phone SHALL show "Sent from phone" above its row in
 - **THEN** `getTranscript` returns `sentFrom` "phone" on the two phone messages and on no other item
 - **AND** a new driver that opens the same session file returns the same marks
 - **AND** no request to the model holds a message for a mark
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a phone message keeps its mark after the session file is reopened" packages/pi-sdk-driver/test/sent-from-phone.test.mts`
 
 #### Scenario: A message from the phone is marked in the desktop transcript after a restart
 
@@ -151,7 +141,6 @@ A user message sent from the phone SHALL show "Sent from phone" above its row in
 - **THEN** the window shows "Sent from phone" on the "from my phone" row and not on the "from my desk" row
 - **WHEN** the app quits and starts again with the same profile and the window shows Alpha
 - **THEN** the "from my phone" row still shows "Sent from phone" and the "from my desk" row does not
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a message from the phone is marked in the desktop transcript after a restart"`
 
 ### Requirement: Phone payload types come from the protocol crate
 
@@ -164,7 +153,6 @@ The desktop SHALL type every message to and from the phone only with the types g
 - **AND** no file under `apps/desktop/` declares an interface or object type whose property names equal those of an object type in the generated file that has 3 or more properties or a property name with `_`
 - **AND** `phone-projection.ts`, `phone-view.ts` and `phone-commands.ts` import their protocol types from the generated file
 - **AND** the generated file matches the Rust envelope
-- **Verified by:** `node --test scripts/remote-protocol-types.test.mjs && node scripts/check-cargo-test.mjs pi-remote-protocol generated generated_types_match_the_rust_envelope`
 
 ### Requirement: The phone gets the open thread's card and question records
 
@@ -179,7 +167,6 @@ For the open thread, main SHALL send the card the window draws (its first questi
 - **AND** W's card has L's id as thread and the subtask "TASK-9 Lead task", and W's open record carries the same subtask
 - **AND** L and M have no card, L's own open record is left out, and M has no question entry
 - **AND** Q has one card, for the older choice, and both of Q's records are open
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the open thread's card and question records are projected as the window draws them"`
 
 #### Scenario: A phone reads an approval in full and answers it, and the needs-you mark follows
 
@@ -190,7 +177,6 @@ For the open thread, main SHALL send the card the window draws (its first questi
 - **WHEN** the phone sends `answer` for the card with option 0 and the text "ship it"
 - **THEN** it decrypts a `command_result` with `ok` true, the tool's log holds exactly one entry, approved, and the model's next request holds the tool result followed by the user message "ship it"
 - **AND** the phone decrypts a `state_change` with `cards` as an empty list, the question entry with the outcome "Confirm", and Alpha with `needs_you` false, and the window shows no question card
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-cards.spec.ts -g "a phone reads an approval in full and answers it, and the needs-you mark follows"`
 
 ### Requirement: The phone reads a question's sections in pages
 
@@ -205,7 +191,6 @@ A question entry SHALL name its sections: a confirmation's tabs, or else one unn
 - **AND** a `section_request` for an unknown question, a section past the last, an offset past `total`, an offset inside a character, and another thread gets no answer
 - **WHEN** the card closes and the record gets the outcome "Confirm"
 - **THEN** the next `state_change` holds `cards` as an empty list, the entry with the outcome "Confirm", and T with `needs_you` false
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a card opens, its sections page in full and it closes, in numbered changes"`
 
 ### Requirement: The phone answers a card through the window's path
 
@@ -218,7 +203,6 @@ An `answer` (an option index, a text, or both) and a `dismiss` SHALL go to the c
 - **AND** then the phone handler gets `answer` with no option and the text `"   "`, option 2, option -1, option 1.5, option "1", a number as text, an empty card id, a card of an unknown thread, a card of an archived thread, and a card that is already closed
 - **THEN** each of the first six gets `ok` true, and the two hosts record the same driver calls in the same order
 - **AND** each command of the last list gets `ok` false with a non-empty error, the closed card's error is "This card is already closed.", and the first host records no further driver call
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a card answer from the phone takes the window's path"`
 
 ### Requirement: Thread summaries carry the session's model and thinking level
 
@@ -228,7 +212,6 @@ The projection SHALL set a thread summary's `model` to `<provider>:<model id>` w
 
 - **WHEN** the state has one session whose config has the provider "claude-bridge", the model id "claude-opus-5-5" and the thinking level "medium", and one session without a config
 - **THEN** the first summary has `model` "claude-bridge:claude-opus-5-5" and `thinking_level` "medium", and the second summary has neither key
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a thread summary carries the session's model and thinking level"`
 
 ### Requirement: Transcript entries carry image attachments, the tool call and the worked time
 
@@ -242,7 +225,6 @@ The projection SHALL give a user entry the names of its image attachments, a too
 - **THEN** the idle thread's entry 0 has `images` "a.png" and "Attachment 2", entry 1 has `tool` read, not failed, entry 2 has `tool` bash, failed, entry 3 has `worked_ms` 125000, entry 5 has `worked_ms` 10000, and no other entry has `images`, `tool` or `worked_ms`
 - **AND** in the running thread entry 3 has `worked_ms` 125000 and entry 5 has none, because its turn still runs
 - **AND** the phone view sends a `state_change` whose transcript holds entry 2 with `tool` bash, failed
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "entries carry attachment names, the tool call and the worked time"`
 
 ### Requirement: The desktop sends the open thread's images in pages and refuses all others
 
@@ -255,7 +237,6 @@ The desktop SHALL answer an `image_request` for the subscribed thread with pages
 - **AND** the phone sends `image_request` for attachment 0 of entry 1, attachment 1 of entry 0, the files `big.png`, `fake.png`, `folder.png` and `gone.png`, a PNG file `other.png` in that folder that no entry names, the path `//host/share/x.png`, `shot.png` from an offset past its size, and `shot.png` for another thread
 - **THEN** the pages of each of the first three images join to exactly its bytes, each page's `total` is that byte count, and each page message is at most 65519 bytes as UTF-8 JSON
 - **AND** every request of the second group gets one `image_missing` naming the same image, except the request for another thread, which gets no answer
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-images.spec.ts -g "image requests get pages of the open thread's images and image_missing for everything else"`
 
 ### Requirement: The desktop puts phone uploads back together and checks them like its composer
 
@@ -271,7 +252,6 @@ The desktop SHALL put each phone upload together from its chunks, acknowledge ev
 - **AND** every other upload gets one `upload_result` with `ok` false and, in that order, the error "<name>: Image type is not supported. Use PNG, JPEG, GIF or WebP.", "<name>: Image is larger than 10 MB.", for the fourth image of "c2" "<name>: Images together are larger than 30 MB.", "<name>: Image is larger than 8192 pixels.", "<name>: File is larger than 25 MB.", three times "<name>: The upload was interrupted. Send again.", "<name>: Unknown thread" and "<name>: The thread is archived"
 - **AND** an `upload_start` whose id is "a/b" gets no answer
 - **AND** after all of this, the upload folder holds no file
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-uploads.spec.ts -g "uploads are put back together and checked like the composer, and an invalid one leaves nothing"`
 
 ### Requirement: Phone files are saved in the desktop's data folder with safe names when their message is sent
 
@@ -289,7 +269,6 @@ A phone file SHALL be saved under `remote-uploads/<thread folder>/` in the deskt
 - **THEN** the waiting file of "c2" is gone
 - **WHEN** a file upload for "c3" completes and the view is disposed
 - **THEN** `remote-uploads/.incoming` holds no file, and nothing outside `remote-uploads` was written
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-uploads.spec.ts -g "phone files land in the thread's folder with safe, unique names only when the message is sent"`
 
 ### Requirement: A phone message with attachments takes the desktop composer's path
 
@@ -305,7 +284,6 @@ A phone `send`, `steer` or `queue` MAY name attachments, and then its text MAY b
 - **THEN** the driver's queued messages hold "s" as a steer and "q" as a follow-up, each with its attachment and marked as sent from the phone, the same as the window's queued messages for the same text and attachments apart from the mark
 - **WHEN** the phone sends commands that name an unknown upload id, an upload of another command, an upload twice, the used id "c1-0" again, and `send` with the text "" and no attachment
 - **THEN** each gets `ok` false with a non-empty error, and the driver gets no further call
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a phone message with attachments takes the window's path"`
 
 ### Requirement: The projection marks task members and lists a lead's pills
 
@@ -319,7 +297,6 @@ A task's workers and helpers SHALL carry `task_lead`. A task's lead SHALL carry 
 - **AND** the pill of D has `needs_you` true, the pill of I has status "running", and the pill of L has status "idle" and `needs_you` false
 - **AND** L's own `needs_you` is true, from D's card
 - **AND** D, I, H1, H2, P and C have no `task_threads`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "task members name their lead and the lead lists its pills"`
 
 ### Requirement: The projection marks workflow subtask leads, lists a workflow's pills and flags rolled-up running
 
@@ -336,7 +313,6 @@ A thread SHALL carry `workflow_thread`, the workflow thread's key, exactly when 
 - **AND** in the same state without D2's card, F has `needs_you` false and `rolled_up_running` true
 - **AND** in the same state with S2 pinned, S2 still has `workflow_thread` F, and F's `workflow_threads` ids are still F, S1, S2, with S2's pill `needs_you` true
 - **AND** S1 still has `task_threads` with I1, and I1 has `task_lead` S1
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a workflow lists its subtask leads as pills and rows flag rolled-up running"`
 
 ### Requirement: The phone starts a thread through the desktop's New thread path
 
@@ -349,7 +325,6 @@ Main SHALL check each `start_thread` in `request-validation.ts` and answer each 
 - **THEN** each gets one `command_result` with its id, `ok` true and `thread` "P1:s9"
 - **AND** the fake records, in order, `{ rootWorkspaceId: "P1", environment: "worktree", prompt: "Build it", attachments: [], provider: "anthropic", modelId: "claude-x", thinkingLevel: "high", extensionFlags: { "some-flag": true }, freeform: true }` and the same for "Hi" with environment `local` and no `freeform`
 - **AND** each recorded input equals what `newThreadStartInput` returns for the same project, environment, prompt and choice
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a valid phone start builds the new thread input and answers with the thread id"`
 
 #### Scenario: A refused phone start answers with the desktop's error and starts nothing
 
@@ -359,7 +334,6 @@ Main SHALL check each `start_thread` in `request-validation.ts` and answer each 
 - **AND** the one with the 129-character id gets no answer, and the fake records no start
 - **WHEN** a valid start for P1 reaches a host whose start rejects with the error "Unknown workspace: P1"
 - **THEN** it gets `ok` false with the error "Unknown workspace: P1" and no `thread`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a refused phone start answers with the desktop's error and starts nothing"`
 
 ### Requirement: The desktop sends a project's icon in pages
 
@@ -377,7 +351,6 @@ An `image_request` with a `project_icon` source SHALL be answered whether or not
 - **WHEN** the phone asks for P1's icon with the version "old", for P3's icon, for the project "nope", and for P1's icon V1 at offset 100000
 - **AND** the state still names V1 but P1's stored icon was replaced by another PNG of 100000 bytes before the read, and the phone asks for V1 from offset 0
 - **THEN** each gets `image_missing` with its thread, source, offset and attempt
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-icons.spec.ts -g "a project's icon is sent in pages and an svg icon goes as png"`
 
 ### Requirement: The phone gets every listed thread, however many rows and projects there are
 
@@ -389,7 +362,6 @@ The projection SHALL hold every unarchived sidebar row. A snapshot message SHALL
 - **THEN** the `state_snapshot` itself holds `/p:top`, `/p/wt:lead` and project `/p`
 - **AND** after the phone applies every message of the push, it holds all 122 rows in the sidebar's recency order
 - **AND** every message is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "hidden workers do not crowd out an older top-level thread"`
 
 #### Scenario: Empty projects do not crowd out a project with a thread
 
@@ -397,7 +369,6 @@ The projection SHALL hold every unarchived sidebar row. A snapshot message SHALL
 - **THEN** the `state_snapshot` itself holds project `/p` and its thread
 - **AND** after the phone applies every message of the push, its projects are in sidebar order, include `/p`, and their JSON is at most 16384 bytes
 - **AND** every message is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "empty projects do not crowd out a project with a thread"`
 
 #### Scenario: The first list holds every top-level thread, with needs-you and running threads in the snapshot
 
@@ -406,7 +377,6 @@ The projection SHALL hold every unarchived sidebar row. A snapshot message SHALL
 - **AND** the messages after the snapshot in the same push are `state_change` messages whose `seq` and `base` equal the snapshot's `seq`
 - **AND** after the phone applies every message of the push, it holds all 200 threads in the sidebar's recency order
 - **AND** every message is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the first list holds every top-level thread, with needs-you and running threads in the snapshot"`
 
 #### Scenario: A later change keeps every thread when rows grow or many rows come
 
@@ -415,7 +385,6 @@ The projection SHALL hold every unarchived sidebar row. A snapshot message SHALL
 - **THEN** after the phone applies every message of both pushes, it holds all 210 threads in the sidebar's recency order, each with its model
 - **AND** the first message of the second push has `seq` one higher than the snapshot's `seq`
 - **AND** every message is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a later change keeps every thread when rows grow or many rows come"`
 
 ### Requirement: Projects carry the header offers of the desktop sidebar
 
@@ -427,7 +396,6 @@ Each projected project SHALL have `offers_run` true when it is a primary project
 - **THEN** the projects are P1 and W
 - **AND** P1 has `offers_run` true and no `offers_remove_worktree`
 - **AND** W has `offers_remove_worktree` true and no `offers_run`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "projects say which header actions the sidebar offers"`
 
 ### Requirement: Phone header actions are checked like window requests and run the sidebar's actions
 
@@ -445,7 +413,6 @@ Main SHALL check each `project_command` with a validator in `request-validation.
 - **WHEN** it gets `hide_icon` for the unknown project "nope", `remove_worktree` for P1, `rename` for P1 with a number as the name, the action type `open_folder` for P1, a `hide_icon` with no project, a `hide_icon` for "nope" with an id of 128 four-byte characters, a command with no id, and one with an id of 129 characters
 - **THEN** each one except the last two gets one `command_result` with its id, `ok` false and a non-empty error, and the errors of the named cases are "Unknown project", "This project has no worktree to remove" and "Unknown project"
 - **AND** the last two get no answer, every answer is at most 65519 bytes as UTF-8 JSON, and the fake records no further call
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projects.spec.ts -g "phone header actions run the sidebar's actions, and invalid ones change nothing"`
 
 ### Requirement: The phone lists scripts, starts them and stops runs through the Run menu's paths
 
@@ -464,7 +431,6 @@ A `scripts_request` SHALL get one `scripts` answer: for a primary project, the f
 - **WHEN** the handler gets `stop_run` "run-a" for P1, `stop_run` "run-a" for P2, `stop_run` "nope" for P1, and `run_script` "root:dev" and `stop_run` "run-a" for W
 - **THEN** the first gets `ok` true and the fake records one stop of "run-a"
 - **AND** the next two get `ok` false with "Unknown run", the last two get `ok` false with "Scripts can only run in a project folder", and the fake records no further start or stop
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projects.spec.ts -g "script lists, starts and stops take the run menu's paths"`
 
 ### Requirement: The phone follows one run's output, paced under the relay's frame limit
 
@@ -491,7 +457,6 @@ A `watch_run` SHALL get the run's header and the end of its output that fits, th
 - **WHEN** the phone sends `watch_run` "run-a" again, the read resolves, a chunk arrives, and the watcher is disposed before the next send is due
 - **THEN** only the `run_output` with `replace` true is sent, and nothing after the dispose
 - **AND** every message the watcher sent is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-run-watch.spec.ts -g "a watched run's output reaches the phone once, paced and within the limit"`
 
 ### Requirement: A phone start follows its setup and keeps every window where it is
 
@@ -506,7 +471,6 @@ A phone start SHALL run like a window start, but it SHALL NOT select the thread 
 - **WHEN** the test removes the gate file
 - **THEN** without another `subscribe`, the phone gets transcript changes for T until T's transcript has an assistant entry "Scripted reply", and T is listed with status `idle`
 - **AND** at each of these points the window shows "Alpha" in its header and has the same selected session id as before the start
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a phone start answers while pi is held, shows its setup, then gets its reply under the same id"`
 
 ### Requirement: A failed setup shows on the phone
 
@@ -517,7 +481,6 @@ The phone view SHALL list each starting thread under its start id, with its proj
 - **WHEN** a phone view with a fake host is subscribed to the id of a starting thread of project P1 with the prompt "Hi", whose step "Checking extension flags" is done and whose step "Creating worktree" failed with the error "worktree add failed"
 - **THEN** its thread list has that id with `project_id` P1, title "New thread" and status `failed`
 - **AND** its transcript is a user entry "Hi", a tool entry "Checking extension flags" with `tool.failed` false, and a tool entry whose text starts with "Creating worktree" and contains "worktree add failed", with `tool.failed` true, and no entry is streaming
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a starting thread whose worktree step failed is listed as failed with the error in its transcript"`
 
 ### Requirement: Threads of an archived workflow are marked, not sent as workflow subtasks
 
@@ -528,7 +491,6 @@ For a thread that the desktop makes read-only for a workflow (`readOnlyEntryOf` 
 - **WHEN** the desktop state has an archived workflow thread F with a live subtask lead L1 and L1's live designer D1, and a live workflow thread G with a live subtask lead L2
 - **THEN** L1's summary has `workflow_archived: true`, no `workflow_thread` and no `task_lead`; D1's summary has `workflow_archived: true`, `task_lead` L1 and no `workflow_thread`; L2's summary has `workflow_thread` G and no `workflow_archived`; and no summary for F is sent
 - **AND** in the snapshot messages for a list budget that fits only some rows, L1 is ranked with the plain threads, before D1 and L2
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a live lead of an archived workflow is a plain row marked workflow_archived"`
 
 ### Requirement: The desktop refuses phone messages to read-only threads
 
@@ -539,7 +501,6 @@ The desktop SHALL refuse a phone `send`, `steer` or `queue` command for a thread
 - **WHEN** the desktop state has an archived workflow thread F with a live subtask lead L1, L1's designer D1, and a plain thread P, and the phone sends `send` "Hi" for L1, `steer` "Use X" for L1, `queue` "Then Y" for D1, `send` "Hi" for P, and `answer` for an open card on D1
 - **THEN** the three commands for L1 and D1 get `command_result` with ok false and the error "This thread is read-only.", and none of them is submitted
 - **AND** the message for P is submitted, and the answer for D1's card goes to `answerCard`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a phone message to a read-only thread is refused, a card answer is not"`
 
 ### Requirement: A phone-started thread is listened to before its first message is sent
 
@@ -554,7 +515,6 @@ A phone start SHALL subscribe main to the new thread's session before it sends t
 - **AND** when the user opens the thread in the desktop window, it shows the `step-one` output and the question card
 - **WHEN** the phone answers the card with "Red (recommended)"
 - **THEN** the phone receives the thread's transcript with the text "All done"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-start-live.spec.ts -g "a thread started from the phone shows its work and its question live"`
 
 #### Scenario: Threads started on the Mac or by an agent still stream as before
 
@@ -562,7 +522,6 @@ A phone start SHALL subscribe main to the new thread's session before it sends t
 - **WHEN** the user starts a Local thread with "go" on the New thread screen
 - **THEN** the window shows the `step-one` output and the "Which colour?" card while the run waits, and after the user answers it shows "All done"
 - **AND** every existing test of the agent `start_thread` tool still passes
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-start-live.spec.ts -g "a thread started on the New thread screen still shows its work and its question live" && env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/start-thread-tool.spec.ts`
 
 ### Requirement: The desktop sends a project's New thread options like its New thread picker
 
@@ -578,7 +537,6 @@ The desktop SHALL answer a `new_thread_options_request` for a sidebar project wi
 - **THEN** the answer has fewer than 2000 models, they are the first ones of `pickerModels` in order, and the message is at most `MAX_PLAINTEXT_BYTES` bytes
 - **WHEN** the phone sends `new_thread_options_request` for "nope" and one with a number as project
 - **THEN** the view sends nothing for them
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "new thread options list the desktop picker's models and thinking levels"`
 
 ### Requirement: A phone start carries attachments and the picked model and thinking level
 
@@ -594,7 +552,6 @@ A `start_thread` MAY name a model, a thinking level and attachments; with an att
 - **AND** that file holds the bytes of "n.txt"
 - **WHEN** the phone uploads the file "m.txt" for command "c2", and sends `start_thread` "c2" for P1 with text "Hi", no model, no thinking level and the attachment "c2-0"
 - **THEN** the fake records an input with provider "anthropic", model "claude-x", thinking level "high", flags `{ "some-flag": true }` and the file `new-thread/P1/m.txt`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start with an image, a file, a model and a thinking level starts the thread with all of them"`
 
 #### Scenario: A phone start with a bad model, thinking level or attachment is refused and starts nothing
 
@@ -604,7 +561,6 @@ A `start_thread` MAY name a model, a thinking level and attachments; with an att
 - **THEN** each gets one `command_result` with its id, `ok` false, a non-empty `error` and no `thread`
 - **AND** the errors are "This model is not enabled on the desktop." for the three models and for "c6", "Unknown thinking level." for "turbo", "An attachment is missing. Send again." for "c9-0", "An attachment is listed twice" for the twice-listed one, and "The message is empty" for the empty text
 - **AND** the fake records no start, and afterwards the upload folder holds no file
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start with a bad model, thinking level or attachment is refused and starts nothing"`
 
 ### Requirement: The phone gets the open thread's intent and its changes
 
@@ -616,20 +572,17 @@ The phone SHALL get the open thread's intent, the same one the desktop Intent ta
 - **THEN** with W open, the phone gets the intent "Show the goal." as not confirmed yet
 - **AND** after the confirmation it gets one change with the understanding "## Goal\n\nShow it."
 - **AND** with no thread open it gets no intent
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "the phone gets the worker's intent and the confirmed understanding live"`
 
 #### Scenario: The phone follows a task state change with no title change
 
 - **WHEN** the phone has a lifecycle task's lead L open, not confirmed yet; then the task's understanding "## Goal" is set while nothing in the thread list changes
 - **THEN** the phone gets one change with the understanding "## Goal" and no thread list rows
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "the phone follows a task state write that changes no title"`
 
 #### Scenario: A long intent is cut and every message still fits
 
 - **WHEN** the phone opens a thread, among 400 listed threads, whose understanding is 20000 bytes of "é"; and, separately, a thread whose understanding is 16384 ESC control characters, which then grows by 16384 "x" characters in front
 - **THEN** every message the phone gets is at most 65519 bytes
 - **AND** each intent it gets ends with " [trimmed]", keeps whole characters, and is at most 16 KiB plus the suffix as sent
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a long intent is cut and every message still fits|an intent of control characters is cut by its JSON size"`
 
 ### Requirement: The desktop sends a thread's model options like its composer picker
 
@@ -645,7 +598,6 @@ The desktop SHALL answer a `thread_model_options_request` for a known thread wit
 - **THEN** the answer has fewer than 2000 models, they are the first ones of `pickerModels` in order, and the message is at most `MAX_PLAINTEXT_BYTES` bytes
 - **WHEN** the phone sends `thread_model_options_request` for "nope" and one with a number as thread
 - **THEN** the view sends nothing for them
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-thread-model.spec.ts -g "thread model options list the desktop composer picker's models and thinking levels"`
 
 ### Requirement: A phone model or thinking pick takes the desktop picker's path
 
@@ -663,7 +615,6 @@ The desktop SHALL apply a `set_model` or `set_thinking_level` through the runtim
 - **THEN** each gets one `command_result` with its id, `ok` false and a non-empty `error`
 - **AND** the errors are "This model is not enabled on the desktop." for the three models, "Unknown thinking level." for "turbo", "The thread is running." for the running thread and "This thread is read-only." for the worker
 - **AND** the fake records no further model or thinking change
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-thread-model.spec.ts -g "a phone pick changes the thread, and a pick the desktop picker would not allow changes nothing"`
 
 #### Scenario: A pick the runtime refuses answers with the runtime's reason
 
@@ -671,7 +622,6 @@ The desktop SHALL apply a `set_model` or `set_thinking_level` through the runtim
 - **AND** the phone sends, for the idle thread "W1:s1" of the scenario above, the command "c1" with `set_model` "anthropic" / "claude-b" and the command "c2" with `set_thinking_level` "high"
 - **THEN** it gets `command_result` "c1" with `ok` false and the error "No API key for anthropic.", and `command_result` "c2" with `ok` false and the error "The model has no thinking levels."
 - **AND** the owner's session config of "W1:s1" still has no model and no thinking level
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-thread-model.spec.ts -g "a pick the runtime refuses answers with the runtime's reason"`
 
 ### Requirement: A repeated phone start gets the first start's answer
 
@@ -691,7 +641,6 @@ Main SHALL remember the answer of each phone start that passed its checks and ha
 - **THEN** the first fake records 100 more starts for the fill ids and none for the second R(fill-0), the failing fake records a second start for R(repeat-f), and the first fake records one more for R(repeat-a), because the 100 newer ids pushed both answers out
 - **WHEN** a fresh fake host gets a valid `start_thread` with id "c1" for P1 with text "First", and a second fresh fake host gets one with id "c1" for P2 with text "Second", as an older phone sends after an app restart
 - **THEN** each fake records one start, and each gets its own `ok` answer
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a repeated start id starts one thread and every repeat gets its answer"`
 
 #### Scenario: A start repeated on a new phone connection gets the first start's answer
 
@@ -699,7 +648,6 @@ Main SHALL remember the answer of each phone start that passed its checks and ha
 - **AND** that view is disposed, as on a phone disconnect, and a new `PhoneView` on the same host gets the same `start_thread`
 - **WHEN** the test releases the start
 - **THEN** the host records one start, and the host sent exactly one message: `command_result` `s-0000000000000000view-a` with `ok` true and `thread` "ws:started"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a start repeated on a new phone connection gets the first start's answer"`
 
 ### Requirement: The projection sends the sidebar's progress text for a workflow thread
 
@@ -712,7 +660,6 @@ The summary of an epic workflow thread SHALL carry `workflow_progress`: the `wor
 - **AND** the summaries of P and S have no `workflow_progress` key
 - **WHEN** the running subtask becomes merged and the projection is built again
 - **THEN** F's summary has `workflow_progress` "2 of 4 merged - 1 failed"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a workflow thread carries the sidebar's progress text"`
 
 ### Requirement: The desktop serves the backlog projects and a watched task list to the phone
 
@@ -723,7 +670,6 @@ The desktop SHALL answer `backlog_projects_request` with the projects that have 
 - **WHEN** a phone view with a fake host gets a fake backlog whose repositories are "W1" "pi-gui" with a backlog, "W2" "website" without one, and "W3" with a backlog and a name of 200 characters
 - **AND** the phone sends `backlog_projects_request`
 - **THEN** the view sends one `backlog_projects` whose projects are "W1" "pi-gui" and "W3" with the first 120 characters of its name, in that order
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-backlog.spec.ts -g "the phone gets the projects that have a backlog"`
 
 #### Scenario: A watched backlog reaches the phone in pages and again after each change until the watch stops
 
@@ -741,7 +687,6 @@ The desktop SHALL answer `backlog_projects_request` with the projects that have 
 - **THEN** the fake records a watch of nothing, and the view sends no further `backlog_list`
 - **WHEN** the phone sends `backlog_watch` for "W1" again, and then the view is disposed
 - **THEN** the fake's last recorded watch is of nothing
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-backlog.spec.ts -g "a watched backlog reaches the phone in pages and again after each change until the watch stops"`
 
 #### Scenario: A backlog the desktop cannot read reaches the phone as a problem
 
@@ -752,7 +697,6 @@ The desktop SHALL answer `backlog_projects_request` with the projects that have 
 - **AND** the fake records no watch of "W2"
 - **WHEN** the phone sends `backlog_watch` with the number 7 as project
 - **THEN** the view sends nothing for it
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-backlog.spec.ts -g "a backlog the desktop cannot read reaches the phone as a problem"`
 
 ### Requirement: The desktop sends a task's text to the phone
 
@@ -769,7 +713,6 @@ The desktop SHALL answer a `backlog_task_request` for a project with a backlog a
 - **THEN** the answers have the problems `not_found` "Task TASK-3 not found." and `not_found` "This project has no backlog."
 - **WHEN** the phone sends `backlog_task_request` for "W1" "nope", and one with no project
 - **THEN** the view sends nothing for them
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-backlog.spec.ts -g "the phone gets a task's text, trimmed to fit one message"`
 
 ### Requirement: Thread summaries and pills carry the sidebar's quiet mark
 
@@ -782,7 +725,6 @@ The desktop SHALL answer a `backlog_task_request` for a project with a backlog a
 - **THEN** L and S1 have `quiet_mark` `{"kind":"ci"}`, F has `{"kind":"ci","rolled_up":true}`, and P has `{"kind":"sleeping","wakes_at":"2026-12-24T14:30:00.000Z"}`
 - **AND** in F's `workflow_threads` the S1 pill has `quiet_mark` `{"kind":"ci"}` and the F "Workflow" pill has no `quiet_mark` key
 - **AND** M, R, Q, P2, P3, P4 and P5 have no `quiet_mark` key. The phone gets no pause or gate-wait facts, so the desktop resolves those marks by leaving the field out
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "only rows that show a quiet mark carry quiet_mark"`
 
 #### Scenario: A lead row and its pills carry the babysitter's marks
 
@@ -790,7 +732,6 @@ The desktop SHALL answer a `backlog_task_request` for a project with a backlog a
 - **AND** `projectThreads` runs on that state
 - **THEN** T has `quiet_mark` `{"kind":"sleeping","rolled_up":true,"wakes_at":"2026-12-24T14:30:00.000Z"}`, and in T's `task_threads` the BT pill has `{"kind":"sleeping","wakes_at":"2026-12-24T14:30:00.000Z"}` and the T pill has no `quiet_mark` key
 - **AND** C has `quiet_mark` `{"kind":"ci"}`, and in C's `task_threads` the C pill has `{"kind":"ci"}` and the BC pill has `{"kind":"ci","wakes_at":"2026-12-24T14:30:00.000Z"}`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a lead row and its pills carry the babysitter's marks"`
 
 ### Requirement: The desktop sends the phone the suggested base folders for New project
 
@@ -806,7 +747,6 @@ On `new_project_options_request` the desktop SHALL answer `new_project_options`.
 - **THEN** the folders are `/b`, then `/a`
 - **WHEN** there is no project and no remembered base folder
 - **THEN** the only folder is `/home/u/Projects` with no names and the count 0
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "the options list the default base folder first and then the other parent folders"`
 
 ### Requirement: A phone create runs the desktop New project path
 
@@ -819,7 +759,6 @@ On `create_project` the desktop SHALL run the desktop New project form's create 
 - **AND** both get `command_result` with that id, `ok` true and thread "P9:s1", the session ref the create returned
 - **WHEN** the same message comes a third time after the answer
 - **THEN** it gets the same answer and the create is still called once
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a phone create calls the desktop create once and answers with the thread id"`
 
 #### Scenario: A phone create makes the repo, adds the project and starts the bootstrap thread
 
@@ -830,7 +769,6 @@ On `create_project` the desktop SHALL run the desktop New project form's create 
 - **AND** the remembered base folder was set to `<tmp>`
 - **AND** the answer is `command_result` with `ok` true and the thread `<project id>:<session id>` of that thread start
 - **AND** `projectThreads` of the state lists a project named "my-app" and a thread with that id
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a phone create makes the repo, adds the project and starts the bootstrap thread"`
 
 ### Requirement: A refused phone create answers with the desktop's error and leaves nothing behind
 
@@ -847,7 +785,6 @@ A `create_project` frame that does not decode SHALL be dropped by the protocol l
 - **THEN** the answer is `ok` false with a non-empty error, `<tmp>/fresh` does not exist, and `<tmp>` holds only `taken`
 - **WHEN** the phone sends the base folder "relative/dir"
 - **THEN** the answer is `ok` false with the error "Pick a suggested location.", and the create is not called
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a non-empty folder, a bad name, a too-long name and a relative folder are refused and nothing is left behind"`
 
 ### Requirement: The phone gets the open thread's queue
 
@@ -860,7 +797,6 @@ The phone view SHALL send the open thread's store queue in the snapshot and in a
 - **AND** "Run the tests" has `attachments` 2, `can_steer` true and `can_edit` true; "Use X" has `can_steer` false and `can_edit` false; "!ls" has `can_steer` false and `can_edit` false
 - **AND** the annotated prompt's text equals the desktop queue's preview of it, with `can_steer` true and `can_edit` false
 - **AND** the long follow-up's text is cut to 2048 bytes plus " [trimmed]", with `can_edit` false
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-queue.spec.ts -g "queued messages project with the desktop's preview, flags and caps"`
 
 #### Scenario: The phone view sends the open thread's queue and each change to it
 
@@ -869,7 +805,6 @@ The phone view SHALL send the open thread's store queue in the snapshot and in a
 - **AND** after "first" leaves the store queue of "A" and the store emits, the phone gets a change whose `queue` holds only "second"
 - **AND** after the queue of "A" empties and the store emits, the phone gets a change with an empty `queue`
 - **AND** a store emit that does not change the queue of "A" sends no `queue` field
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-queue.spec.ts -g "the phone view sends the open thread's queue and each change to it"`
 
 ### Requirement: The phone's queue commands run the desktop's queue actions
 
@@ -883,7 +818,6 @@ The phone view SHALL send the open thread's store queue in the snapshot and in a
 - **AND** the steer and the delete reach the driver exactly as the window's Steer and Delete of the same messages do on a second, identical conversation
 - **AND** the desktop composer's draft is still "typing", and its open edit is still on "three"
 - **AND** `steer_queued` for "nope" answers "The queued message is gone.", `edit_queued` for "two" (now steer mode) answers "This message cannot be edited on the phone.", and `edit_queued` for "three" with text "/compact" answers "Commands cannot be sent from the phone"; none of them changes the driver's queue
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-queue.spec.ts -g "phone queue commands run the desktop's queue actions and leave the desktop composer alone"`
 
 ### Requirement: The phone stage follows a merged pull request
 
@@ -894,7 +828,6 @@ The `stage` of a projected thread summary SHALL be the lowercased stage that `sh
 - **WHEN** the projection is built from a state with a thread titled "[Merge] Land it" whose session lists one merged pull request, and a thread titled "[Merge] Keep it" whose session lists one open pull request
 - **THEN** the summary of "Land it" has stage "merged" and title "Land it"
 - **AND** the summary of "Keep it" has stage "merge"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts --grep "a lead with a merged pull request is projected as merged"`
 
 ### Requirement: The phone gets the open workflow thread's board as the desktop computes it
 
@@ -912,7 +845,6 @@ When the open thread is a workflow thread, the phone SHALL get its board, comput
 - **AND** the second change's `workflow` has TASK-1.1 as `running` "Running", the attention list TASK-1.3 only, `needs_you` 0, `running` 1 and no approvals
 - **WHEN** the phone opens a thread that is not a workflow thread
 - **THEN** its snapshot has no `workflow`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "the phone gets the workflow board as the desktop computes it, live"`
 
 #### Scenario: A large board is cut and every message still fits
 
@@ -922,7 +854,6 @@ When the open thread is a workflow thread, the phone SHALL get its board, comput
 - **AND** every row title in the board is at most 120 characters, every error ends with " [trimmed]" and is at most 512 bytes plus the suffix, and every approval message ends with " [trimmed]" and is at most 1024 bytes plus the suffix
 - **WHEN** the phone opens a workflow thread with 1000 subtasks that each have a 120-character title
 - **THEN** it gets no board, every message is at most 65519 bytes, and every listed thread still arrives
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a large board is cut and every message still fits"`
 
 ### Requirement: The phone gets decision entries from version 13
 
@@ -933,7 +864,6 @@ The desktop SHALL send every `pi-gui.decision` entry of an opened thread to a ph
 - **WHEN** a transcript holds a user message, a `pi-gui.decision` entry decided by the lead for `question`, a `pi-gui.decision` entry decided by the workflow lead for `design` with the subtask "TASK-1.2 Second", and an assistant reply, and it is projected once for a phone at version 13 and once for a phone at version 12
 - **THEN** at version 13 the entries are, in order, user, decision, decision and assistant; the first decision entry has the label "Other questions", `decided_by` `lead` and the four texts; the second has the label "Design and plan approval", `decided_by` `workflow_lead`, the subtask "TASK-1.2 Second" and the four texts
 - **AND** at version 12 the entries are user and assistant, with the same index order and texts as before this change
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-decisions.spec.ts -g "decision entries go to a phone from version 13 and are left out for older phones"`
 
 ### Requirement: The phone reads and sets decision settings through the desktop's paths
 
@@ -945,7 +875,6 @@ The desktop SHALL answer `thread_decisions_request` for a thread with a Decision
 - **THEN** T's answer has the nine rows in order, with no `task_kind` row, with `question` "lead" not pinned and `done` "lead" pinned; P's answer has `question` "lead" and every other row at its default, none pinned
 - **AND** the first two commands each call the store's thread decision function once, with (T, `design`, "lead") and (T, `done`, `default`), and the third calls the store's default function once with (P, `merge`, "lead"); each answers `command_result` ok
 - **AND** the last three each answer `command_result` not ok with an error and call no store function
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-decisions.spec.ts -g "the phone reads and sets decision settings through the desktop's paths"`
 
 ### Requirement: A phone archive command archives the thread like the sidebar
 
@@ -956,7 +885,6 @@ A phone `command` with the `archive` action SHALL run the sidebar's Archive (`ar
 - **WHEN** the desktop has a thread "Parent thread" that started a child thread, the window shows "Parent thread", a test phone is paired and subscribed, and the phone sends `archive` for "Parent thread" as command "c1"
 - **THEN** the answer to "c1" is `ok` true, both threads have `archivedAt` set in the desktop state, the window's active view is the New thread screen (`activeView` "new-thread"), the sidebar's active list no longer shows "Parent thread", and the phone gets a `state_change` whose `removed_threads` holds both thread ids
 - **AND** an `archive` for "Parent thread" again as "c2" answers `ok` false with "The thread is archived", and an `archive` for the thread id "nope:nope" as "c3" answers `ok` false with "Unknown thread"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a phone archives a thread with the thread it started and is refused an unknown or archived thread"`
 
 ### Requirement: The projection sends each task pill's provider
 
@@ -967,7 +895,6 @@ Each pill in a lead's `task_threads` SHALL carry `provider`: its thread's `confi
 - **WHEN** the projection is built from a state with a worktree workspace W that uses OpenSpec, holding a lead thread L with `config.provider` "claude-bridge" and child links to a designer D with `config.provider` "openai" and `modelProvider` "anthropic", an implementer I with no `config` and `modelProvider` "anthropic", and a helper H with neither
 - **THEN** L's `task_threads` pills have the `provider` values: L "claude-bridge", D "openai", I "anthropic"
 - **AND** the pill of H has no `provider` key
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "task pills carry their thread's provider"`
 
 ### Requirement: The phone gets the merge queue and each approved task's line
 
@@ -981,7 +908,6 @@ The phone view SHALL send the desktop's merge queue lanes, in the sidebar's orde
 - **AND** after the state changes so that A is not queued and B is the head at step updating, and the store emits, the phone gets a change whose `merge_queue` holds the widgets lane with B (position 1, head) and E, then the old lane; the change carries A without `merge_status` and B with "Approved for merge - updating with base"
 - **AND** a store emit that does not change the merge queue sends no `merge_queue` field
 - **AND** a second test phone that subscribes while one lane holds 200 queued leads with 120-character titles and an open card of 16384 bytes gets a `merge_queue` of at most 16384 bytes of JSON that holds the first entries of that lane in order, and every message it is handed is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-merge-queue.spec.ts -g "the phone view sends the merge queue and each change to it"`
 
 ### Requirement: The phone's merge queue commands run the desktop's actions
 
@@ -992,7 +918,6 @@ The phone view SHALL send the desktop's merge queue lanes, in the sidebar's orde
 - **WHEN** the desktop's merge queue holds lead A (`w1:a`) and lead B (`w1:b`) in one lane and a paused lane "acme/old:jk", and the phone sends `leave_merge_queue` for `w1:b`, `resume_merge_lane` for "acme/old:jk", `leave_merge_queue` for `w1:c`, which is not queued, and `resume_merge_lane` for "acme/widgets:jk", which is not paused
 - **THEN** the first two answers are `ok` true; B left the queue and the owner ran `/lifecycle-merge-queue-left removed` in B's lead exactly as for the desktop's Leave queue; and the old lane is no longer paused
 - **AND** the third answer is "This task is not in the merge queue.", the fourth is "This lane is not paused.", and neither changed the queue
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-merge-queue.spec.ts -g "phone merge queue commands take the desktop's paths"`
 
 ### Requirement: No phone gets a Sub-thread cards row, and every phone gets the raising thread's label
 
@@ -1006,7 +931,6 @@ The desktop SHALL send no `subthread_card` row in `thread_decisions` and `projec
 - **AND** T's transcript for the phone has two entries of kind `decision`, with the types `subtask_question` and `subthread_card`, the second with the label "Sub-thread cards" and `decided_by` `lead`, and a question entry for r1 whose `from` is "Reviewer"; and T's cards are one card r1 whose `thread` is R and whose `from` is "Reviewer"
 - **WHEN** the same is done for a phone at version 14
 - **THEN** the rows and the command result are the same; T's transcript for the phone has exactly one entry of kind `decision`, of type `subtask_question`, and every other entry the same as at version 15; and the card r1 and its question entry still carry `from` "Reviewer"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-decisions.spec.ts -g "no phone gets a sub-thread cards row, and every phone gets the raising thread's label"`
 
 ### Requirement: A mirrored question record reaches the phone with its card
 
@@ -1018,7 +942,6 @@ Before main writes a mirrored question record (the question or its outcome) into
 - **AND** the desktop restarts with another thread selected, a Rust test phone in interactive mode pairs and subscribes with the workflow thread's id, and no window opens the workflow thread
 - **AND** a workflow tick starts TASK-1.3's lead
 - **THEN** within 60 seconds the phone has received a push whose `cards` hold the card "Which store?" and a push whose transcript holds a `question` entry with the text "Which store?", no outcome and one section, without a new subscribe
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the phone gets the record of a subtask card raised after a restart"`
 
 ### Requirement: The phone gets message ids in the transcript from version 16
 
@@ -1029,7 +952,6 @@ The desktop SHALL send a user entry's message id as `message_id` to a phone on p
 - **WHEN** the test projects a transcript with a user message that has the message id X, a user message with no message id and an assistant message, for version 16 and for version 15
 - **THEN** for version 16 the first entry has `message_id` X and the two others have no `message_id` key
 - **AND** for version 15 no entry has a `message_id` key, and the entries are otherwise equal
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "transcript entries carry the message id from version 16"`
 
 ### Requirement: The phone gets the open thread's MCP waits
 
@@ -1042,7 +964,6 @@ For a session at protocol version 17 or later, the desktop SHALL send the subscr
 - **AND** the thread's `needs_you` is true while the wait is open
 - **WHEN** the same happens with a phone at version 16
 - **THEN** no snapshot or change has the key `mcp_waits`, and `needs_you` is the same
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a phone from version 17 gets the MCP waits, and an older phone does not"`
 
 ### Requirement: The phone acts on an MCP wait
 
@@ -1055,7 +976,6 @@ The desktop SHALL accept the `mcp` action for a wait that is open in the named t
 - **AND** when the host refuses `finish_sign_in` with a text, the result has `ok` false and that text
 - **WHEN** the phone sends `skip` for the unknown wait m2 in H, and for m1 in another thread
 - **THEN** both get `ok` false with "This card is closed." and the host gets nothing
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "each MCP action reaches the waiting server, and a closed wait refuses"`
 
 ### Requirement: The phone's queue and transcript are of the same moment
 
@@ -1065,7 +985,6 @@ The phone view SHALL read the open thread's queue when the transcript for the sa
 
 - **WHEN** a test phone subscribes to thread "A", whose queue holds "first", and "first" leaves the queue and enters the transcript while the phone view waits for the transcript
 - **THEN** the snapshot the phone gets has "first" in the transcript, and has no queued message
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-queue.spec.ts -g "a message delivered while the transcript loads is not sent to the phone as queued"`
 
 ### Requirement: A phone edit that comes after the delivery is refused
 
@@ -1078,7 +997,6 @@ The phone view SHALL read the open thread's queue when the transcript for the sa
 - **THEN** the `command_result` has `ok` false with the error "The queued message is gone."
 - **AND** the driver got one queue change, with the id of "one" as `editedMessageId`
 - **AND** the transcript entry still has the text "one"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-queue.spec.ts -g "a phone edit of a delivered message is refused"`
 
 ### Requirement: A phone from version 18 gets a phone-sized copy of a still image
 
@@ -1089,7 +1007,6 @@ To a phone at protocol version 18 or later, a desktop on macOS SHALL send a stil
 - **WHEN** a phone at version 18 fetches these files that the open thread names: a 3024 by 1898 PNG of text and shapes over 100 KB, a 2000 by 1500 JPEG with EXIF orientation 6 over 100 KB, an 800 by 600 PNG over 100 KB with transparent pixels, a GIF, an animated WebP and an animated PNG of over 100 KB each, a 20000-byte PNG, and a 1800 by 1200 JPEG of noise saved at quality 5, whose copy is larger than it
 - **THEN** on macOS the first three are HEIC files smaller than their originals: the first is 2103 by 1320, the second has a short side of 1320 and orientation 6, and the third is 800 by 600 and has transparency
 - **AND** the other five are byte for byte the originals, and on another platform all eight are
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-image-copy.spec.ts -g "still images go as smaller copies and animated images go unchanged"`
 
 ### Requirement: A phone from version 18 gets a large image only when it asks for it
 
@@ -1103,7 +1020,6 @@ To a phone at protocol version 18 or later, an image with more than 4194304 byte
 - **THEN** the pages of the first join to its bytes and all but the last hold the same number of bytes, and the sparse file's page arrives within 2 seconds
 - **WHEN** it asks with `large` for a 5000000-byte GIF that the thread does not name
 - **THEN** it gets `image_missing`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-images.spec.ts -g "a large image sends its size first and its pages when asked"`
 
 ### Requirement: Image pages are paced and do not hold up other messages
 
@@ -1113,4 +1029,17 @@ The desktop SHALL answer the requests for one image in the order they came. It S
 
 - **WHEN** a phone at version 18 sends 40 requests for 40 pages of one image at once, on a controlled clock, and the open thread changes right after the first answers went out
 - **THEN** 32 pages go out at once, in the order asked, the state change goes out before the other 8, and those 8 go out in order at most 30 a second
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-images.spec.ts -g "forty page requests are answered in order while a state change goes out at once"`
+
+### Requirement: A phone stop gets one true answer
+
+Main SHALL answer a phone's `stop` once, when the stop is done: `ok` true when it worked, otherwise `ok` false with the reason, also when main keeps the failure as the thread's error instead of throwing it. Until then main SHALL still answer other commands.
+
+#### Scenario: A phone stop is answered when it is done, and a failed one says why
+
+- **WHEN** phone access is connected to a local relay, a Rust test phone in interactive mode has subscribed, thread Alpha runs, the test holds the runtime's cancel call, and the phone sends `stop` for Alpha
+- **THEN** the phone gets no `command_result` for the stop while the call is held
+- **AND** a `queue` sent meanwhile gets its `command_result` with `ok` true
+- **WHEN** the held call fails with "forced stop failure"
+- **THEN** the phone gets one `command_result` for the stop, with `ok` false and an error that contains "forced stop failure"
+- **WHEN** the phone sends `stop` again and the test lets the real cancel call run
+- **THEN** the phone gets `ok` true, and the window shows Alpha not running

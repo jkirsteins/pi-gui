@@ -1,10 +1,10 @@
 ---
 id: TASK-27
 title: Enforce the review round cap in code
-status: In Progress
+status: To Do
 assignee: []
 created_date: '2026-12-05T18:04:52Z'
-updated_date: '2026-12-15T17:10:20Z'
+updated_date: '2026-12-29T21:49:45Z'
 labels:
   - review
   - gates
@@ -55,4 +55,8 @@ Open questions:
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: enforce-review-round-cap. Design agreed with the user (2026-12-15): lead-only start_fix_round tool, count in state.json, refusal at 2 rounds with the open BLOCKING list, designer guard on '## Review fix round N' headings above the count, count resets on going back to design, no one-more-round card. 3-attempt caps filed as TASK-398.
+
+2026-12-15: this attempt stopped in build, before any code was written. The user narrowed epic TASK-305 to 305.14, 305.16, 305.18 and 305.19, so TASK-27 is dropped for now. The approved design (change enforce-review-round-cap: lead-only start_fix_round tool, count in state.json, refusal at 2 rounds, designer heading guard) stays only in the unpushed task worktree.
+
+Lifecycle task "Review round cap in code" was dropped: The user narrowed epic TASK-305 to TASK-305.14, 305.16, 305.18 and 305.19, so TASK-27 is dropped for now.
 <!-- SECTION:NOTES:END -->

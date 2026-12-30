@@ -46,6 +46,7 @@ function fakeConversation() {
     },
     stop: async (ref) => {
       calls.push({ kind: "stop", ref });
+      return stateOf([]);
     },
     archive: async (ref) => {
       calls.push({ kind: "archive", ref });
@@ -114,7 +115,7 @@ test("a phone message to a read-only thread is refused, a card answer is not", a
     submit: async (r) => {
       submitted.push(r.sessionId);
     },
-    stop: async () => undefined,
+    stop: async () => stateOf([]),
     archive: async () => stateOf([]),
     isSubThread: () => false,
     answerCard: async (r) => {
@@ -161,6 +162,7 @@ test("a phone stop for a sub-thread is refused", async () => {
     submit: async () => undefined,
     stop: async (r) => {
       calls.push(r);
+      return stateOf([]);
     },
     archive: async () => stateOf([]),
     isSubThread: (r) => r.sessionId === "sub",
@@ -172,7 +174,7 @@ test("a phone stop for a sub-thread is refused", async () => {
     type: "command_result",
     content: { id: "1", ok: false, error: "Stop works only on a top-level thread." },
   });
-  expect(handlePhoneCommand(command("2", "ws:top", { type: "stop" }), host)).toMatchObject({
+  expect(await handlePhoneCommand(command("2", "ws:top", { type: "stop" }), host)).toMatchObject({
     content: { id: "2", ok: true },
   });
   expect(calls).toEqual([ref("top")]);
@@ -302,7 +304,9 @@ test("phone commands are checked and an invalid one changes nothing", async () =
   expect(await handlePhoneCommand(command("3", "ws:busy", text("queue", "q")), host)).toEqual(
     ok("3"),
   );
-  expect(handlePhoneCommand(command("4", "ws:busy", { type: "stop" }), host)).toEqual(ok("4"));
+  expect(await handlePhoneCommand(command("4", "ws:busy", { type: "stop" }), host)).toEqual(
+    ok("4"),
+  );
   expect(calls).toEqual([
     { kind: "submit", ref: ref("idle"), text: "hi" },
     { kind: "submit", ref: ref("busy"), text: "s", deliverAs: "steer" },
@@ -399,6 +403,7 @@ function cardConversation() {
     passTurnGate: () => Promise.resolve(),
     waitForStartingPrompt: () => Promise.resolve(),
     isThreadPaused: () => false,
+    hasRestoredCard: () => false,
     diskLevel: () => "normal" as const,
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,
@@ -797,7 +802,7 @@ test("a command to a starting thread is refused", () => {
     submit: async (...args) => {
       calls.push(args);
     },
-    stop: async () => undefined,
+    stop: async () => stateOf([]),
     archive: async () => stateOf([]),
     answerCard: async () => ({ ok: false, error: "unused" }),
     setModel: async () => undefined,

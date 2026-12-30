@@ -19,7 +19,6 @@ A thread click while an earlier selection waits for main SHALL show its thread a
 - **AND** the select-thread handler was called exactly 3 times, with Two, Three and Four in that order
 - **AND** after release, main's thread is Four, the header title is "Four" and Four's row is the active row
 - **AND** every header title and active row title recorded from the release until main's thread is Four is "Four"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "rapid thread clicks end on the last one without flipping back"`
 
 ### Requirement: A project click selects the project at once
 
@@ -31,7 +30,6 @@ When the user selects a project from its sidebar folder row or from the command 
 - **THEN** while the handler is held, beta's folder row is active, alpha's folder row is not active, the top bar shows beta's name, and main's selected project is still alpha
 - **AND** the select-project handler was called once, with beta's id
 - **AND** after release, main's selected project is beta and beta's folder row is still active
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a slowed project click selects the project at once"`
 
 ### Requirement: A failed selection goes back and reports the error
 
@@ -44,7 +42,6 @@ When main rejects the newest thread or project selection, or marks its answer wi
 - **AND** after release, the header title is "Alpha", Alpha's row is the active row, main's thread is Alpha, and an alert containing "forced thread failure" and not "Error invoking remote method" is shown
 - **AND** clicking the alert's Dismiss button removes the alert
 - **AND** when the select-project handler is then held and set to fail with "forced project failure", the user clicks beta's folder row, and the handler is released, beta's folder row was active while held, and after release alpha's folder row is active again, beta's is not, the header title is "Alpha", main's selected project is alpha, and an alert containing "forced project failure" is shown
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a failed thread or project click goes back and shows the error"`
 
 ### Requirement: A thread click replaces a pending view switch
 
@@ -57,7 +54,6 @@ When the user opens a thread while a view switch waits for main, the window SHAL
 - **AND** after the Bravo click the Scheduled view is gone, the header title is "Bravo", the composer is shown and Bravo's row is the active row
 - **AND** after the second "Scheduled" click the Scheduled view is shown, while main's view is still `threads` and main's thread is still Alpha
 - **AND** after main has answered every request, main's view handler was called exactly 2 times, both with `scheduled`, the select-thread handler was called once, with Bravo, main's view is `scheduled`, main's thread is Bravo, and the window shows the Scheduled view
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a thread click replaces a pending view switch"`
 
 ### Requirement: The desktop transcript shows the last message without a scroll
 
@@ -68,7 +64,6 @@ When a thread opens, after main sends the whole transcript again, after the wind
 - **WHEN** a thread "Tall" has the replies "tall reply 1" to "tall reply 30", which are taller than the transcript pane, and the user opens it
 - **THEN** once the pane's layout is settled, the row with "tall reply 30" lies inside the visible area of the transcript pane, and the test did not scroll the pane
 - **AND** the same holds after the window asks main for the whole transcript again (`piApp.resendSelectedTranscript()`), after the window is hidden and shown again, and after the window reloads
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-open-last-message.spec.ts -g "the last message stays in view after open, a full resend, a hide and show, and a reload"`
 
 ### Requirement: A thread click shows the cached thread or a loading state at once
 
@@ -80,7 +75,6 @@ When the user opens a thread from the sidebar, the command palette, the workflow
 - **THEN** while the handler is held, Bravo's sidebar row is the only active row, the header title is "Bravo", the transcript contains "bravo reply 30" and not "alpha reply", it has no "Loading history..." status, the row with "bravo reply 30" lies inside the visible area of the transcript pane once the pane's layout is settled, and main's thread is still Alpha
 - **AND** the select-thread handler was called once, with Bravo
 - **AND** after release, main's thread is Bravo, the transcript has no "Loading history..." status, and the row with "bravo reply 30" still lies inside the visible area of the pane
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a slowed click on a viewed thread shows its cached transcript at once"`
 
 #### Scenario: A slowed click on a thread that is not cached shows Loading history and takes typing
 
@@ -88,7 +82,6 @@ When the user opens a thread from the sidebar, the command palette, the workflow
 - **THEN** while the handler is held, the header title is "Bravo", the transcript shows the status "Loading history..." and does not contain "alpha reply", the composer area does not have `aria-busy="true"`, and the composer shows "typed"
 - **AND** after release, the transcript contains "bravo reply" and has no "Loading history..." status, the composer shows "saved bravo", a new line and "typed", and main's draft for Bravo becomes that same text
 - **AND** after release, the composer still has focus, and its `selectionStart` and `selectionEnd` both equal the length of its text, so the caret sits right after "typed"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a slowed click on a thread that is not cached shows loading history and takes typing"`
 
 ### Requirement: Drafts show at once while a thread opens and stay with their own thread
 
@@ -101,7 +94,6 @@ The open thread's draft SHALL be saved to it when another thread or project open
 - **AND** after the user presses End and types " more" while the handler is still held, the composer shows "bravo draft more"
 - **AND** after release, the composer still shows "bravo draft more", and main's draft for Draft Bravo becomes "bravo draft more"
 - **AND** when the test then sets main's draft of Draft Alpha to "newer alpha draft" through `piApp.updateComposerDraft`, holds the select-thread handler, and the user clicks Draft Alpha, the composer shows "alpha draft" while the handler is held and "newer alpha draft" after release
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "drafts show at once and take typing across a slowed switch"`
 
 #### Scenario: A send while a thread opens waits until main has the thread
 
@@ -112,14 +104,12 @@ The open thread's draft SHALL be saved to it when another thread or project open
 - **AND** while the handler is still held, after the test clears the composer, types "/status" and presses Enter with the "/status" suggestion selected, the submit handler was still not called and the composer shows "/status"; the test then clears the composer and types "for bravo", Shift+Enter and "line 2" again
 - **AND** while the handler is still held, after a PNG file is dropped on the composer surface, main's add-attachments handler (`pi-gui:add-composer-attachments`) was not called and the composer shows no attachment
 - **AND** after release, when the user presses Enter again, Bravo's transcript shows "for bravo" and "line 2", the submit handler was called once, and Alpha's transcript does not contain "for bravo"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a send while a thread opens waits until main has the thread"`
 
 #### Scenario: A draft typed just before a project click stays with its thread
 
 - **WHEN** the projects "alpha" and "beta" are open, alpha has the thread "Draft Alpha" with the saved draft "old saved draft", beta has no threads, Draft Alpha is open, the select-project handler is held, and the user types "unsaved alpha edit" into the composer and at once clicks beta's folder row, before the draft save fires
 - **THEN** while the handler is held, beta's folder row is active
 - **AND** after release and after the user opens Draft Alpha again, the composer shows "unsaved alpha edit" and main's draft is "unsaved alpha edit"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a draft typed just before a project click stays with its thread"`
 
 #### Scenario: A failed click back to the open thread restores its draft
 
@@ -127,4 +117,3 @@ The open thread's draft SHALL be saved to it when another thread or project open
 - **THEN** while the handler was held, after the second click, the composer showed "saved alpha draft" and the composer area did not have `aria-busy="true"`
 - **AND** after release, an alert containing "forced thread failure" is shown, the header title is "Draft Alpha", and main's thread is Draft Alpha
 - **AND** the composer shows "saved alpha draft", and main's draft is "saved alpha draft"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a failed click back to the open thread restores its draft"`

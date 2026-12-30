@@ -876,6 +876,10 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     PickExpired(String),
+    /// The hold of an answered stop ran out; carries the command id.
+    #[serde(skip)]
+    #[facet(skip)]
+    StopExpired(String),
     /// A notification answer's time ran out.
     #[serde(skip)]
     #[facet(skip)]

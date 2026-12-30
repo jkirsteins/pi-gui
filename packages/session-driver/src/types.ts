@@ -148,6 +148,13 @@ export interface SessionModelSelection {
   readonly billing?: BillingType;
 }
 
+export interface SessionModelPickOptions {
+  /** Tried in order when the selection is refused. */
+  readonly fallbacks?: readonly SessionModelSelection[];
+  /** The effort to set with the model; absent keeps the thread's. */
+  readonly thinkingLevel?: string;
+}
+
 export interface SessionMessageInput {
   readonly text: string;
   readonly attachments?: readonly SessionAttachment[];
@@ -398,6 +405,8 @@ export type HostUiRequest =
       /** The lead decision type this card covers, set by the lifecycle plugin. */
       readonly decisionType?: string;
       readonly defaultValue?: boolean;
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -426,6 +435,8 @@ export type HostUiRequest =
       readonly askUser?: boolean;
       /** The lead decision type this card covers, set by the lifecycle plugin. */
       readonly decisionType?: string;
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -578,8 +589,17 @@ export interface SessionDriver {
     sessionRef: SessionRef,
     note: { readonly customType: string; readonly text: string },
   ): Promise<void>;
-  setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void>;
-  setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void>;
+  /** Returns the thread's config after the change. */
+  setSessionModel(
+    sessionRef: SessionRef,
+    selection: SessionModelSelection,
+    options?: SessionModelPickOptions,
+  ): Promise<SessionConfig>;
+  /** Without a level, sets what a new thread starts on. Returns the level really set. */
+  setSessionThinkingLevel(
+    sessionRef: SessionRef,
+    thinkingLevel: string | undefined,
+  ): Promise<string>;
   /**
    * With `overPlaceholders`, the title applies only while the session's live name is one of these
    * titles, and keeps the text in front of "New thread".
@@ -601,6 +621,14 @@ export interface SessionDriver {
     sessionRef: SessionRef,
   ): Promise<readonly import("./runtime-types.js").RuntimeCommandRecord[]>;
   respondToHostUiRequest(sessionRef: SessionRef, response: HostUiResponse): Promise<void>;
+  /**
+   * Shows again the marked questions of the thread that no user message follows, from their
+   * records, and clears the other marks. Returns the ids shown again.
+   */
+  restoreQuestions(
+    sessionRef: SessionRef,
+    requestIds: readonly string[],
+  ): Promise<readonly string[]>;
   subscribe(sessionRef: SessionRef, listener: SessionEventListener): Unsubscribe;
   closeSession(sessionRef: SessionRef): Promise<void>;
 }

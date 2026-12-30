@@ -580,3 +580,83 @@ test("a lead question's outcome is recorded once", async () => {
     ["wf-1", "second", "closed"],
   ]);
 });
+
+test("a lead's card shown again after a launch is not sent or recorded again", async () => {
+  const workflows = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
+  const held: SessionExtensionDialogRecord[] = [
+    { ...ask("q1"), restored: true },
+    {
+      kind: "confirm",
+      requestId: "d1",
+      title: "Approve design: A",
+      message: "Design A",
+      decisionType: "design",
+      restored: true,
+    },
+  ];
+  const delivered: string[] = [];
+  const writes: [string, string, string][] = [];
+  const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
+  const host: WorkflowOwnerHost = {
+    workflows: () => workflows,
+    saveWorkflows: async () => undefined,
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    threadTitle: () => "Epic thread",
+    startLead: async () => {
+      throw new Error("not expected");
+    },
+    deliver: async (_to, text) => {
+      delivered.push(text);
+    },
+    pendingDialogs: (of) => (of.sessionId === "L1" ? held : []),
+    ...cardRoutingFake({
+      workflows: () => workflows,
+      openThreads: () => [ref("L1")],
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "L1"].map((id) => session(id)),
+        ),
+      ],
+      settings: () =>
+        withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead"),
+    }),
+    appendNote: async () => undefined,
+    appendNoteOnce: async () => true,
+    appendQuestionRecord: async (to, write) => {
+      writes.push([
+        to.sessionId,
+        write.requestId,
+        "outcome" in write
+          ? write.outcome.type === "picked"
+            ? write.outcome.option
+            : "closed"
+          : "asked",
+      ]);
+    },
+    respond: async (of, response) => {
+      responded.push({ ref: of, response });
+    },
+  };
+  const owner = createWorkflowOwner(host);
+
+  await owner.relayQuestions();
+  await owner.mirrorQuestions();
+  await owner.relayQuestions();
+  await owner.mirrorQuestions();
+  expect(delivered).toEqual([]);
+  expect(writes).toEqual([]);
+
+  const answered = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres");
+  expect(answered.answered).toBe(true);
+  expect(responded).toEqual([{ ref: ref("L1"), response: { requestId: "q1", value: "Postgres" } }]);
+
+  await owner.mirrorOutcome("d1", { type: "picked", option: "Confirm" });
+  expect(writes).toEqual([["wf-1", "d1", "Confirm"]]);
+});

@@ -16,14 +16,12 @@ The desktop SHALL offer New project in three places, and each SHALL open the New
 - **THEN** a "New project" row sits right after the New thread button
 - **AND** the row has a transparent background, no border, and a smaller font size than the New thread button
 - **AND** clicking the row shows the New project form in the main pane
-- **Verified by:** `pnpm --dir apps/desktop run test:core:new-project --grep "the sidebar row is quieter than new thread and opens the form"`
 
 #### Scenario: With no project the sidebar row still opens the form
 
 - **WHEN** the app starts with no project
 - **THEN** the sidebar's "New project" row is enabled
 - **AND** clicking it shows the New project form with Location set to `<home>/Projects`
-- **Verified by:** `pnpm --dir apps/desktop run test:core:new-project --grep "with no project the sidebar row still opens the form"`
 
 #### Scenario: The project picker and the command palette open the form
 
@@ -32,7 +30,6 @@ The desktop SHALL offer New project in three places, and each SHALL open the New
 - **AND** choosing it shows the New project form
 - **WHEN** the user opens the command palette and runs "New project"
 - **THEN** the New project form shows
-- **Verified by:** `pnpm --dir apps/desktop run test:core:new-project --grep "the project picker and the command palette open the form"`
 
 ### Requirement: The form asks for location, name and description
 
@@ -46,7 +43,6 @@ The form SHALL show a Location field prefilled with the default base folder, a "
 - **WHEN** the user types `my-app` into Name
 - **THEN** the line shows `Creates <root>/my-app`
 - **AND** a "What do you want to build?" text area is shown
-- **Verified by:** `pnpm --dir apps/desktop run test:core:new-project --grep "the form shows its fields and the live target path"`
 
 ### Requirement: The default base folder is remembered
 
@@ -58,7 +54,6 @@ The default base folder SHALL be the base folder of the last project created wit
 - **THEN** it is the parent folder that holds the most projects
 - **AND** on a tie it is the parent of the first project in the list
 - **AND** with no projects it is `<home>/Projects`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/new-project-defaults.spec.ts -g "the first-time default base folder"`
 
 #### Scenario: The last used base folder is remembered after a restart
 
@@ -66,7 +61,6 @@ The default base folder SHALL be the base folder of the last project created wit
 - **AND** the app restarts with the same user data
 - **AND** the user opens the New project form
 - **THEN** Location shows B
-- **Verified by:** `pnpm --dir apps/desktop run test:core:new-project --grep "the last used base folder is remembered after a restart"`
 
 ### Requirement: A non-empty target folder is refused
 
@@ -80,7 +74,6 @@ When the target folder exists and is not empty, the form SHALL show the inline e
 - **AND** the folder still holds only that file, with the same content, and no project was added
 - **WHEN** the file is removed and the user types the name again
 - **THEN** the error is gone and Create is enabled
-- **Verified by:** `pnpm --dir apps/desktop run test:core:new-project --grep "a non-empty folder is refused and an empty one is accepted"`
 
 ### Requirement: Create makes the repo, adds the project and starts a local thread
 
@@ -94,10 +87,8 @@ Create SHALL create the target folder (and missing parent folders), run `git ini
 - **AND** the main pane shows the new thread, whose project path is the target folder
 - **AND** the model receives the description as the thread's first user message
 - **AND** no worktree was created
-- **Verified by:** `pnpm --dir apps/desktop run test:core:new-project --grep "create starts a local thread in a new git repo"`
 
 #### Scenario: A paired phone sees the new project
 
 - **WHEN** a phone is paired and subscribed, and the user creates a project with the form
 - **THEN** the project list the phone receives holds a project named after the new folder
-- **Verified by:** `pnpm --dir apps/desktop run test:core:new-project --grep "a paired phone sees the new project"`

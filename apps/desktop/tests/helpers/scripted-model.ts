@@ -9,6 +9,8 @@ import { seedAgentDir } from "./electron-app";
 export async function seedScriptedModelAgentDir(
   userDataDir: string,
   baseUrl: string,
+  /** Gives the model thinking levels and sets the default effort; pi turns each effort into `off` without them. */
+  defaultThinkingLevel?: string,
 ): Promise<string> {
   const agentDir = join(userDataDir, "agent");
   await seedAgentDir(agentDir, {
@@ -22,6 +24,7 @@ export async function seedScriptedModelAgentDir(
       packages: [],
       defaultProvider: "scripted-test",
       defaultModel: "scripted",
+      ...(defaultThinkingLevel ? { defaultThinkingLevel } : {}),
       enabledModels: ["scripted-test/scripted"],
     }),
   );
@@ -33,7 +36,7 @@ export async function seedScriptedModelAgentDir(
           baseUrl,
           api: "openai-completions",
           apiKey: "unused",
-          models: [{ id: "scripted" }],
+          models: [{ id: "scripted", reasoning: defaultThinkingLevel !== undefined }],
         },
       },
     }),
