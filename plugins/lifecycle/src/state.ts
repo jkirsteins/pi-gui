@@ -28,8 +28,8 @@ export interface TaskState {
   reason?: string;
   /** The user removed this pull request from the merge queue: Lead decides does not approve it again, and its merge card says so. */
   mergeDeclined?: number;
-  /** When it left the queue: each leave gives its card a new text, so an earlier answer does not fit it. */
-  mergeDeclinedAt?: string;
+  /** How often the task left the merge queue. Never reset: each leave gives its card a new text, so an earlier answer does not fit it. */
+  mergeLeaves?: number;
   /** The task is in the merge queue on the user's merge card, the workflow lead's answer to it (by `agent`) or the lead's own decision (by `lead`); only the user's also approves Done. */
   mergeApproval?: { pr: number; archive: boolean; by?: "user" | "lead" | "agent" };
   /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
@@ -160,7 +160,9 @@ export function readState(root: string): TaskState | undefined {
       ...(Number.isInteger(raw.mergeDeclined) && (raw.mergeDeclined as number) > 0
         ? { mergeDeclined: raw.mergeDeclined as number }
         : {}),
-      ...(typeof raw.mergeDeclinedAt === "string" ? { mergeDeclinedAt: raw.mergeDeclinedAt } : {}),
+      ...(Number.isInteger(raw.mergeLeaves) && (raw.mergeLeaves as number) > 0
+        ? { mergeLeaves: raw.mergeLeaves as number }
+        : {}),
       ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
       ...(typeof raw.ciPending === "boolean" ? { ciPending: raw.ciPending } : {}),

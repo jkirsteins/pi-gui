@@ -107,3 +107,15 @@ The reasons are in `design.md`, "Review fix round 1".
 Refuted:
 
 - Finding 2: closest to rule 2, but no invariant breaks. A clear typed yes is the user's answer, and `answerQuestion` takes a passed-on answer as the user's only after main saw the user close the card (R1.1). Free text that is no option approves nothing.
+
+## Review fix round 2
+
+The reasons are in `design.md`, "Review fix round 2".
+
+- [x] R2.1 Finding 3 (rule 2). Replace the time of the leave with a count.
+  - Test first: in `plugins/lifecycle/test/lifecycle-merge-queue.test.ts`, the subtask lead part of "leaving the queue clears the approval, tells the lead, and the card comes back". Keep `mock.timers.enable`, and delete the `mock.timers.setTime` line, so both leaves have the same clock time. Replace the two "It left the queue at" checks: the second card contains "Times this task left the queue: 1." and the third contains "Times this task left the queue: 2.". Add `assert.notEqual(third, card?.title)`. It fails before the fix, because both cards have the same text.
+  - `plugins/lifecycle/src/state.ts`: replace `mergeDeclinedAt?: string` with `mergeLeaves?: number`, with the comment "How often the task left the merge queue. Never reset: each leave gives its card a new text, so an earlier answer does not fit it." `readState` keeps it when it is an integer above 0, like `mergeDeclined`.
+  - `plugins/lifecycle/extensions/lifecycle.ts`: the `lifecycle-merge-queue-left` handler writes `mergeLeaves: (latest.mergeLeaves ?? 0) + 1` in place of `mergeDeclinedAt`. `joinMergeQueue` and the tool `join_merge_queue` remove only `mergeDeclined`; they must keep `mergeLeaves`. `settleMonitor` passes `latest?.mergeLeaves` to `cardBody`.
+  - `plugins/lifecycle/src/card-body.ts`: replace the parameter `leftAt?: string` with `leaves?: number`. With `leftQueue` and `leaves`, the text after the sentence about the queue is " Times this task left the queue: 2.", with the count. With no `leaves` the sentence stays as it is.
+  - Do not change the driver. `mergeDeclinedAt` and "It left the queue at" must not be left in `plugins/`.
+- [x] R2.2 Run the check of "Leaving the queue clears the approval, tells the lead, and the card comes back" and `node plugins/lifecycle/bin/test.mjs`. Commit the edits under `openspec/` with the fix, and push.

@@ -42,7 +42,7 @@ export function cardBody(
   number?: number,
   waivedStage?: string,
   leftQueue?: boolean,
-  leftAt?: string,
+  leaves?: number,
 ): string {
   const pr =
     number === undefined
@@ -54,9 +54,7 @@ export function cardBody(
     leftQueue
       ? [
           "This pull request left the merge queue before it merged: it was removed, or the queue was off. A Merge option puts it in the queue again.",
-          leftAt
-            ? `It left the queue at ${leftAt.replace("T", " ").replace(/\.\d+Z$/, "")} UTC.`
-            : "",
+          leaves ? `Times this task left the queue: ${leaves}.` : "",
         ]
           .filter(Boolean)
           .join(" ")

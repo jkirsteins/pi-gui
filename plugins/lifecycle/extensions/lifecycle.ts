@@ -584,7 +584,7 @@ function lifecycle(
       note?: string;
     },
   ): void {
-    const { mergeDeclined: _declined, mergeDeclinedAt: _at, ...undeclined } = latest;
+    const { mergeDeclined: _declined, ...undeclined } = latest;
     writeState(root, {
       ...undeclined,
       mergeApproval: {
@@ -843,7 +843,7 @@ function lifecycle(
       writeState(root, {
         ...rest,
         mergeDeclined: approval.pr,
-        mergeDeclinedAt: new Date().toISOString(),
+        mergeLeaves: (latest.mergeLeaves ?? 0) + 1,
       });
       const why = reason.join(" ");
       const content =
@@ -912,7 +912,7 @@ function lifecycle(
           number,
           (latest ?? state).checksWaived?.stage,
           declined,
-          latest?.mergeDeclinedAt,
+          latest?.mergeLeaves,
         ),
         { url, base },
       );
@@ -1856,7 +1856,7 @@ function lifecycle(
       const url = typeof pr.url === "string" ? pr.url : undefined;
       const base = typeof pr.baseRefName === "string" ? pr.baseRefName : undefined;
       const archive = (params as { archive?: unknown }).archive === true;
-      const { mergeDeclined: _declined, mergeDeclinedAt: _at, ...undeclined } = latest;
+      const { mergeDeclined: _declined, ...undeclined } = latest;
       writeState(root, { ...undeclined, mergeApproval: { pr: pr.number, archive } });
       pi.events.emit(MERGE_QUEUE_JOIN_EVENT, {
         sessionId: ctx.sessionManager.getSessionId(),
@@ -2787,10 +2787,13 @@ function lifecycle(
     try {
       const { gateTries: _tries, stageEnteredAt: _entered, ...kept } = next;
       // A waiver the user gave while the gate ran is not in `next`.
-      const rest =
-        kept.checksWaived || !latest.checksWaived
+      const rest = {
+        ...(kept.checksWaived || !latest.checksWaived
           ? kept
-          : { ...kept, checksWaived: latest.checksWaived };
+          : { ...kept, checksWaived: latest.checksWaived }),
+        // Nor is a removal from the queue, and its count must not go back.
+        ...(latest.mergeLeaves ? { mergeLeaves: latest.mergeLeaves } : {}),
+      };
       writeState(
         root,
         target !== current.stage

@@ -60,3 +60,15 @@ What they leave out (accepted risks):
 - The time is a new optional field `mergeDeclinedAt`. `mergeDeclined` stays a number: a changed type would make a running task forget that the user removed its pull request.
 
 **Contract changes:** one new scenario (finding 1), and two extended ones: the workflow thread's instructions (finding 2) and leaving the queue (finding 3).
+
+## Review fix round 2
+
+**Finding 3, two leaves can give the same card: accepted (rule 2).** The invariant is that no old answer approves a merge. Round 1 made the card differ by the time of the leave, to the second. That is not an identity.
+
+- Within one second it is not reachable in practice: the first leave, an app restart, the answer, the rejoin and the second leave would all have to fit. A clock that steps back can reach it, but the second leave must then land on the same second. Both are very unlikely. The fix is still right, because it is smaller than the code it replaces and needs no argument about odds.
+- Fix: count the leaves. The task state keeps `mergeLeaves`, which each leave raises by one and nothing lowers or removes. The card says "Times this task left the queue: 2." in place of the time. It replaces `mergeDeclinedAt`, so there is one mechanism and no clock. The driver does not change.
+- The count must survive a join, unlike `mergeDeclined`. If a join removed it, every card that came back would say 1. Every state write in the plugin copies the fields it does not change, so the count stays for the whole task.
+- The count is for the task, not for one pull request. The card's heading already names the pull request.
+- Rejected: milliseconds on the card. They read badly, and a clock that steps back still breaks them.
+
+**Contract changes:** the scenario "Leaving the queue clears the approval, tells the lead, and the card comes back" and its requirement name the count in place of the time. No scenario is added or removed.

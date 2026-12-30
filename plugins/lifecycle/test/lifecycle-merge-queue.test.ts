@@ -144,6 +144,10 @@ async function setUp(
         ?.execute("c", params, undefined, undefined, ctx());
       return result?.content.map((c) => c.text).join("\n") ?? "";
     },
+    runTool: async (name: string, params: Record<string, unknown>) => {
+      const result = await tools.get(name)?.execute("c", params, undefined, undefined, ctx());
+      return result?.content.map((c) => c.text).join("\n") ?? "";
+    },
     command: async (args: string, idle: boolean) => {
       const handler = commands.get("lifecycle-merge-queue-left");
       assert.ok(handler, "the command is registered");
@@ -288,16 +292,37 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     await tick();
     assert.equal(subtask.joins().length, before.joins + 1);
 
-    mock.timers.setTime(Date.parse("2026-12-30T09:19:05.123Z"));
     const second = await afterLeave(subtask);
     await subtask.fire("agent_settled");
     assert.equal(subtask.selects.length, 3);
-    assert.ok(card?.title.includes("It left the queue at 2026-12-30 09:18:05 UTC."), card?.title);
+    assert.ok(card?.title.includes("Times this task left the queue: 1."), card?.title);
     const third = subtask.selects[2]?.title;
-    assert.ok(third?.includes("It left the queue at 2026-12-30 09:19:05 UTC."), third);
+    assert.ok(third?.includes("Times this task left the queue: 2."), third);
+    assert.notEqual(third, card?.title);
     assert.equal(subtask.joins().length, second.joins);
   } finally {
     mock.timers.reset();
     subtask.restore();
+  }
+});
+
+test("a removal from the queue during a stage change keeps the count", async () => {
+  const t = await setUp({ reply: READY });
+  try {
+    writeState(t.wt, {
+      stage: "discuss",
+      taskName: "ship it",
+      mergeLeaves: 1,
+      mergeApproval: { pr: 21, archive: false },
+    });
+    const running = t.runTool("set_stage", { stage: "design", understanding: "Ship it." });
+    while (t.selects.length === 0) await tick();
+    await t.command("removed", true);
+    assert.equal(readState(t.wt)?.mergeLeaves, 2);
+    t.selects[0]?.answer("Yes, that's right");
+    assert.match(await running, /Stage is now design/);
+    assert.equal(readState(t.wt)?.mergeLeaves, 2);
+  } finally {
+    t.restore();
   }
 });
