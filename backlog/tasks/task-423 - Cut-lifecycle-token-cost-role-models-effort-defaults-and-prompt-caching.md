@@ -4,6 +4,7 @@ title: 'Cut lifecycle token cost: role models, effort defaults and prompt cachin
 status: To Do
 assignee: []
 created_date: '2026-12-16T12:11:21Z'
+updated_date: '2026-12-30T11:19:17Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -37,3 +38,9 @@ Sources: our thread logs in ~/.pi/agent/sessions/*.jsonl (each assistant turn re
 <!-- AC:BEGIN -->
 - [ ] #1 Every subtask is Done or archived with a reason
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-30: workflow finished. Merged: 423.1, 423.2, 423.3, 423.7, 423.8, 423.9. 423.6 Done with no code (user chose no change). 423.4 and 423.5 were closed in the workflow when deferred, and now run as separate task threads ("TASK-423.4 Haiku gate trial", "TASK-423.5 Implementer low then high"). The epic stays open until those two end.
+<!-- SECTION:NOTES:END -->
