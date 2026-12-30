@@ -34,18 +34,18 @@ test("the credentials and the saved default decide whether setup opens", () => {
     runtime({ "openai-codex": PLAN }),
     runtime({}, { defaultProvider: "other", defaultModelId: "model" }),
   ];
-  for (const entry of open) expect(nextModelSetup(undefined, entry)).toBe("open");
-  for (const entry of done) expect(nextModelSetup(undefined, entry)).toBe("done");
+  for (const entry of open) expect(nextModelSetup(undefined, [entry], [])).toBe("open");
+  for (const entry of done) expect(nextModelSetup(undefined, [entry], [])).toBe("done");
   const unknown = { providers: [], settings: {} } as unknown as RuntimeSnapshot;
-  expect(nextModelSetup(undefined, unknown)).toBeUndefined();
-  expect(nextModelSetup(undefined, undefined)).toBeUndefined();
+  expect(nextModelSetup(undefined, [unknown], [])).toBeUndefined();
+  expect(nextModelSetup(undefined, [], [])).toBeUndefined();
 
   // With per-project settings the app-wide default can be saved by pi-gui only.
   const appDefault = { defaultProvider: "other", defaultModelId: "model" };
-  expect(nextModelSetup(undefined, runtime({}), appDefault)).toBe("done");
+  expect(nextModelSetup(undefined, [runtime({})], [appDefault])).toBe("done");
 
-  expect(nextModelSetup("done", runtime({}))).toBe("done");
-  expect(nextModelSetup("open", runtime({ anthropic: API }))).toBe("open");
+  expect(nextModelSetup("done", [runtime({})], [])).toBe("done");
+  expect(nextModelSetup("open", [runtime({ anthropic: API })], [])).toBe("open");
 });
 
 test("Done needs a default that can send", () => {
@@ -66,4 +66,11 @@ test("Done needs a default that can send", () => {
   expect(defaultModelReady(withDefault(NONE, { available: false, scope: "off" }))).toBe(false);
   expect(defaultModelReady(withDefault(API, { available: true, scope: "off" }))).toBe(false);
   expect(defaultModelReady(undefined)).toBe(false);
+});
+
+test("a default in a project that is not loaded counts", () => {
+  const settings = [{}, { defaultProvider: "other", defaultModelId: "model" }];
+  expect(nextModelSetup(undefined, [runtime({})], settings)).toBe("done");
+  expect(nextModelSetup(undefined, [runtime({}), runtime({ anthropic: API })], [])).toBe("done");
+  expect(nextModelSetup(undefined, [], settings)).toBeUndefined();
 });

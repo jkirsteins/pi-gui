@@ -5160,6 +5160,13 @@ export class DesktopAppStore {
               globalModelSettings,
             )
           : undefined;
+      // Every open project's settings are read here, and the decision is saved for good.
+      if (loadRuntimes) {
+        this.decideModelSetup([
+          globalModelSettings,
+          ...Object.values(scopedModelSettingsByWorkspace ?? {}),
+        ]);
+      }
       const runtimeByWorkspace = await this.serializeEffectiveRuntimeState(
         workspaces,
         scopedModelSettingsByWorkspace,
@@ -7044,19 +7051,13 @@ export class DesktopAppStore {
         : shown;
     }
 
-    // Not the shown settings: the app-wide ones are still empty early in startup.
-    this.decideModelSetup(workspaces.map((workspace) => this.runtimeByWorkspace.get(workspace.id)));
     return shareEqualRuntimeParts(runtimeByWorkspace);
   }
 
-  /** Once, when the first open project's providers are known. */
-  private decideModelSetup(runtimes: readonly (RuntimeSnapshot | undefined)[]): void {
+  /** Once, when a loaded project's providers are known. */
+  private decideModelSetup(settings: readonly ModelSettingsSnapshot[]): void {
     if (this.modelSetup) return;
-    this.modelSetup = nextModelSetup(
-      undefined,
-      runtimes.find((runtime) => runtime && runtime.providers.length > 0),
-      this.state.globalModelSettings,
-    );
+    this.modelSetup = nextModelSetup(undefined, [...this.runtimeByWorkspace.values()], settings);
     if (!this.modelSetup) return;
     this.state = { ...this.state, modelSetupOpen: this.modelSetup === "open" };
     this.schedulePersistUiState();
