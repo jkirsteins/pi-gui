@@ -6997,7 +6997,8 @@ export class DesktopAppStore {
         : shown;
     }
 
-    this.decideModelSetup(workspaces.map((workspace) => runtimeByWorkspace[workspace.id]));
+    // Not the shown settings: the app-wide ones are still empty early in startup.
+    this.decideModelSetup(workspaces.map((workspace) => this.runtimeByWorkspace.get(workspace.id)));
     return shareEqualRuntimeParts(runtimeByWorkspace);
   }
 
@@ -7007,6 +7008,7 @@ export class DesktopAppStore {
     this.modelSetup = nextModelSetup(
       undefined,
       runtimes.find((runtime) => runtime && runtime.providers.length > 0),
+      this.state.globalModelSettings,
     );
     if (!this.modelSetup) return;
     this.state = { ...this.state, modelSetupOpen: this.modelSetup === "open" };

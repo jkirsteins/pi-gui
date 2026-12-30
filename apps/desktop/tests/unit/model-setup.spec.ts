@@ -39,6 +39,10 @@ test("the credentials and the saved default decide whether setup opens", () => {
   expect(nextModelSetup(undefined, unknown)).toBeUndefined();
   expect(nextModelSetup(undefined, undefined)).toBeUndefined();
 
+  // With per-project settings the app-wide default can be saved by pi-gui only.
+  const appDefault = { defaultProvider: "other", defaultModelId: "model" };
+  expect(nextModelSetup(undefined, runtime({}), appDefault)).toBe("done");
+
   expect(nextModelSetup("done", runtime({}))).toBe("done");
   expect(nextModelSetup("open", runtime({ anthropic: API }))).toBe("open");
 });
