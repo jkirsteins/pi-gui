@@ -32,8 +32,7 @@ function tracked() {
       state,
       ...extra,
     });
-  const titles = () =>
-    limitStatusLines(tracker.statuses(), Date.now()).map((line) => line.title);
+  const titles = () => limitStatusLines(tracker.statuses(), Date.now()).map((line) => line.title);
   return { tracker, started, send, titles };
 }
 
