@@ -22,6 +22,12 @@
 struct identity { uint8_t uuid[16]; uint64_t id, parent_id; int32_t version, parent_version; uint64_t reserved[2]; };
 struct coalition_info { uint64_t id[2]; uint64_t reserved[3]; };  // [0] resource, [1] jetsam
 
+// Private too: with these arguments it lists all jetsam coalitions. Returns the bytes written.
+#define LISTCOALITIONS_SINGLE_TYPE 2
+#define COALITION_TYPE_JETSAM 1
+struct coalition_size { uint64_t id; uint32_t type, tasks; };
+extern int proc_listcoalitions(int, int, void *, int) __attribute__((weak_import));
+
 // Not in every macOS that pi-gui supports.
 extern int proc_signal_with_audittoken(audit_token_t *, int) __attribute__((weak_import));
 
@@ -29,8 +35,7 @@ extern int proc_signal_with_audittoken(audit_token_t *, int) __attribute__((weak
 #define FORCE_SECONDS 6.0   // a process first seen later than this gets SIGKILL at once
 #define LIMIT_SECONDS 8.0
 #define TICK_NS 20000000
-#define MAX_PIDS 16384
-#define MAX_TARGETS 256
+#define MAX_PIDS 100000     // macOS pids are smaller
 
 static double now(void) {
   struct timespec t;
@@ -84,19 +89,19 @@ static bool send_signal(pid_t pid, const struct identity *process, int sig) {
   return kill(pid, sig) == 0 || errno != EPERM;
 }
 
-struct target { uint64_t coalition; double start; char record[128]; bool done, ended; };
-static struct target targets[MAX_TARGETS];
+struct target { uint64_t coalition; double start; char record[128]; int left, kept; bool done, ended; };
+static struct target *targets;
 static int target_count;
 static struct { uint64_t id; double at; bool allowed; } asked[MAX_PIDS];
 static int asked_count;
 
-static bool add_target(uint64_t coalition, const char *record) {
-  if (target_count == MAX_TARGETS) return false;
+static void add_target(uint64_t coalition, const char *record) {
+  targets = realloc(targets, (target_count + 1) * sizeof *targets);
   struct target *target = &targets[target_count++];
+  memset(target, 0, sizeof *target);
   target->coalition = coalition;
   target->start = now();
   snprintf(target->record, sizeof target->record, "%s", record);
-  return true;
 }
 
 // True while the process can still end.
@@ -114,33 +119,71 @@ static bool end_process(pid_t pid, const struct identity *process, double elapse
   return allowed;
 }
 
+// The kernel's own count for each coalition. A fork adds the child before the parent can exit, so a process
+// that a scan of the pids misses is still counted here.
+static int list_coalitions(struct coalition_size **out) {
+  static struct coalition_size *list;
+  static int capacity;
+  int size = -1;
+  if (proc_listcoalitions) {
+    while ((size = proc_listcoalitions(LISTCOALITIONS_SINGLE_TYPE, COALITION_TYPE_JETSAM, list, capacity)) >= capacity) {
+      capacity = size * 2 + 4096;
+      list = realloc(list, capacity);
+    }
+  }
+  *out = list;
+  return size > 0 ? size / (int)sizeof *list : 0;
+}
+
 // One pass over all targets together, so that a slow one does not hold up another. True while one is left.
 static bool end_targets(const pid_t *spare, int spare_count, int records) {
   static pid_t pids[MAX_PIDS];
-  int left[MAX_TARGETS] = {0};
+  static struct { int target; pid_t pid; uint64_t id; } kept[MAX_PIDS];
+  int kept_count = 0;
   bool active = false;
-  for (int i = 0; i < target_count; i++) active |= !targets[i].done;
+  for (int i = 0; i < target_count; i++) {
+    targets[i].left = targets[i].kept = 0;
+    active |= !targets[i].done;
+  }
   if (!active) return false;
   int count = proc_listallpids(pids, sizeof pids);
   for (int i = 0; i < count; i++) {
     pid_t pid = pids[i];
-    bool skip = pid <= 1 || pid == getpid();
-    for (int j = 0; j < spare_count; j++) skip |= spare[j] == pid;
     // The identity is read before the coalition: if the pid changes hands in between, the signal fails.
     struct identity process;
-    if (skip || !identify(pid, &process)) continue;
+    if (pid <= 1 || !identify(pid, &process)) continue;
     uint64_t coalition = coalition_of(pid);
     for (int j = 0; j < target_count; j++) {
-      if (targets[j].done || targets[j].coalition != coalition) continue;
-      if (!is_xpc_service(pid) && end_process(pid, &process, now() - targets[j].start)) left[j]++;
+      struct target *target = &targets[j];
+      if (target->done || target->coalition != coalition) continue;
+      bool keep = pid == getpid() || is_xpc_service(pid);
+      for (int k = 0; k < spare_count; k++) keep |= spare[k] == pid;
+      if (!keep && end_process(pid, &process, now() - target->start)) {
+        target->left++;
+      } else {
+        target->kept++;
+        kept[kept_count].target = j;
+        kept[kept_count].pid = pid;
+        kept[kept_count++].id = process.id;
+      }
       break;
     }
+  }
+  // Nothing is left only when the kernel counts no more tasks than were kept, and those all ran during the count.
+  struct coalition_size *coalitions;
+  int coalition_count = list_coalitions(&coalitions);
+  for (int i = 0; i < coalition_count; i++)
+    for (int j = 0; j < target_count; j++)
+      if (coalitions[i].id == targets[j].coalition && (int)coalitions[i].tasks > targets[j].kept) targets[j].left++;
+  for (int i = 0; i < kept_count; i++) {
+    struct identity current;
+    if (!identify(kept[i].pid, &current) || current.id != kept[i].id) targets[kept[i].target].left++;
   }
   active = false;
   for (int j = 0; j < target_count; j++) {
     struct target *target = &targets[j];
     if (target->done) continue;
-    target->ended = left[j] == 0;
+    target->ended = target->left == 0;
     target->done = target->ended || now() - target->start >= LIMIT_SECONDS;
     if (target->ended && records >= 0) unlinkat(records, target->record, 0);
     active |= !target->done;
@@ -174,8 +217,7 @@ static int watch(pid_t main_pid, const char *records_dir) {
 
   DIR *records = fdopendir(dup(dir));
   struct dirent *entry;
-  // One place stays free for main's own coalition.
-  while (records && target_count < MAX_TARGETS - 1 && (entry = readdir(records))) {
+  while (records && (entry = readdir(records))) {
     const char *dash = strrchr(entry->d_name, '-');
     if (entry->d_name[0] == '.' || !dash || strcmp(entry->d_name, own) == 0) continue;
     uint64_t earlier = strtoull(dash + 1, NULL, 10);

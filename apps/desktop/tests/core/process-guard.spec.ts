@@ -71,6 +71,10 @@ async function openStandInEditor(
   return readPid(pidFile);
 }
 
+function bootId(): string {
+  return execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"]).toString().trim();
+}
+
 function parentPid(pid: number): number {
   return Number(
     execFileSync("/bin/ps", ["-o", "ppid=", "-p", String(pid)])
@@ -228,9 +232,14 @@ test("a crash during the cleanup of old leftovers still ends everything", async 
     for (let run = 0; run < 6; run++) {
       strays.push(await leaveEarlierRun(records, userDataDir, pids));
     }
-    const earlier = await readdir(records);
-    expect(earlier, "records of the earlier runs").toHaveLength(6);
+    expect(await readdir(records), "records of the earlier runs").toHaveLength(6);
     expect(strays.filter(isAlive), "stray processes of the earlier runs").toEqual(strays);
+    // Records of many finished runs. Ids this large are no running app's coalition.
+    const boot = bootId();
+    for (let n = 1; n <= 1000; n++) {
+      await writeFile(join(records, `${boot}-${1_000_000_000_000_000 + n}`), "");
+    }
+    const earlier = await readdir(records);
 
     await openBundle(electronBundle(), [desktopDir], await macosLaunchEnv(userDataDir));
     await expect
@@ -313,7 +322,7 @@ exec ${helper} "$@"
       firstStart,
       secondStart,
     ]);
-    const boot = execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"]).toString().trim();
+    const boot = bootId();
     const records = await readdir(join(fixture.userDataDir, "process-guard"));
     const watchdog = await watchdogPid(app.mainPid);
     if (watchdog) pids.push(watchdog);

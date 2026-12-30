@@ -19,15 +19,16 @@ pi-gui today tracks only children that a runtime process starts with `detached: 
 - `watch <mainPid> <recordsDir>`: the watchdog.
 - `end <coalitionId> <sparePid>...`: ends a coalition now, except the spared processes. Exits 0 when nothing is left, else 1.
 
-The proven source is `design-spike/process-guard-v3.c` in the task's scratch folder. It works like this:
+The proven source is `design-spike/process-guard-v4.c` in the task's scratch folder. It works like this:
 
 - **Which id.** `proc_pidinfo` flavor 20 gives two ids per process. The helper uses the second one, the jetsam coalition id. macOS uses the first one, the resource id, again when the same app is opened again. So the first id cannot tell a new run from an old one.
 - **Who leads.** Main leads its coalition when launchd itself started it. Flavor 17 gives the unique id and the version of the process that started main. Both must be those of launchd (pid 1). The id alone is not enough: when a launcher exits before main has called `exec`, macOS records launchd's id. The version stays that of the launcher, so an app that lost its parent does not pass. launchd makes a new coalition for each app it starts. When main does not lead, the watchdog exits with code 0 and prints nothing.
 - **Watching.** `kqueue` with `EVFILT_PROC` and `NOTE_EXIT`. No polling. The watch starts before the leader test, so an early exit of main is not missed.
 - **Ending.** Every 20 ms it lists the processes. It sends SIGTERM once to each process in the coalition, and SIGKILL 2 s after that process got its SIGTERM. A process that it first sees more than 6 s after the cleanup began gets SIGKILL at once, so processes that keep starting new ones end too. It stops when nothing is left, or after 8 s. It skips itself, the spared pids and XPC services.
+- **When nothing is left.** A list of pids is not proof, because a process can start another one and exit while the helper reads the list. So the helper also asks the kernel for the number of tasks in the coalition, with `proc_listcoalitions`. A fork adds the child to this number before the parent can exit. The coalition is empty when the number is not higher than the number of skipped processes, and all of those still run after the count. The symbol is linked weakly. Without it, the helper uses the list only.
 - **Signalling.** It uses `proc_signal_with_audittoken` with the pid and the process version from flavor 17. The kernel refuses the signal when another process has the pid now. The version is read before the coalition id, so the check covers both. The symbol is linked weakly. On a macOS without it, the helper compares the unique id right before `kill`.
 - **XPC services.** These are processes with parent pid 1 and a path that contains `.xpc/Contents/MacOS/`. launchd runs and ends them. Signalling them made each quit take the full 2 s.
-- **Records.** The watchdog writes one empty file per run, named `<boot session id>-<coalition id>`. When it cannot, it exits with code 1 and prints nothing. Then it prints the coalition id on stdout. Then it ends the coalitions of all other records of the same boot together, in the same passes, and deletes each record when its coalition is empty. While it does this, it also waits for main to exit, and then adds main's coalition to the same passes. It deletes records of other boots without signalling, because ids start again after a boot.
+- **Records.** The watchdog writes one empty file per run, named `<boot session id>-<coalition id>`. When it cannot, it exits with code 1 and prints nothing. Then it prints the coalition id on stdout. Then it ends the coalitions of all other records of the same boot together, in the same passes, and deletes each record when its coalition is empty. The number of records has no limit. While it does this, it also waits for main to exit, and then adds main's coalition to the same passes. It deletes records of other boots without signalling, because ids start again after a boot.
 - **Signals.** The watchdog ignores SIGTERM, SIGHUP, SIGINT and SIGPIPE.
 
 ### 2. Main starts the watchdog
@@ -166,6 +167,24 @@ The new helper also passed with the copy of the real build: a quit, SIGKILL of m
 
 Not changed: the scenario for the watchdog that dies at its start. Its test must only check what the scenario already says.
 
+## Review fix round 2
+
+Both blocking findings are accepted under rule 2. "v3" is the helper of the second review, "v4" is `design-spike/process-guard-v4.c`. All runs used small apps opened with `open -n`.
+
+| Finding | v3 | v4 |
+| --- | --- | --- |
+| 1. The last process forks and exits between the pid list and the check. A pause of 1.5 s after the list forces this order | The new process stayed and its record was gone, 10 of 10 | 30 of 30: the new process ended |
+| 1. The same without a pause: a process that moves to a new pid about 800 to 2000 times in 1 s | It ended, 20 of 20. So this order is rare | 20 of 20: it ended |
+| 2. 1006 records: six with a stray process, 1000 whose coalition is gone | 751 records stayed, and 4 and 6 of the six stray processes, in 2 runs | 3 of 3: no record and no stray process stayed. The watchdog was gone after 2.3 to 2.5 s |
+
+**Finding 1.** A second empty pass would make the gap smaller, but would not close it. The kernel's number closes it. An ordinary app may read it. It took 0.9 ms for 773 coalitions, and was equal to a full scan in all 773. It does not make a quit slower: with three processes that had ended but were not yet reaped, a spared process, and a spared process that ended during the cleanup, `end` took 57 to 72 ms in 5 runs, and 68 ms with v3.
+
+**Finding 2.** The limit of 256 is removed. It is very unlikely that one boot collects so many records, but the limit has no use. The limit for pids is now 100000, which is higher than any pid on macOS.
+
+v4 also passed the runs of round 1 again (one or more runs each), two quits and one SIGKILL in the copy of the real build, a watchdog that dies at its start, and one SIGKILL in the packaged app.
+
+**Contract changes.** None. No requirement, scenario or Verified by line changes. The Review bar gets one more point, about finding 1.
+
 ## Review bar
 
 The checks prove, on macOS: a stray process with its own session that ignores SIGTERM ends on a normal quit before main exits, after SIGKILL, at the next launch when the watchdog was killed too, and after a restart. They prove that a process which needs 1.5 s after SIGTERM can finish its cleanup, on a quit and after SIGKILL of main. They prove the same for a process that starts during the cleanup, and that old leftovers do not delay the cleanup after a crash. They do not measure the 2 s exactly. They prove that the run is recorded before the window opens, also when the first watchdog dies at once. They prove that the watchdog exits after its work, that an editor from "Open in editor" stays, that a terminal which started pi-gui and its processes stay, also when the terminal is gone before pi-gui, and that the helper works from the packaged app.
@@ -175,6 +194,7 @@ They do not prove:
 - That macOS never shows the background prompt. No test can trigger it on demand. The checks prove that its known cause is gone.
 - The rule for records of an earlier boot, the choice of the jetsam id, and that the watchdog stays out of the Dock. Only the spikes show these.
 - The limit of 6 s for processes that keep starting new ones. Only a spike shows it.
+- That a process which starts another one and exits at the moment of the pid list does not escape. A test cannot force this order without a pause in the helper. Only a spike shows it.
 - A process that runs as another user, for example through `sudo`. pi-gui may not signal it, so it can stay.
 - A process that a tool starts through launchd or LaunchServices, such as `open` or `launchctl`. It is not in pi-gui's coalition and keeps running, as decided for editors.
 - That a signal never reaches a process that got a reused pid. A test cannot force a reused pid. A spike shows that the kernel refuses such a signal.
@@ -189,5 +209,5 @@ These are accepted risks.
 
 - [A bug in the leader test could end the terminal, or the pi-gui in which an agent runs the tests] The terminal scenario is built and passes first, in its own coalition, before any other test starts the app. See the order in tasks.md.
 - [Everything from pi-gui's own terminal panel ends with pi-gui, for example `tmux` or `nohup` servers] This is the decided behaviour. TASK-250 covers processes that must stay.
-- [Flavors 17 and 20 are not in Apple's public headers] They need no rights, and their layout is in Apple's open source kernel. If a later macOS removes them, the leader test fails and pi-gui works as today. The checks then fail.
+- [Flavors 17 and 20 and `proc_listcoalitions` are not in Apple's public headers] They need no rights, and their layout is in Apple's open source kernel. If a later macOS removes the flavors, the leader test fails and pi-gui works as today. The checks then fail.
 - [A process that ignores SIGTERM adds up to 2 s to a quit] The 5 s limit of the quit handler still holds.
