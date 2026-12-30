@@ -17,7 +17,7 @@
 
 - [x] 2.1 Add both extension scenarios to `tree-branch-switch.spec.ts`. See them fail on the old branch on screen.
 - [x] 2.2 Add `transcript` to `SessionUpdatedEvent`, send it from the extension's `navigateTree`, and use it in `handleSessionEvent` in `apps/desktop/electron/application/app-store.ts`.
-- [ ] 2.3 Add the phone scenario to `apps/desktop/tests/core/remote-api.spec.ts`. Apply the received changes to the first snapshot and compare the result.
+- [x] 2.3 Add the phone scenario to `apps/desktop/tests/core/remote-api.spec.ts`. Apply the received changes to the first snapshot and compare the result.
 
 ## 3. Finish
 
