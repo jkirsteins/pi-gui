@@ -72,5 +72,5 @@ Accepted: the root project of a worktree can be missing from the app. Reasons an
   const rootWorkspaceId = workspace?.id ?? "";
   ```
 
-  All other uses of `rootWorkspaceId` stay, so the form and the start use a project that is in the app.
-- [ ] R1.6 Run `pnpm build`, every scenario check, `pnpm check`, `pnpm check:rust`, `cargo test --locked -p pi-client-core -p pi-client-wasm`, the unit spec `thread-actions-parity`, and the Core specs `archive`, `worktrees`, `new-project`, `new-thread-start`, `new-thread-project-picker` and `new-thread-environment`. Five tests of `new-project` and `new-thread-start` already fail on `ee4b4659b` because the reply text is found twice; `design.md` names the error. Do not fix them here.
+  All other uses of `rootWorkspaceId` stay, so the form and the start use a project that is in the app. Use `rootWorkspaceId` in `selectedSessionKey` and `authActionKey` too, in place of their own `workspace?.id ?? ""`, and lower the file's entry in `scripts/client-core-ratchet.json` to the new count.
+- [x] R1.6 Run `pnpm build`, every scenario check, `pnpm check`, `pnpm check:rust`, `cargo test --locked -p pi-client-core -p pi-client-wasm`, the unit spec `thread-actions-parity`, and the Core specs `archive`, `worktrees`, `new-project`, `new-thread-start`, `new-thread-project-picker` and `new-thread-environment`. Six tests of `new-project` and `new-thread-start` already fail on `ee4b4659b` because the reply text is found twice; `design.md` names the error. Do not fix them here.

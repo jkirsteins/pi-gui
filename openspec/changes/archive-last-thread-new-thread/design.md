@@ -81,6 +81,6 @@ The finding is accepted. The plan is in `tasks.md` under "Review fix round 1". I
 | Real app, orphan leaves | New thread screen of the first project | empty window | New thread screen of the first project, a start works |
 | Extended test in `worktrees.spec.ts` | not run | fails: no New thread screen | passes |
 
-With both fixes, `archive`, `worktrees`, `new-thread-project-picker`, `new-thread-environment` and the Rust tests also pass. `new-project` (3 tests) and `new-thread-start` (2 tests) have failures: the reply text is found twice. The same five tests fail with the same error on clean `ee4b4659b`; one of them passed there 1 time in 5. For the orphan that stays, the spike deleted `tracked-worktrees.json` and started the app again.
+With both fixes, `archive`, `worktrees`, `new-thread-project-picker`, `new-thread-environment` and the Rust tests also pass. `new-project` (4 tests) and `new-thread-start` (2 tests) have failures: the reply text is found twice. The same six tests fail with the same error on clean `ee4b4659b`; one of them passed there 1 time in 5. For the orphan that stays, the spike deleted `tracked-worktrees.json` and started the app again.
 
 **Accepted risk.** When the orphan leaves, the app state has the first project's open thread selected under the view "new-thread". The screen is right. The requirement does not cover this case. The orphan that stays has a unit test and a spike run, but no real app test.
