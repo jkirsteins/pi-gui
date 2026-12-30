@@ -2,13 +2,13 @@
 
 ## 0. Start
 
-- [ ] 0.1 Merge `origin/jk` (never rebase).
-- [ ] 0.2 Before any code: run `openspec archive true-send-result -y`. Commit the result alone, with only files under `openspec/`. Its code is merged (PR #288) and this change removes three requirements that it adds. If `jk` has archived it already, skip this task.
-- [ ] 0.3 Read `design.md`. Open a draft pull request with `--base jk` at the first push. Commit after every group. Merge only with both surfaces done.
+- [x] 0.1 Merge `origin/jk` (never rebase).
+- [x] 0.2 Before any code: run `openspec archive true-send-result -y`. Commit the result alone, with only files under `openspec/`. Its code is merged (PR #288) and this change removes three requirements that it adds. If `jk` has archived it already, skip this task.
+- [x] 0.3 Read `design.md`. Open a draft pull request with `--base jk` at the first push. Commit after every group. Merge only with both surfaces done.
 
 ## 1. The driver
 
-- [ ] 1.1 `session-supervisor.ts`: report the accept after the user `message_end`, and keep a starting queued message in the queue until then, as design Decision 2 says. Add one test to `packages/pi-sdk-driver/test` for the order: written, then accepted; in the queue until written. When a queued start fails, the message is in the queue once. All existing driver tests must pass unchanged.
+- [x] 1.1 `session-supervisor.ts`: report the accept after the user `message_end`, and keep a starting queued message in the queue until then, as design Decision 2 says. Add one test to `packages/pi-sdk-driver/test` for the order: written, then accepted; in the queue until written. When a queued start fails, the message is in the queue once. All existing driver tests must pass unchanged.
 
 ## 2. The shared core
 

@@ -34,8 +34,11 @@ const EXTENSION = `export default function (pi) {
     if (event.text === "hold in hook") await globalThis.__holdIdsInput?.();
     return event.text === "hook me" ? { action: "transform", text: "hooked text" } : undefined;
   });
-  pi.on("message_end", (event) => {
+  pi.on("message_end", async (event) => {
     const message = event.message;
+    if (message.role === "user" && JSON.stringify(message.content).includes("hold write")) {
+      await globalThis.__holdIdsWrite?.();
+    }
     if (message.role !== "user" || !JSON.stringify(message.content).includes("replace me")) return;
     return {
       message: {
@@ -287,6 +290,76 @@ await test("a send that pi defers during agent_settled keeps its id", async (t) 
   const reopened = makeDriver(stream);
   assert.deepEqual(await marks(reopened), expected);
   await reopened.closeSession(ref);
+});
+
+await test("a message is taken once written, and queued until then", async (t) => {
+  const { workspace, sessions, makeDriver } = await setup(t);
+  const gates: (() => void)[] = [];
+  let held = 0;
+  Reflect.set(globalThis, "__holdIdsWrite", () => {
+    held += 1;
+    return new Promise<void>((resolve) => gates.push(resolve));
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "__holdIdsWrite"));
+  let releaseReply!: () => void;
+  const replyHeld = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  let calls = 0;
+  let pumping: Promise<void> | undefined;
+  const driver = makeDriver((model) => {
+    calls += 1;
+    if (calls !== 2) return reply(model, "ok");
+    const out = createAssistantMessageEventStream();
+    pumping = replyHeld.then(async () => {
+      for await (const event of reply(model, "ok")) out.push(event);
+    });
+    return out;
+  });
+  const ref = await create(driver, workspace);
+  const events: SessionDriverEvent[] = [];
+  driver.subscribe(ref, (event) => events.push(event));
+  const queuedIds = () => {
+    const last = events.findLast((event) => event.type === "sessionUpdated");
+    return (last?.snapshot.queuedMessages ?? []).map((message) => message.id);
+  };
+
+  let writtenWhenTaken: boolean | undefined;
+  const sent = driver.sendUserMessage(
+    ref,
+    { text: "hold write one", messageId: "id-direct" },
+    {
+      onAccepted: () => {
+        writtenWhenTaken = sessions[0]!.sessionManager
+          .getEntries()
+          .some((entry) => entry.type === "message" && entry.message.role === "user");
+      },
+    },
+  );
+  await waitFor(() => held === 1);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(writtenWhenTaken, undefined, "taken before pi saved it");
+  gates.shift()!();
+  await sent;
+  assert.equal(writtenWhenTaken, true);
+
+  const second = driver.sendUserMessage(ref, { text: "second" });
+  await waitFor(() => calls === 2);
+  await driver.sendUserMessage(ref, {
+    text: "hold write queued",
+    deliverAs: "followUp",
+    messageId: "id-queued",
+  });
+  releaseReply();
+  await waitFor(() => held === 2);
+  assert.deepEqual(queuedIds(), ["id-queued"], "queued until pi saved it");
+  assert.ok(!events.some((event) => event.type === "queuedMessageStarted"));
+  gates.shift()!();
+  await second;
+  await pumping;
+  await waitFor(() => events.some((event) => event.type === "queuedMessageStarted"));
+  await waitFor(() => queuedIds().length === 0);
+  await driver.closeSession(ref);
 });
 
 await test("the id is saved with the message and never reaches the model", async (t) => {

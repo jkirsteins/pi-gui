@@ -456,10 +456,10 @@ interface ManagedSessionRecord {
   startingQueuedMessage: SessionQueuedMessage | undefined;
   /** The phone mark for the user message the next prompt starts. */
   nextUserSentFrom: "phone" | undefined;
-  /** The phone mark for the user message pi is persisting now. */
-  userSentFrom: "phone" | undefined;
   /** The id of the user message pi is on, written back before pi saves it. */
   userMessageId: string | undefined;
+  /** Tells the sender that pi took its message, once pi has saved it. */
+  onUserMessageWritten: (() => void) | undefined;
   queuedStartScheduled: boolean;
   /** The latest rebuild of pi's queue from queuedMessages (see changeQueue). */
   piQueueSync: Promise<void>;
@@ -2057,8 +2057,12 @@ export class SessionSupervisor {
       );
       const promptText = injectFileAttachmentPreamble(input.text, input.attachments);
       // Over the runtime process the callback returns a promise, which rejects when main is gone.
-      const preflightResult = (): void => {
+      const reportAccepted = (): void => {
         Promise.resolve(input.onAccepted?.()).catch(() => undefined);
+      };
+      const preflightResult = (result?: string): void => {
+        if (result === "started") record.onUserMessageWritten = reportAccepted;
+        else reportAccepted();
       };
       if (isQueuedMessage) {
         // The queued-vs-prompt decision was made before the persistSnapshot/emit
@@ -2140,6 +2144,7 @@ export class SessionSupervisor {
             );
           }
         } finally {
+          record.onUserMessageWritten = undefined;
           record.nextUserSentFrom = undefined;
           record.promptStarting = false;
           // No run started for this prompt, so a pause asked for meanwhile has nothing to end.
@@ -2547,6 +2552,7 @@ export class SessionSupervisor {
               record.startedQueuedMessageIds.delete(starting.id);
               record.queuedStartFailed = true;
               record.queuedMessages = [starting, ...record.queuedMessages];
+              record.startingQueuedMessage = undefined;
             });
             record.updatedAt = nowIso();
             await this.persistSnapshot(record);
@@ -3375,8 +3381,8 @@ export class SessionSupervisor {
       heldThreadMessages: [],
       startingQueuedMessage: undefined,
       nextUserSentFrom: undefined,
-      userSentFrom: undefined,
       userMessageId: undefined,
+      onUserMessageWritten: undefined,
       queuedStartScheduled: false,
       piQueueSync: Promise.resolve(),
       queuedStartRecheck: false,
@@ -4527,24 +4533,15 @@ export class SessionSupervisor {
         // pi emits both for a user message; only the start may match, or a second queued
         // message with the same text would count as started too.
         if (event.type === "message_start" && event.message.role === "user") {
-          const queuedMessage =
-            takeStartingQueuedMessage(record, timestamp) ??
-            reconcileQueuedMessagesForStartedUserMessage(record, event.message, timestamp);
-          record.userSentFrom = queuedMessage?.sentFrom ?? record.nextUserSentFrom;
-          record.nextUserSentFrom = undefined;
           record.userMessageId = messageIdOf(event.message);
-          if (queuedMessage) {
-            record.startedQueuedMessageIds.add(queuedMessage.id);
-            this.updatePreviewFromMessage(record, event.message);
-            return [
-              {
-                type: "queuedMessageStarted" as const,
-                sessionRef: record.ref,
-                timestamp,
-                message: queuedMessage,
-              },
-              sessionUpdatedEvent(record),
-            ];
+          if (!record.startingQueuedMessage) {
+            record.startingQueuedMessage = reconcileQueuedMessagesForStartedUserMessage(
+              record,
+              event.message,
+              timestamp,
+            );
+            if (record.startingQueuedMessage)
+              record.startedQueuedMessageIds.add(record.startingQueuedMessage.id);
           }
         }
         if (event.type === "message_start" && event.message.role === "custom") {
@@ -4576,12 +4573,29 @@ export class SessionSupervisor {
           // An extension's message_end hook can replace the message, which drops the field.
           if (record.userMessageId) setMessageId(event.message, record.userMessageId);
           record.userMessageId = undefined;
-          if (record.userSentFrom === "phone") {
+          // It stays in the queue until here, so a process that dies before the save loses nothing.
+          const queuedMessage = takeStartingQueuedMessage(record, timestamp);
+          if ((queuedMessage?.sentFrom ?? record.nextUserSentFrom) === "phone") {
             record.session?.sessionManager.appendCustomEntry(SENT_FROM_CUSTOM_TYPE, {
               device: "phone",
             });
           }
-          record.userSentFrom = undefined;
+          record.nextUserSentFrom = undefined;
+          const written = record.onUserMessageWritten;
+          record.onUserMessageWritten = undefined;
+          if (written) queueMicrotask(written);
+          if (queuedMessage) {
+            record.startedQueuedMessageIds.add(queuedMessage.id);
+            return [
+              {
+                type: "queuedMessageStarted" as const,
+                sessionRef: record.ref,
+                timestamp,
+                message: queuedMessage,
+              },
+              sessionUpdatedEvent(record),
+            ];
+          }
         }
         if (event.type === "message_end" && event.message.role === "custom") {
           this.appendCustomMessageItem(record, event.message);
@@ -5902,7 +5916,10 @@ function withCurrentQueue(
     ...event,
     snapshot: {
       ...rest,
-      ...snapshotQueuedMessages(record.queuedMessages),
+      ...snapshotQueuedMessages([
+        ...(record.startingQueuedMessage ? [record.startingQueuedMessage] : []),
+        ...record.queuedMessages,
+      ]),
       ...snapshotHeldThreadMessages(record.heldThreadMessages),
     },
   };
