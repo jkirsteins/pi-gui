@@ -85,7 +85,10 @@ export function selectionAfterArchivingFamily(
   return familySelection(state, archived, rootWorkspaceId);
 }
 
-/** Where the window goes after one thread, with no descendants, is archived: the next thread of its project. */
+/**
+ * Where the window goes after one thread, with no descendants, is archived: the next thread of its
+ * project, or the New thread screen of the root project when none is left.
+ */
 export function selectionAfterArchiving(
   state: ArchiveFamilyState,
   target: WorkspaceSessionTarget,
