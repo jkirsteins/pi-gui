@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -16,6 +16,7 @@ import {
   backToApp,
   expectRunEnded,
   openSettings,
+  PLAN,
   removeKey,
   saveKey,
   send,
@@ -121,6 +122,28 @@ test("a default whose API key is gone sends nothing", async () => {
     );
     await window.waitForTimeout(3_000);
     expect(app.requests).toHaveLength(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a default that cannot be saved is not shown as saved", async () => {
+  test.setTimeout(150_000);
+  const app = await setupBillingApp("default-unsaved", ["anthropic/claude-haiku-4-5"]);
+  try {
+    const { harness, window } = await app.launch();
+    await saveKey(window);
+    const userData = await harness.electronApp.evaluate(({ app }) => app.getPath("userData"));
+    await openSettings(window, "Models");
+    await expect(defaultModel(window).locator("option:checked")).toHaveText(PLAN);
+    try {
+      await chmod(userData, 0o555);
+      await defaultModel(window).selectOption({ label: API });
+      await expect(window.getByRole("alert")).toBeVisible();
+      await expect(defaultModel(window).locator("option:checked")).toHaveText(PLAN);
+    } finally {
+      await chmod(userData, 0o755);
+    }
   } finally {
     await app.close();
   }

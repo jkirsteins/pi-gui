@@ -20,7 +20,7 @@ See `proposal.md` for the problem. Facts about today's code (`origin/jk`):
 `ui-state.json` gets `defaultModelBilling`: a record of `{ provider, modelId, billing }`. The key is `"app"` for settings shared by all projects, or the settings owner's workspace id for per-project settings, with `"app"` as the fallback.
 
 - The entry counts only when its provider and model equal the current default. A default changed outside pi-gui then gets the normal rule, not a stale billing type.
-- `setDefaultModel` takes an optional `billing`. It sets the entry before the driver call, so the state it sends has both, and puts the old entry back when the call fails. A call without `billing` removes the entry.
+- `setDefaultModel` takes an optional `billing`. It writes the entry to disk before the driver call. When the write fails, the entry goes back, the error shows and the driver is not called. When the driver call fails, the entry goes back. Saves of the default run one after another, so a failed save cannot undo a later one. A call without `billing` removes the entry.
 - Main adds the value to the runtime snapshot as `settings.defaultBilling` in `serializeEffectiveRuntimeState`.
 
 Alternative: write it to pi's `settings.json`. Pi owns that file, and command-line pi has no use for the field.
@@ -28,15 +28,16 @@ Alternative: write it to pi's `settings.json`. Pi owns that file, and command-li
 ### 2. Each way to start on the default uses the saved billing type
 
 - `newThreadDefaults` returns `billing`. The New thread controller uses it only when no model is picked.
-- `buildCreateSessionOptions` returns `initialModel` and `billing` when a saved billing type counts, also with shared settings. With no saved billing type it returns what it returns today.
+- `buildCreateSessionOptions` returns `initialModel` and `billing` when a saved billing type counts, also with shared settings. With no saved billing type it returns what it returns today. With shared settings it reads the project file of the folder the thread runs in, because pi does the same: a new worktree does not have a file that git does not track.
+- A thread with a lifecycle role and no model pick starts on its role table model, billed by the default rule, and does not get the default's billing type. If it did, the driver would refuse the first message before the lifecycle plugin can set the role model.
 - `app-store-worktree.ts` spreads these options and then sets its own model. When the input names a model, it must not keep the default's `billing`: an `api` billing on `openai-codex` would stop the thread. Set `billing` from the input in that case, also when it is `undefined`.
-- `phone-start.ts` sends the billing type of the picked entry in `pickerModels`, else the default's. Without this, the phone would show `API key` and the thread would bill to the plan.
+- `phone-start.ts` sends the billing type of the picked entry in `pickerModels`, else the default's. Without this, the phone would show `API key` and the thread would bill to the plan. The phone sends no billing type, so the desktop remembers the options it last sent for the project and refuses a start whose model or billing type is different now.
 - `threadDefault` uses `defaults.billing` for a thread with no lifecycle role. Role table models keep `defaultBillingOf`.
 - `defaultBillingOf`, `modelLabel` and `shownBilling` do not change. They describe a thread with no stored billing type, which the driver bills by the default rule. A label from the saved default would be wrong there.
 
 ### 3. The setup decision is made once in main and saved
 
-`ui-state.json` gets `modelSetup`: `"open"` or `"done"`. A pure function `nextModelSetup(saved, runtime)` in `apps/desktop/electron/application/model-setup.ts` decides, and `refreshState` calls it:
+`ui-state.json` gets `modelSetup`: `"open"` or `"done"`. A pure function `nextModelSetup` in `apps/desktop/electron/application/model-setup.ts` decides from the loaded runtimes, the app-wide settings and the settings of every open project. `refreshState` calls it after it has read those settings, because the answer is saved for good:
 
 - A saved value stays.
 - A missing runtime, or one with no providers, leaves it undecided.
@@ -55,7 +56,7 @@ Both new fields go in the type, the decoder and the known-field list of `app-sto
 1. Two native `<details>` elements, "Anthropic" and "OpenAI", both closed. To open one is to choose that maker. This needs no React state.
 2. In each one, `ProviderRow`: `anthropic` for Anthropic; `openai-codex` and `openai` for OpenAI. The panel passes the `openai` record with `oauthSupported: false`, because a ChatGPT sign-in there has no proven billing (TASK-470.14).
 3. The default model and default effort rows of Settings > Models.
-4. "Skip" and "Done". "Done" is disabled while `newThreadDefaults` has no model.
+4. "Skip" and "Done". "Done" is disabled while there is no default model or the credential of its billing type is gone.
 
 The panel shows no provider ids. New text goes through `src/i18n` as its `AGENTS.md` says.
 
@@ -120,11 +121,34 @@ The two checks below ran on two clones of `origin/jk` at 3bbe9bfdc: one unchange
 
 `provider-settings` and `sidebar-model-mark` passed on both. The other 15 spec files passed on the first prototype, on the older base, and did not run again on `jk`. In the last four rows, the three repeats of each test all passed on both clones. For those repeats the prototype also saved the setup mark as soon as it was decided, as decision 3 says.
 
+## Review fix round 1
+
+Each finding was reproduced on a00617c00 and tried again with the fix in a scratch clone. "App" is the real app with the fake server; "unit" is a unit test of the real code.
+
+| Finding | On a00617c00 | With the fix |
+| --- | --- | --- |
+| 1. The phone shows `API key`, the key is removed, the phone starts | Starts with `plan` (reviewer's probe) | Refused, also when repeated. A new start after the new list bills to `plan` (unit). `phone-start-live` passes on both sides. |
+| 2. Two picks at once, the first fails | The second pick loses its billing type, in both modes (unit) | It keeps it. |
+| 3. `ui-state.json` cannot be written | Settings shows `API key` and no error (app) | Settings shows `Plan` and an alert. A new pick works when the file can be written again. |
+| 4. Only a project that is not loaded has a default | The setup opens (app) | It does not open. |
+| 5. Only the root folder has another default | The request carries the plan token (app) | It carries `x-api-key`. |
+| 6. A lead starts, the default's key is gone | The thread stays on Haiku with `api` and sends nothing (app) | It runs on `claude-bridge/claude-opus-5-6` with the plan. |
+| 7. The default's only credential is gone | "No models available" (reviewer's probe) | The notice names the missing key (unit). |
+| 8. The default's key is gone, the plan is still there | "Done" is enabled (reviewer's probe) | The rule says not ready (unit); the button was not tried in the app. |
+
+**Common cause.** Findings 7 and 8 have one cause: a default that cannot send was treated as no default, or as a good one. Findings 2 and 3 have one cause: the save was not one step. Finding 5 is a separate wrong folder. A change of the saved format, with the billing type kept per model, was tried and is not needed.
+
+**Finding 6.** It is wider than reported. In a driver test the role model was refused also with the key present, and the message went out on the API key. Both rules hold after the fix: a role thread does not use the default, so the default's missing key does not stop it; every other thread, and a role thread with no role model available, still sends nothing. A change in the driver was tried first. It touched the check that guards every send, and three existing billing tests failed with it (those tests were not run without it in the clone), so the fix is in the app.
+
+**Finding 1.** It is also on `jk`: the phone sends only provider and model, and the desktop works out the billing type at the start. This change adds one more way to meet it, a saved `API key` default next to a plan. A billing field in the protocol would need a new phone version, and old phones would still have the fault.
+
 ## Risks / Trade-offs
 
 - [Existing tests that start with no credential now meet the panel] -> They press "Skip" through one shared test helper. No test switch in product code.
 - [With a saved billing type, a thread starts with an explicit model. Pi then no longer falls back to another model when the default has no credential] -> This is what the user confirmed: say so and do not switch.
 - [An older pi-gui refuses a `ui-state.json` with new fields] -> The same is true of every new field today. Not changed here.
+- [The New thread screen shows the default, not the role model. With the default's key gone it shows the notice and blocks Start, also for a lifecycle thread] -> The user picks a model or adds the key. Starts from a thread, and child threads, use the role model.
+- [A phone form that is open while the desktop restarts must start twice when a model was picked] -> The first start is refused and sends the new list.
 - [After "Skip", a user has no model] -> The existing "No models available" notice points to Settings.
 
 ## Review bar
@@ -135,11 +159,13 @@ What the checks prove:
 - The billing tests read the credential that was sent, not a label. A plan and a key are both present, so the wrong one would be seen.
 - The skip test restarts the real app on the same profile.
 - The unit tests cover the setup rule for each credential, the billing type of a phone start, and Default in a running thread.
+- The tests of review fix round 1 fail on a00617c00. They are not scenario checks, so the gate does not run them. Fork CI runs `pnpm check`, which covers the tests in `tests/unit` only; the tests in `tests/core` run only locally.
 
 What they leave out, and a reviewer must read or try:
 
 - A real plan sign-in. OAuth cannot run in a test. The panel uses the existing sign-in call.
-- Child threads and scheduled tasks have no test of their own. They use the same `buildCreateSessionOptions` as `createSession`.
-- Settings per project (`per-repo`) and a default changed outside pi-gui.
+- Child threads and scheduled tasks have no test of their own. They use the same `buildCreateSessionOptions` as `createSession`. Read that a child thread passes its brief there; its role model is tested only as a unit.
+- The refusal on a real phone.
+- Settings per project (`per-repo`), except the save and the setup rule, and a default changed outside pi-gui.
 - A restart in the middle of setup, and a failed save of "Skip".
 - How the panel looks. The pull request needs screenshots of it closed, with both makers open, and in a narrow window.

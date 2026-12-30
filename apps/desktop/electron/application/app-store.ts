@@ -666,6 +666,7 @@ export class DesktopAppStore {
   private readonly bundledMcpServerSwitches = new Map<string, boolean>();
   private phoneAccessEnabled = false;
   private defaultModelBilling: DefaultModelBillingRecords = {};
+  private defaultModelSave: Promise<unknown> = Promise.resolve();
   private modelSetup: ModelSetup | undefined;
   private remoteRelayUrl: string | undefined;
   private phoneAccessStatus: PhoneAccessStatus = "off";
@@ -3659,25 +3660,35 @@ export class DesktopAppStore {
   ): Promise<DesktopAppState> {
     await this.initialize();
     const targetWorkspaceId = this.resolveModelSettingsWorkspaceId(workspaceId);
-    // Saved before the driver call, so the state it sends has both; a failed call puts it back.
     const ownerKey = this.defaultBillingKey(targetWorkspaceId);
-    const previous = this.defaultModelBilling[ownerKey];
-    this.defaultModelBilling = withDefaultBilling(
-      this.defaultModelBilling,
-      ownerKey,
-      billing ? { provider, modelId, billing } : undefined,
-    );
-    const saving = async <T>(call: Promise<T>): Promise<T> => {
-      try {
-        return await call;
-      } catch (error) {
-        this.defaultModelBilling = withDefaultBilling(this.defaultModelBilling, ownerKey, previous);
-        throw error;
-      }
+    const entry = billing ? { provider, modelId, billing } : undefined;
+    // The billing type is on disk before pi's default changes, and one save ends before the next.
+    const saving = (call: () => Promise<RuntimeSnapshot>): Promise<RuntimeSnapshot> => {
+      const run = this.defaultModelSave.then(async () => {
+        const previous = this.defaultModelBilling[ownerKey];
+        this.defaultModelBilling = withDefaultBilling(this.defaultModelBilling, ownerKey, entry);
+        const restore = () => {
+          this.defaultModelBilling = withDefaultBilling(
+            this.defaultModelBilling,
+            ownerKey,
+            previous,
+          );
+        };
+        await this.saveSetting(restore);
+        try {
+          return await call();
+        } catch (error) {
+          restore();
+          this.schedulePersistUiState();
+          throw error;
+        }
+      });
+      this.defaultModelSave = run.catch(() => undefined);
+      return run;
     };
     if (this.state.modelSettingsScopeMode !== "per-repo") {
       return this.withRuntimeUpdate(targetWorkspaceId, (ws) =>
-        saving(this.driver.runtimeSupervisor.setDefaultModel(ws, { provider, modelId })),
+        saving(() => this.driver.runtimeSupervisor.setDefaultModel(ws, { provider, modelId })),
       );
     }
     const ws = this.workspaceRefFromState(targetWorkspaceId);
@@ -3685,7 +3696,7 @@ export class DesktopAppStore {
       return this.withError(`Unknown workspace: ${targetWorkspaceId}`);
     }
     return this.withErrorHandling(async () => {
-      const snapshot = await saving(
+      const snapshot = await saving(() =>
         this.driver.runtimeSupervisor.setProjectDefaultModel(ws, { provider, modelId }),
       );
       await this.recordSettingsSelfWrite();
