@@ -1,12 +1,12 @@
 ## 0. Start
 
-- [ ] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once. Read `design.md` and use its names. Open a draft pull request with `--base jk` at the first push. Commit and push after every group.
+- [x] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once. Read `design.md` and use its names. Open a draft pull request with `--base jk` at the first push. Commit and push after every group.
 
 ## 1. The core
 
-- [ ] 1.1 In `crates/pi-remote-core/tests/new_thread.rs`, write `the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order` from its scenario. See it fail.
-- [ ] 1.2 Implement Decisions 1 and 2 in `app.rs`, `header.rs` and `view.rs`. Run `node scripts/check-cargo-test.mjs pi-remote-core new_thread the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order`.
-- [ ] 1.3 Run `node scripts/check-cargo-test.mjs pi-remote-core project_header plus_chooses_its_project_for_the_new_thread_sheet` and `cargo test --locked -p pi-remote-core`. No existing test may need a change.
+- [x] 1.1 In `crates/pi-remote-core/tests/new_thread.rs`, write `the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order` from its scenario. See it fail.
+- [x] 1.2 Implement Decisions 1 and 2 in `app.rs`, `header.rs` and `view.rs`. Run `node scripts/check-cargo-test.mjs pi-remote-core new_thread the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order`.
+- [x] 1.3 Run `node scripts/check-cargo-test.mjs pi-remote-core project_header plus_chooses_its_project_for_the_new_thread_sheet` and `cargo test --locked -p pi-remote-core`. No existing test may need a change.
 
 ## 2. The sheet
 

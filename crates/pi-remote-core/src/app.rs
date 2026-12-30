@@ -246,6 +246,9 @@ pub(crate) struct ThreadModelOptions {
     pub thinking_levels: Vec<String>,
 }
 
+/// The most projects the Recent group of the New thread sheet holds.
+const RECENT_PROJECTS: usize = 3;
+
 /// The Crux app of the phone.
 #[derive(Default)]
 pub struct RemoteCore;
@@ -473,8 +476,51 @@ impl Model {
             .unwrap_or_else(|_| Command::done())
     }
 
-    fn new_thread_view(&self) -> NewThreadView {
+    /// Keeps the project order and the chosen project of the New thread sheet as they are now.
+    fn open_new_thread(&mut self, project: Option<String>) -> Cmd {
         let shown = self.shown_projects();
+        let mut order: Vec<String> = Vec::new();
+        for thread in &self.mirror.threads {
+            let id = &thread.project_id;
+            if order.len() < RECENT_PROJECTS
+                && !order.contains(id)
+                && shown.iter().any(|p| p.id == *id)
+                && !self.is_archiving(&thread.id)
+            {
+                order.push(id.clone());
+            }
+        }
+        let recent = order.len();
+        let icons: Vec<String> = shown.iter().filter_map(|p| self.icon_key(p)).collect();
+        for project in shown {
+            if !order.contains(&project.id) {
+                order.push(project.id);
+            }
+        }
+        self.header.new_thread_project = project
+            .filter(|id| order.contains(id))
+            .or_else(|| order.first().cloned());
+        self.header.new_thread_recent = if order.len() > RECENT_PROJECTS {
+            recent
+        } else {
+            0
+        };
+        self.header.new_thread_order = order;
+        self.load_images_first(&icons)
+    }
+
+    fn new_thread_view(&self) -> NewThreadView {
+        let mut shown = self.shown_projects();
+        let order = &self.header.new_thread_order;
+        let place = |project: &Project| {
+            let at = order.iter().position(|id| *id == project.id);
+            at.unwrap_or(order.len())
+        };
+        shown.sort_by_key(place);
+        let recent = shown
+            .iter()
+            .filter(|p| place(p) < self.header.new_thread_recent)
+            .count();
         let options = self
             .new_thread_options
             .as_ref()
@@ -531,6 +577,7 @@ impl Model {
                     icon: self.icon_key(project),
                 })
                 .collect(),
+            recent: u32::try_from(recent).unwrap_or_default(),
             pending: self.starting.is_some(),
             error: self.start_error.clone(),
             project: self
@@ -1912,10 +1959,7 @@ impl Model {
                 name,
                 text,
             } => self.create_project(base_folder, name, text),
-            Event::OpenNewThread { project } => {
-                self.header.new_thread_project = project;
-                Command::done()
-            }
+            Event::OpenNewThread { project } => self.open_new_thread(project),
             Event::ToggleProject { project } => self.toggle_project(project),
             Event::RenameProject { project, name } => self.rename_project(&project, &name),
             Event::ProjectAction { project, action } => self.header_action(&project, action),
