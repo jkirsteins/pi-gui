@@ -203,6 +203,12 @@ async function setup() {
         anthropic: { baseUrl: url },
         openai: { baseUrl: `${url}/v1` },
         "openai-codex": { baseUrl: `${url}/codex` },
+        custom: {
+          baseUrl: url,
+          apiKey: "local",
+          api: "anthropic-messages",
+          models: [{ id: "custom-model", name: "Custom" }],
+        },
       },
     }),
   );
@@ -348,14 +354,15 @@ await test("only a proven plan limit gives the plan limit message", async () => 
 });
 
 interface LiveSession {
+  readonly modelRuntime: { getModel(provider: string, id: string): unknown };
+  setModel(model: unknown): Promise<void>;
   sendCustomMessage(
     message: { customType: string; content: string; display: boolean },
     options: { triggerTurn: boolean },
   ): Promise<void>;
 }
 
-/** What an extension does to start a turn. */
-async function startExtensionTurn(env: Env, ref: SessionRef): Promise<void> {
+function liveSession(env: Env, ref: SessionRef): LiveSession {
   const { supervisor } = env.driver as unknown as {
     supervisor: { records: Map<string, { ref: SessionRef; session: LiveSession }> };
   };
@@ -363,8 +370,13 @@ async function startExtensionTurn(env: Env, ref: SessionRef): Promise<void> {
     (entry) => entry.ref.sessionId === ref.sessionId,
   );
   assert.ok(record);
+  return record.session;
+}
+
+/** What an extension does to start a turn. */
+async function startExtensionTurn(env: Env, ref: SessionRef): Promise<void> {
   const ended = runEnd(env, ref);
-  await record.session.sendCustomMessage(
+  await liveSession(env, ref).sendCustomMessage(
     { customType: "test-nudge", content: "go on", display: false },
     { triggerTurn: true },
   );
@@ -486,6 +498,134 @@ await test("a stopped thread waits for a send or a pick", async () => {
       const snapshot = await env.driver.openSession(ref);
       assert.equal(snapshot.config?.billingStop, undefined, "the stop stays cleared");
     }
+  } finally {
+    await env.close();
+  }
+});
+
+/** A plan thread stopped by one extra usage reply; the server answers with plan from then on. */
+async function stoppedThread(env: Env): Promise<SessionRef> {
+  const { ref } = await env.create("anthropic", "plan");
+  env.answer = async () => ({ status: 200, headers: ANTHROPIC.extraUsage });
+  assert.equal(await send(env, ref), mismatch("Plan", "Anthropic", "Extra usage"));
+  env.answer = async () => ({ status: 200, headers: ANTHROPIC.plan });
+  return ref;
+}
+
+/** A message put in the queue stays there and no request goes out. */
+async function expectWaits(env: Env, ref: SessionRef): Promise<void> {
+  const before = env.requests.length;
+  await env.driver.replaceQueuedMessages(ref, [queued("waiting", "waiting")]);
+  await settle();
+  assert.equal(env.requests.length, before, "a stopped thread sends nothing");
+  assert.deepEqual(await queueOf(env, ref), ["waiting"]);
+  assert.ok((await env.driver.openSession(ref)).config?.billingStop);
+}
+
+await test("a reply to a request from before a pick stops only its run", async () => {
+  const env = await setup();
+  try {
+    const picks = [
+      { ...MODELS.anthropic, billing: "extra_usage" },
+      { provider: "anthropic", modelId: "claude-sonnet-4-6", billing: "plan" },
+    ] as const;
+    for (const pick of picks) {
+      let release!: () => void;
+      const held = new Promise<void>((done) => (release = done));
+      env.answer = async () => {
+        await held;
+        return { status: 200, headers: ANTHROPIC.extraUsage };
+      };
+      const { ref } = await env.create("anthropic", "plan");
+      const before = env.requests.length;
+      const ended = runEnd(env, ref);
+      const working = startExtensionTurn(env, ref);
+      await until(() => env.requests.length > before, "the request arrived");
+      await env.driver.setSessionModel(ref, pick);
+      release();
+      assert.equal(await ended, mismatch("Plan", "Anthropic", "Extra usage"));
+      await working;
+      await env.driver.closeSession(ref);
+      const { config } = await env.driver.openSession(ref);
+      assert.equal(config?.modelId, pick.modelId);
+      assert.equal(config?.billing, pick.billing);
+      assert.equal(config?.billingStop, undefined);
+    }
+  } finally {
+    await env.close();
+  }
+});
+
+await test("a stopped thread sends nothing on a provider an extension picked", async () => {
+  const env = await setup();
+  try {
+    const ref = await stoppedThread(env);
+    const live = liveSession(env, ref);
+    const custom = live.modelRuntime.getModel("custom", "custom-model");
+    assert.ok(custom);
+    await live.setModel(custom);
+    await startExtensionTurn(env, ref);
+    assert.equal(env.requests.length, 1);
+    await expectWaits(env, ref);
+  } finally {
+    await env.close();
+  }
+});
+
+await test("a stop stays when the thread moves to an earlier reply", async () => {
+  const env = await setup();
+  try {
+    const { ref } = await env.create("anthropic", "plan");
+    env.answer = async () => ({ status: 200, headers: ANTHROPIC.plan });
+    await send(env, ref, "first");
+    const earlier = (await env.driver.getSessionTree(ref)).leafId;
+    assert.ok(earlier);
+    env.answer = async () => ({ status: 200, headers: ANTHROPIC.extraUsage });
+    assert.equal(await send(env, ref, "second"), mismatch("Plan", "Anthropic", "Extra usage"));
+    env.answer = async () => ({ status: 200, headers: ANTHROPIC.plan });
+    await env.driver.navigateSessionTree(ref, earlier, { label: "earlier" });
+    await expectWaits(env, ref);
+    await env.driver.closeSession(ref);
+    await env.driver.openSession(ref);
+    await expectWaits(env, ref);
+
+    assert.equal(await send(env, ref, "go on"), undefined);
+    await env.driver.closeSession(ref);
+    assert.equal((await env.driver.openSession(ref)).config?.billingStop, undefined);
+  } finally {
+    await env.close();
+  }
+});
+
+await test("an extension command does not clear a stop", async () => {
+  const env = await setup();
+  try {
+    const ref = await stoppedThread(env);
+    await assert.rejects(
+      env.driver.sendUserMessage(ref, { text: "/missing", extensionCommandOnly: true }),
+      /not an extension command/,
+    );
+    await expectWaits(env, ref);
+  } finally {
+    await env.close();
+  }
+});
+
+await test("a mismatch after a plain 429 is not reported as a provider limit", async () => {
+  const env = await setup();
+  try {
+    const { ref } = await env.create("anthropic", "plan");
+    const seen: string[] = [];
+    env.driver.subscribe(ref, (event) => {
+      if (event.type === "providerLimit") seen.push(`limit ${event.state}`);
+      if (event.type === "runFailed") seen.push(`failed ${event.limitProvider ?? "no limit"}`);
+    });
+    env.answer = async () =>
+      env.requests.length === 1
+        ? { status: 429, headers: { "retry-after": "0" } }
+        : { status: 200, headers: ANTHROPIC.extraUsage };
+    assert.equal(await send(env, ref), mismatch("Plan", "Anthropic", "Extra usage"));
+    assert.deepEqual(seen, ["limit refused", "failed no limit"]);
   } finally {
     await env.close();
   }

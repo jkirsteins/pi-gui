@@ -359,6 +359,7 @@ function refusedWhileArchived(
 }
 
 const BILLING_CUSTOM_TYPE = "pi-gui-billing";
+const BILLING_STOP_CUSTOM_TYPE = "pi-gui-billing-stop";
 
 /** Read by the thread's credential view; the record swaps it when its runtime is rebuilt. */
 interface BillingHolder {
@@ -369,7 +370,9 @@ interface BillingHolder {
   warmingStop?: string | undefined;
   /** A run or compaction is active. */
   active?: () => boolean;
-  onStop?: (text: string, billing: ThreadBilling) => void;
+  /** Counts the user's picks: a reply to a request from before the last one stops only its run. */
+  picks?: number;
+  onStop?: (text: string) => void;
   /** Set while the response that stopped a run for a mismatch reaches the extensions. */
   stoppingReply?: boolean;
 }
@@ -378,24 +381,22 @@ interface BillingHolder {
 function stopOnBilling(runtime: ModelRuntime, holder: BillingHolder): ModelRuntime {
   const streamSimple = runtime.streamSimple.bind(runtime);
   runtime.streamSimple = (model, context, options) => {
-    const billing = holder.billing;
+    // Before the provider check: an extension can move a stopped thread to any provider.
+    const stopped = holder.stop ?? (holder.active?.() ? undefined : holder.warmingStop);
+    if (stopped) throw new Error(stopped);
     if (!BILLING_PROVIDER_IDS.has(model.provider)) return streamSimple(model, context, options);
+    const { billing, picks } = holder;
     return streamSimple(model, context, {
       ...options,
       // Codex repeats a request whose response callback threw.
       ...(model.provider === "openai-codex" ? { maxRetries: 0 } : {}),
-      onPayload: async (payload, payloadModel) => {
-        const stopped = holder.stop ?? (holder.active?.() ? undefined : holder.warmingStop);
-        if (stopped) throw new Error(stopped);
-        return options?.onPayload?.(payload, payloadModel);
-      },
       onResponse: async (response, responseModel) => {
         const text =
           billing?.provider === model.provider
             ? billingStopMessage(model.provider, billing.billing, response.status, response.headers)
             : undefined;
-        if (!text || !billing) return options?.onResponse?.(response, responseModel);
-        holder.onStop?.(text, billing);
+        if (!text) return options?.onResponse?.(response, responseModel);
+        if (holder.picks === picks) holder.onStop?.(text);
         holder.stoppingReply = response.status < 400;
         try {
           await options?.onResponse?.(response, responseModel);
@@ -421,14 +422,23 @@ function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
       found = {
         provider: data.provider,
         billing: data.billing,
-        ...(typeof data.stopped === "string" ? { stopped: data.stopped } : {}),
       };
     }
   }
   return found;
 }
 
-/** pi's session config plus the thread's billing type for the current provider. */
+/** The stop belongs to the thread, not to a branch: the newest entry of the whole file counts. */
+function readBillingStop(manager: SessionManager): string | undefined {
+  let found: string | undefined;
+  for (const entry of manager.getEntries()) {
+    if (entry.type !== "custom" || entry.customType !== BILLING_STOP_CUSTOM_TYPE) continue;
+    const stopped = (entry.data as { stopped?: unknown } | undefined)?.stopped;
+    found = typeof stopped === "string" ? stopped : undefined;
+  }
+  return found;
+}
+
 /** The model the thread was last set to. A reply from a model pi picked itself is no choice. */
 function chosenModelOf(manager: SessionManager): { provider: string; modelId: string } | undefined {
   let chosen: { provider: string; modelId: string } | undefined;
@@ -439,14 +449,16 @@ function chosenModelOf(manager: SessionManager): { provider: string; modelId: st
   return chosen;
 }
 
+/** pi's session config plus the thread's billing type for the current provider, and its stop. */
 function sessionConfigOf(manager: SessionManager): SessionConfig | undefined {
   const config = deriveSessionConfig(manager);
+  if (!config) return config;
   const stored = readBillingEntry(manager);
-  if (!config || !stored) return config;
+  const billingStop = readBillingStop(manager);
   return {
     ...config,
-    ...(stored.provider === config.provider ? { billing: stored.billing } : {}),
-    ...(stored.stopped ? { billingStop: stored.stopped } : {}),
+    ...(stored && stored.provider === config.provider ? { billing: stored.billing } : {}),
+    ...(billingStop ? { billingStop } : {}),
   };
 }
 
@@ -756,22 +768,24 @@ export class SessionSupervisor {
 
   private storeBilling(record: ManagedSessionRecord, billing: ThreadBilling): void {
     const manager = this.getWritableSessionManager(record);
-    const { provider, billing: type } = billing;
-    const stopped = record.billingHolder.stop;
-    manager.appendCustomEntry(BILLING_CUSTOM_TYPE, {
-      provider,
-      billing: type,
-      ...(stopped ? { stopped } : {}),
-    });
+    manager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billing });
     forcePersistPiSession(manager);
-    record.billingHolder.billing = { provider, billing: type };
+    record.billingHolder.billing = billing;
+    record.config = sessionConfigOf(manager);
+  }
+
+  private setBillingStop(record: ManagedSessionRecord, stopped: string | undefined): void {
+    const manager = this.getWritableSessionManager(record);
+    record.billingHolder.stop = stopped;
+    manager.appendCustomEntry(BILLING_STOP_CUSTOM_TYPE, stopped ? { stopped } : {});
+    forcePersistPiSession(manager);
     record.config = sessionConfigOf(manager);
   }
 
   private watchBillingStop(record: ManagedSessionRecord, session: AgentSession): void {
     const holder = record.billingHolder;
     holder.active = () => session.isStreaming || session.isCompacting;
-    holder.onStop = (text, billing) => {
+    holder.onStop = (text) => {
       if (!holder.active?.()) {
         holder.warmingStop = text;
         return;
@@ -779,14 +793,13 @@ export class SessionSupervisor {
       // What pi delivered is noted first: a held queue counts nothing as delivered.
       if (record.queueStepsPending === 0) forgetDeliveredQueuedMessages(record, session);
       record.queueHeldFromPi = true;
-      holder.stop = text;
       session.clearQueue();
       this.queueStep(record, async (current) => {
         current.clearQueue();
       }).catch(() => undefined);
-      this.storeBilling(record, billing);
+      this.setBillingStop(record, text);
     };
-    holder.stop = readBillingEntry(session.sessionManager)?.stopped;
+    holder.stop = readBillingStop(session.sessionManager);
     if (holder.stop) record.queueHeldFromPi = true;
   }
 
@@ -795,23 +808,38 @@ export class SessionSupervisor {
     const holder = record.billingHolder;
     holder.warmingStop = undefined;
     if (!holder.stop) return false;
-    holder.stop = undefined;
+    this.setBillingStop(record, undefined);
     record.queuedStartFailed = false;
-    if (holder.billing) this.storeBilling(record, holder.billing);
     if (record.queuedMessages.length === 0) record.queueHeldFromPi = false;
     return true;
   }
 
-  /** Sets the billing type by the default rule on a first send or a new provider, and refuses a plan thread without its sign-in. */
+  /** The user sent a message: a stopped thread goes on, and its queue follows that message. */
+  private goOnAfterStop(record: ManagedSessionRecord): void {
+    if (!this.clearBillingStop(record) || this.requireSession(record).isStreaming) return;
+    record.handQueueOnRunStart = () => {
+      record.handQueueOnRunStart = undefined;
+      record.queueHeldFromPi = false;
+      this.changeQueue(record).catch((error: unknown) => {
+        console.warn(
+          `[pi-sdk-driver] queue hand-over failed for ${sessionKey(record.ref)}:`,
+          error,
+        );
+      });
+    };
+  }
+
+  /** Sets the billing type by the default rule on a first request or a new provider. */
+  private ensureBillingChoice(record: ManagedSessionRecord, provider: string): void {
+    if (record.billingHolder.billing?.provider === provider) return;
+    this.storeBilling(record, { provider, billing: defaultBilling(provider, this.authPath) });
+  }
+
+  /** Refuses a send whose billing type has no credential. */
   private ensureSendBilling(record: ManagedSessionRecord): void {
     const model = this.requireSession(record).model;
     if (!model || !BILLING_PROVIDER_IDS.has(model.provider)) return;
-    if (record.billingHolder.billing?.provider !== model.provider) {
-      this.storeBilling(record, {
-        provider: model.provider,
-        billing: defaultBilling(model.provider, this.authPath),
-      });
-    }
+    this.ensureBillingChoice(record, model.provider);
     const billing = record.billingHolder.billing?.billing;
     if (billing) this.requireBillingCredential(model.provider, billing);
   }
@@ -868,9 +896,14 @@ export class SessionSupervisor {
               onProviderLimit: (sessionRef, provider, report) => {
                 const record = this.records.get(sessionKey(sessionRef));
                 // A stop for a mismatch has its own message: one notice for one event.
-                if (record && !record.billingHolder.stoppingReply) {
-                  this.recordProviderLimit(record, sessionRef, provider, report);
-                }
+                if (!record) return;
+                const { stoppingReply } = record.billingHolder;
+                this.recordProviderLimit(
+                  record,
+                  sessionRef,
+                  provider,
+                  stoppingReply ? undefined : report,
+                );
               },
               onResponseBilling: (sessionRef, provider, billing) => {
                 const record = this.records.get(sessionKey(sessionRef));
@@ -1804,22 +1837,6 @@ export class SessionSupervisor {
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
       this.abortQueuedStartWait(record);
-      if (!input.threadMessage && record.billingHolder.stop) {
-        // A send that is refused for its sign-in leaves the thread stopped.
-        this.ensureSendBilling(record);
-        if (this.clearBillingStop(record) && !this.requireSession(record).isStreaming) {
-          record.handQueueOnRunStart = () => {
-            record.handQueueOnRunStart = undefined;
-            record.queueHeldFromPi = false;
-            this.changeQueue(record).catch((error: unknown) => {
-              console.warn(
-                `[pi-sdk-driver] queue hand-over failed for ${sessionKey(record.ref)}:`,
-                error,
-              );
-            });
-          };
-        }
-      }
       sending = this.sendReadyMessage(record, {
         ...input,
         revivesArchived: input.restoresArchived === true,
@@ -1849,16 +1866,21 @@ export class SessionSupervisor {
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
     }
+    const userMessage = !input.threadMessage && !input.note && !isExtensionCommand;
     const shell =
       input.threadMessage || input.note || input.literal
         ? undefined
         : parseShellCommand(input.text);
-    if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
+    if (shell && !session.isStreaming) {
+      if (userMessage) this.goOnAfterStop(record);
+      return this.sendShellCommand(record, session, input, shell);
+    }
     // A caller waiting for the accept must not have the message deferred by a settling run.
     const settling = input.onAccepted !== undefined && record.runAwaitingSettle;
     if (!isExtensionCommand && (settling || (session.isStreaming && !input.deliverAs))) {
       throw sessionBusyError();
     }
+    if (userMessage) this.goOnAfterStop(record);
 
     // A command can wait on the person (a sign-in dialog), so a reload waits for it. Counted
     // from here so a pending reload cannot start during the awaits before pi runs it.
@@ -3009,6 +3031,7 @@ export class SessionSupervisor {
     session.agent.state.model = model;
     session.sessionManager.appendModelChange(model.provider, model.id);
     if (picked) this.storeBilling(record, picked);
+    if (changesPick) record.billingHolder.picks = (record.billingHolder.picks ?? 0) + 1;
     const cleared = changesPick && this.clearBillingStop(record);
     this.applySessionThinkingLevel(session, options.thinkingLevel ?? previousThinkingLevel);
     await this.emitModelSelection(session, model, previousModel);
