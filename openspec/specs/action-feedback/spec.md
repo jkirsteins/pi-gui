@@ -737,3 +737,24 @@ From the moment main starts an archive until it ends, no window and no phone SHA
 - **AND** "Worker" has an `archivedAt` time, and it is not listed outside the Archived group or on the phone
 - **AND** the first window shows an alert with "forced archive failure" directly under the "Alpha" row
 - **AND** no thread is marked `archivePending` in main's state
+
+### Requirement: The open thread says Stopping until its run ends
+
+Within 100 ms of Stop, the working line of the transcript and the status in the thread header SHALL say "Stopping..." instead of "Working...", as long as the core says the thread is stopping. During that time every Stop button of the thread SHALL be disabled. The message box SHALL stay usable.
+
+#### Scenario: A stopping thread says so at once, and a failed stop says Working again
+
+- **WHEN** a thread is running, main's stop handler is held and set to fail with "forced stop failure", and the user clicks "Stop run"
+- **THEN** `timeline-working` and `.chat-header__status` both read "Stopping..." at most 100 ms after the click, measured in the page from the click event to the change of the text
+- **AND** the "Stop run" button is disabled, and after Enter in the empty message box main has got one stop request
+- **AND** text typed in the message box stays there, and the button then reads "Send message" and is enabled
+- **WHEN** the text is removed and the handler is released
+- **THEN** both places read "Working" again, the "Stop run" button is enabled, and an alert under the composer contains "forced stop failure"
+- **WHEN** main's stop handler is held again without a failure, the user clicks "Stop run", and the handler is released
+- **THEN** no "Stopping..." and no `timeline-working` is shown, and the button is "Send message"
+
+#### Scenario: The Stop button shown while a task is prepared takes one click
+
+- **WHEN** an extension prepares a task while the thread runs, main's stop handler is held, and the user clicks the "Stop run" button next to "Preparing task"
+- **THEN** that button is disabled while the stop is held, and main has got one stop request
+- **AND** after the release the thread no longer runs, and the user's draft is still there

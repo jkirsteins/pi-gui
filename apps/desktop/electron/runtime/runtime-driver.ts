@@ -23,7 +23,6 @@ import type {
   HostUiResponse,
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
-  QuestionRecordWrite,
   SessionEventListener,
   SessionModelSelection,
   SessionConfig,
@@ -161,10 +160,6 @@ export class RuntimeDriver {
     note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<boolean> {
     return this.forSession(ref, "appendThreadNoteOnce", ref, id, note);
-  }
-
-  appendQuestionRecord(ref: SessionRef, write: QuestionRecordWrite): Promise<void> {
-    return this.forSession(ref, "appendQuestionRecord", ref, write);
   }
 
   setSessionModel(

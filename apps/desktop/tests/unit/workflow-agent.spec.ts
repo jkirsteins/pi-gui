@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { WorkflowView } from "../../contracts/workflows";
 import {
+  DECISION_TYPES,
   resolvedValues,
   withDecisionDefault,
   EMPTY_LEAD_DECISION_SETTINGS,
@@ -39,6 +40,7 @@ test("the workflow agent instructions load only in workflow threads", async () =
     },
     changeWorkflow: async () => ({ saved: false, reason: "unused" }),
     answerQuestion: async () => ({ answered: false, reason: "unused" }),
+    putQuestion: () => ({ put: false, reason: "unused" }),
     decisionValues: () =>
       resolvedValues(
         withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "design", "lead"),
@@ -62,6 +64,7 @@ test("the workflow agent instructions load only in workflow threads", async () =
     "small pull request",
     "ask_user",
     "answer_subtask_question",
+    "put_subtask_question_to_user",
     "Design and plan approval",
     "cost",
   ])
@@ -71,59 +74,58 @@ test("the workflow agent instructions load only in workflow threads", async () =
   expect(second).toBeUndefined();
 });
 
-test("the workflow agent is told that the user decides every type, or which types it decides", () => {
+test("the workflow agent is told that it stands between the user and the leads, and which types it decides", () => {
   const epic = { parentTask: "TASK-1", parentTitle: "Epic" };
   const values = (settings = EMPTY_LEAD_DECISION_SETTINGS) =>
     resolvedValues(settings, { rootWorkspaceId: "project" });
 
   const defaults = workflowAgentInstructions(epic, values(), false);
-  expect(defaults).toContain(
-    "The user decides every type. Every card of a lead shows to the user in this thread.",
-  );
-  expect(defaults).not.toContain("except subtask questions");
+  for (const text of [
+    "It sends you every choice and confirmation card of a lead, and of a worker or helper thread under a lead, as a message with a question id. The user sees none of these cards: the user reads only what you put to them.",
+    "The user knows the goal of the epic and has not read the code. A lead knows the code of its subtask and not the rest of the epic. You know the epic. So a lead's card never goes to the user as it is.",
+    "- You decide no card yourself.",
+    "- The user decides these types: Other questions, Backlog and out-of-scope findings, Intent and scope, Design and plan approval, Contract changes, Worker model switch, Skip local tests, Merge, Done. Put such a card to the user with put_subtask_question_to_user, always. You may not answer it yourself, also when you are sure of the answer: recommend that answer on your card.",
+    "A card with no type of its own has the type Other questions.",
+    "- Do not copy the lead's card. Say in your own words what is being decided and why it comes up now, in terms of what the user gets.",
+    "when the work it asks about is not needed for the epic's goal, say so on your card and recommend that answer.",
+    "Recommend one option, put it first and end its label with (recommended).",
+    "- After the call, go on with other work or end your turn. The card stays open, and pi-gui passes the user's pick on by itself.",
+    "- When the user replies in text and picks nothing, answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, in their words, or put the question again.",
+    "Never put a question to the user in your reply text",
+    "- For a question of your own, about the epic or its plan, use ask_user.",
+  ])
+    expect(defaults, text).toContain(text);
+  expect(defaults).not.toContain("ask_reason");
+  expect(defaults).not.toContain("decided_by workflow");
 
   const questions = workflowAgentInstructions(
     epic,
     values(withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead")),
     false,
   );
-  expect(questions).toContain("to Lead decides for this thread: Other questions.");
-  expect(questions).toContain(
-    "A card of such a type, from a lead or from a worker or helper thread under a lead, goes to you as a message",
-  );
-  expect(questions).toContain("A card with no type of its own has the type Other questions.");
-  expect(questions).not.toContain("The user decides every type.");
-});
+  for (const text of [
+    "- You decide these types: Other questions. Answer such a card with answer_subtask_question (a confirmation with Confirm or Decline, a choice with one of its options or your own text), decided_by workflow, with a one-line reason, a cost and an impact.",
+    "pick the narrower option that can be undone, and say so in the cost and the impact.",
+    "Put such a card to the user only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Then call put_subtask_question_to_user with ask_reason, one sentence on why the user must answer.",
+    "- The user decides these types: Backlog and out-of-scope findings, Intent and scope,",
+    "- Other questions are yours to decide in this thread: for a question of your own, ask_user shows no card and takes your own decision. Ask the user anyway only when the answer is the user's own to give. Then call ask_user with ask_reason, one sentence on why the user must answer: the card shows with your reason on it.",
+  ])
+    expect(questions, text).toContain(text);
+  expect(questions).not.toContain("You decide no card yourself.");
+  expect(questions).not.toContain("For a question of your own, about the epic or its plan");
 
-test("the workflow agent is told to ask the user only while Other questions is Ask me", () => {
-  const epic = { parentTask: "TASK-1", parentTitle: "Epic" };
-  const asks = workflowAgentInstructions(
+  const all = workflowAgentInstructions(
     epic,
-    resolvedValues(EMPTY_LEAD_DECISION_SETTINGS, { rootWorkspaceId: "project" }),
-    false,
-  );
-  expect(asks).toContain("Ask the user with ask_user instead of answering when");
-  expect(asks).toContain("pick the narrower one, or ask the user.");
-
-  const decides = workflowAgentInstructions(
-    epic,
-    resolvedValues(
-      withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead"),
-      { rootWorkspaceId: "project" },
+    values(
+      DECISION_TYPES.reduce(
+        (settings, type) => withDecisionDefault(settings, "project", type, "lead"),
+        EMPTY_LEAD_DECISION_SETTINGS,
+      ),
     ),
     false,
   );
-  expect(decides).not.toContain("Ask the user with ask_user");
-  expect(decides).not.toContain("or ask the user");
-  expect(decides).toContain(
-    "Other questions are yours to decide in this thread: ask_user shows no card and takes your own decision.",
-  );
-  expect(decides).toContain(
-    "Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Then call ask_user with ask_reason, one sentence on why the user must answer: the card shows with your reason on it.",
-  );
-  expect(decides).toContain("Never put a question to the user in your reply text");
-  expect(asks).not.toContain("ask_reason");
-  expect(decides).toContain("pick the narrower option that can be undone");
+  expect(all).toContain("- The user set every type to Lead decides.");
+  expect(all).not.toContain("The user decides these types");
 });
 
 test("the workflow agent is told who decides plan changes", () => {

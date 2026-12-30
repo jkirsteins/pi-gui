@@ -291,8 +291,10 @@ test("no phone gets a sub-thread cards row, and every phone gets the raising thr
   const dialog = {
     kind: "select",
     requestId: "r1",
-    title: "Allow a forced git command?",
+    title: "May the reviewer stage an ignored file?",
     options: ["Allow once", "Refuse"],
+    // The lead wrote this card for the user about its reviewer's card.
+    aboutThread: ["W", "R"],
   };
   const state = {
     ...createEmptyDesktopAppState(),
@@ -333,7 +335,7 @@ test("no phone gets a sub-thread cards row, and every phone gets the raising thr
       },
     ],
     sessionExtensionUiBySession: {
-      "W:R": { statuses: [], widgets: [], notices: [], pendingDialogs: [dialog] },
+      "W:T": { statuses: [], widgets: [], notices: [], pendingDialogs: [dialog] },
     },
   } as never;
 
@@ -420,7 +422,7 @@ test("no phone gets a sub-thread cards row, and every phone gets the raising thr
   expect(current.snapshot.content.cards).toHaveLength(1);
   expect(current.snapshot.content.cards[0]).toMatchObject({
     id: "r1",
-    thread: "W:R",
+    thread: "W:T",
     from: "Reviewer",
   });
 

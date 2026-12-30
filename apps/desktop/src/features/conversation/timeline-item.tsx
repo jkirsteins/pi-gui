@@ -1,4 +1,5 @@
-import { useMemo, useRef } from "react";
+import { createContext, useContext, useMemo, useRef } from "react";
+import { runningText } from "../../../contracts/client-core";
 import { DecisionEntry } from "./decision-entry";
 import type {
   SessionTranscriptCustomMessage,
@@ -48,6 +49,9 @@ import {
   TerminalIcon,
 } from "../../ui/icons";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
+
+/** Whether the shown thread's run is being stopped; a context, so it reaches the memoised rows. */
+export const StoppingContext = createContext(false);
 
 export function TimelineItem({
   item,
@@ -591,7 +595,7 @@ function TimelineTurnMarkerItem({ item }: { readonly item: TimelineTurnMarker })
 }
 
 function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator }) {
-  const label = useRunningLabel(item.startedAt);
+  const label = runningText(useContext(StoppingContext), useRunningLabel(item.startedAt));
   return (
     <div className="timeline-working" data-testid="timeline-working">
       <span className="timeline-working__label">{label}</span>

@@ -136,7 +136,7 @@ impl Phone {
                 Message::Command {
                     id,
                     thread,
-                    action: ThreadAction::Send { text, .. },
+                    action: ThreadAction::Send { text, .. } | ThreadAction::Queue { text, .. },
                 } => {
                     let request = self.request(RequestKind::Send, &thread, Some(text));
                     self.commands.insert(request, id);
@@ -155,6 +155,14 @@ impl Phone {
                     action: ThreadAction::Archive,
                 } => {
                     let request = self.request(RequestKind::Archive, &thread, None);
+                    self.commands.insert(request, id);
+                }
+                Message::Command {
+                    id,
+                    thread,
+                    action: ThreadAction::Stop,
+                } => {
+                    let request = self.request(RequestKind::Stop, &thread, None);
                     self.commands.insert(request, id);
                 }
                 Message::ProjectCommand {
@@ -200,6 +208,49 @@ impl Phone {
 }
 
 impl Surface for Phone {
+    fn open_running(&mut self, thread: &str) {
+        self.open(thread);
+        self.set_running(thread, true);
+    }
+
+    fn set_running(&mut self, thread: &str, running: bool) {
+        let mut update = change(self.seq + 1, self.seq);
+        self.seq += 1;
+        let mut summary = Self::threads()
+            .into_iter()
+            .find(|t| t.id == thread)
+            .expect("a listed thread");
+        if running {
+            summary.status = ThreadStatus::Running;
+        }
+        update.threads = vec![summary];
+        self.shell
+            .deliver(&mut self.desktop, &Message::StateChange(update));
+    }
+
+    fn press_stop(&mut self) {
+        self.shell.send(Event::Stop);
+        self.collect();
+    }
+
+    fn stopping(&self) -> bool {
+        self.shell
+            .view()
+            .thread
+            .is_some_and(|t| t.composer.stopping)
+    }
+
+    fn stop_offered(&self) -> bool {
+        self.shell
+            .view()
+            .thread
+            .is_some_and(|t| t.composer.can_stop)
+    }
+
+    fn pass(&mut self, ms: u64) {
+        self.shell.advance(ms);
+    }
+
     fn open(&mut self, thread: &str) {
         self.open = Some(thread.to_owned());
         self.opening = Some(thread.to_owned());
@@ -289,7 +340,12 @@ impl Surface for Phone {
             .find(|d| d.thread == open)
             .map(|d| d.text)
             .expect("the core holds the draft");
-        self.shell.send(Event::Send { text });
+        let running = self.shell.view().thread.is_some_and(|t| t.composer.running);
+        self.shell.send(if running {
+            Event::Queue { text }
+        } else {
+            Event::Send { text }
+        });
         self.collect();
     }
 

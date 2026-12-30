@@ -2,7 +2,7 @@ import PiRemoteTypes
 import SwiftUI
 
 enum PrimaryAction: Equatable {
-    case stop
+    case stop(enabled: Bool)
     case steer(queue: Bool)
     case send(enabled: Bool)
     case queue(enabled: Bool)
@@ -10,7 +10,8 @@ enum PrimaryAction: Equatable {
 
 func primaryAction(composer: ComposerView, hasInput: Bool) -> PrimaryAction {
     if composer.editing { return .queue(enabled: composer.canQueue && hasInput) }
-    if !hasInput && composer.canStop { return .stop }
+    // A stopping thread keeps its Stop in place, disabled, rather than a disabled Send.
+    if !hasInput && (composer.canStop || composer.stopping) { return .stop(enabled: !composer.stopping) }
     if hasInput && composer.canSteer { return .steer(queue: composer.canQueue) }
     return .send(enabled: composer.canSend && hasInput)
 }
@@ -67,7 +68,9 @@ struct ComposerBar: View {
         HStack(spacing: Theme.Space.sm) {
             modelControl(composer)
             thinkingControl(composer)
-            if let upload = composer.upload {
+            if composer.stopping {
+                stoppingMark
+            } else if let upload = composer.upload {
                 uploadProgress(upload)
             } else if composer.running {
                 ProgressView()
@@ -141,6 +144,19 @@ struct ComposerBar: View {
         .accessibilityIdentifier("composer-upload")
     }
 
+    private var stoppingMark: some View {
+        HStack(spacing: Theme.Space.xs) {
+            ProgressView().controlSize(.small)
+            Text(verbatim: "Stopping...")
+                .font(Theme.Font.meta)
+                .foregroundStyle(Theme.Palette.muted)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Stopping...")
+        .accessibilityIdentifier("composer-running")
+    }
+
     private func chip(_ label: String) -> some View {
         Text(verbatim: label)
             .font(Theme.Font.badge)
@@ -154,12 +170,13 @@ struct ComposerBar: View {
     }
 
     private func primaryButton(_ action: PrimaryAction, composer: ComposerView) -> some View {
-        let icon = action == .stop ? "stop.fill" : "arrow.up"
+        let icon: String
+        if case .stop = action { icon = "stop.fill" } else { icon = "arrow.up" }
         let title: String
         let id: String
         var enabled = true
         switch action {
-        case .stop: (title, id) = ("Stop", "stop")
+        case .stop(let canStop): (title, id, enabled) = ("Stop", "stop", canStop)
         case .steer: (title, id) = ("Steer", "steer")
         case .send(let canSend): (title, id, enabled) = ("Send", "send", canSend)
         case .queue(let canQueue): (title, id, enabled) = ("Queue", "queue", canQueue)

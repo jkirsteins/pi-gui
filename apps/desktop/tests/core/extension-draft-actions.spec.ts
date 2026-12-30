@@ -10,6 +10,12 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  readMainIpcCalls,
+  releaseMainIpc,
+  seedAgentDir,
+  seedGpt5Model,
+  slowMainIpc,
+  waitForMainIpcCalls,
   selectSession,
 } from "../helpers/electron-app";
 import { expectExtensionViewReady } from "../helpers/desktop-extension-fixture";
@@ -41,7 +47,12 @@ export default function extension(pi) {
   return () => {};
 }`,
   );
-  const harness = await launchDesktop(await makeUserDataDir(), {
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir);
+  await seedGpt5Model(agentDir);
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
     initialWorkspaces: [workspacePath],
     testMode: "background",
   });
@@ -169,7 +180,14 @@ export default function extension(pi) {
     const stop = window.getByRole("button", { name: "Stop run", exact: true });
     await expect(stop).toBeEnabled();
     expect(await stop.evaluate((element) => element.closest("[inert]") === null)).toBe(true);
+    await slowMainIpc(harness, { channels: [desktopIpc.cancelCurrentRun], hold: true });
     await stop.click();
+    await expect(stop).toBeDisabled();
+    await waitForMainIpcCalls(harness, desktopIpc.cancelCurrentRun, 1);
+    await stop.click({ force: true });
+    await window.evaluate(() => globalThis.window.piApp?.ping());
+    expect(await readMainIpcCalls(harness, desktopIpc.cancelCurrentRun)).toBe(1);
+    await releaseMainIpc(harness, desktopIpc.cancelCurrentRun);
     await expect(originalRow).not.toHaveAttribute("data-sidebar-indicator", "running");
     await expect(composer).toHaveValue("Keep my unsent original draft");
     await expect(window.locator(".chat-header__title")).toHaveText("Original running task");

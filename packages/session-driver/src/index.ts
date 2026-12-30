@@ -101,7 +101,6 @@ export type {
   QuestionRecordOutcome,
   QuestionRecordQuestion,
   QuestionRecordSubtask,
-  QuestionRecordWrite,
   SessionTranscriptRole,
   SessionTranscriptShell,
   SessionTranscriptToolCall,
@@ -113,6 +112,7 @@ export {
   isCardEntryItem,
   QUESTION_RECORD_CUSTOM_TYPE,
   SENT_FROM_CUSTOM_TYPE,
+  cardLinkOf,
   decisionTypeOf,
   questionOf,
 } from "./transcript.js";

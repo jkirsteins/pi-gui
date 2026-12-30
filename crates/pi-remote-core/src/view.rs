@@ -620,8 +620,10 @@ pub struct ComposerView {
     pub can_queue: bool,
     /// Whether the user can stop.
     pub can_stop: bool,
-    /// Whether a command is waiting for the desktop's answer.
+    /// Whether a command other than a stop is waiting for the desktop's answer.
     pub pending: bool,
+    /// Whether the thread runs and the user pressed Stop.
+    pub stopping: bool,
     /// The error of the last command, when there is one.
     pub error: Option<String>,
     /// The thread's model as `provider:model`, when it has one.

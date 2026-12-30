@@ -1336,6 +1336,7 @@ app
         decidesPlanChanges: (caller) => store.decidesPlanChanges(caller),
         answerQuestion: (caller, input) =>
           store.answerWorkflowQuestion(caller, input.questionId, input.answer, input.decision),
+        putQuestion: (caller, input) => store.putWorkflowQuestion(caller, input),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>
@@ -1561,7 +1562,8 @@ app
               submit: (sessionRef, text, deliverAs, attachments, messageId) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments, messageId),
               hasMessage: (sessionRef, messageId) => store.hasPhoneMessage(sessionRef, messageId),
-              stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              // Not in the window action queue, which a long command can hold.
+              stop: (sessionRef) => withActionErrorScope(() => store.cancelCurrentRun(sessionRef)),
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
                   windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
