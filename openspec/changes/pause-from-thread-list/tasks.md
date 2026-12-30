@@ -34,7 +34,7 @@ In each group, write the test first and see it fail. The names of the tests are 
 
 ## 7. Finish
 
-- [ ] 7.1 Run every command of "Scenario checks", `pnpm check` and `pnpm check:ios`. Review the diff for unused code. Commit and push.
+- [x] 7.1 Run every command of "Scenario checks", `pnpm check` and `pnpm check:ios`. Review the diff for unused code. Commit and push.
 
 ## Scenario checks
 
