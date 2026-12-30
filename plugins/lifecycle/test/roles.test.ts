@@ -100,7 +100,7 @@ test("the babysitter runs on Sonnet at medium and the other roles keep their mod
   const gate = resolveRole("gate", table);
   assert.deepEqual(
     [gate.provider, gate.modelId, gate.effort],
-    ["claude-bridge", "claude-opus-5-6", "medium"],
+    ["claude-bridge", "claude-sonnet-5-6", "low"],
   );
   const reviewer = resolveRole("reviewer", table);
   assert.deepEqual(

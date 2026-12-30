@@ -96,6 +96,14 @@ test("set_stage and check_gate report each gate step as it starts", async () => 
   assert.deepEqual(pr, [...checks, "Independent scope check | one,two | prompts=1"]);
 });
 
+test("a gate call uses the role table's gate model and effort", async () => {
+  const h = task("true", "true", "design");
+  assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
+  assert.deepEqual(h.gateCalls, [
+    { model: { provider: "claude-bridge", id: "claude-sonnet-5-6" }, reasoning: "low" },
+  ]);
+});
+
 test("stop ends a gate run, keeps the stage and leaves no process", async () => {
   const a = `61.${process.pid}`;
   const b = `62.${process.pid}`;

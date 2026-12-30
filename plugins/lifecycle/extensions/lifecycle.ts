@@ -1556,7 +1556,7 @@ function lifecycle(
             ],
           },
           {
-            reasoningEffort: target.effort,
+            reasoning: target.effort,
             cacheRetention: "none",
             sessionId: randomUUID(),
             signal: callSignal,
