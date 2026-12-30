@@ -106,7 +106,7 @@ Before a run, the lifecycle plugin SHALL read the conversation from the session 
 - **WHEN** a lead runs at stage discuss, then at stage design, then again at stage design with no change, and its conversation keeps the Task state messages it was sent
 - **THEN** the first two runs each send a `lifecycle-task-state` message and the third run sends none
 - **AND WHEN** the plugin is loaded again on the same conversation (a restart) and runs, it sends no `lifecycle-task-state` message
-- **AND WHEN** the conversation is then replaced by only a compaction summary (the Task state message was compacted away) and the lead runs, it sends a `lifecycle-task-state` message equal to the first one
+- **AND WHEN** the conversation is then replaced by only a compaction summary (the Task state message was compacted away) and the lead runs, it sends a `lifecycle-task-state` message equal to the latest one sent before the compaction (the one with `- Stage: design`)
 
 #### Scenario: An overflow retry gets the current Task state again
 
