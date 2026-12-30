@@ -3,10 +3,10 @@ id: TASK-470.5
 title: >-
   A response billed differently from the thread's chosen billing type stops the
   run with a plain message
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T07:13:03Z'
-updated_date: '2026-12-27T15:30:22Z'
+updated_date: '2026-12-30T06:12:18Z'
 labels:
   - providers
   - billing
@@ -32,10 +32,13 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #1 When a response's billing type differs from the thread's chosen one, the run stops and the thread shows a readable message naming the chosen and the reported billing type
 - [ ] #2 When the plan limit is reached and extra usage is not available, the run stops and says so instead of switching billing type
 - [ ] #3 Unit tests cover plan-vs-API, plan-vs-extra-usage and extra-usage-unavailable mismatches
+- [ ] #4 The desktop model picker offers Extra usage for Anthropic and OpenAI when the plan sign-in works; such a thread uses the plan first and may continue on extra usage, and the choice survives a restart
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Decided in TASK-470.4 (2026-12-27): the model picker offers only Plan and API key. This task adds the Extra usage choice to the picker together with the stop rule, because extra usage uses the plan sign-in and the choice only means 'this thread may continue on extra usage after the plan limit'.
+
+Change: stop-on-billing-mismatch. Confirmed scope (2026-12-30): stop rule plus an Extra usage choice in the desktop picker. Left out: a billing choice on the phone, Claude bridge threads, Extra usage as a default for new threads (TASK-470.7).
 <!-- SECTION:NOTES:END -->
