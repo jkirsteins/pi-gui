@@ -49,9 +49,9 @@ The names `Plan`, `Extra usage` and `API key` move from `model-options.ts` to `p
 
 ### 2. The check sits in the session's model runtime
 
-`sessionModelRuntime(holder)` wraps `streamSimple` of the runtime it creates. All requests of the thread's session pass it: turns, compaction, tree summaries and cache warming. For the three providers the wrapper does this:
+`sessionModelRuntime(holder)` wraps `streamSimple` of the runtime it creates. All requests of the thread's session pass it: turns, compaction, tree summaries and cache warming. A stopped thread is blocked first, for every provider. For the three providers the wrapper then does this:
 
-1. It notes the thread's billing type when the request starts. A pick during the request does not change what the reply is compared with.
+1. It stores the default billing type if the thread has none for this provider, so a first request from an extension is checked too. Then it notes the billing type. A pick during the request does not change what the reply is compared with. If there was such a pick, a mismatch stops only this run and saves no stop.
 2. It passes `maxRetries: 0` for `openai-codex`. pi's default is already 0. A user who set provider retries in pi loses them for this provider. The agent retry still works.
 3. In `onResponse` it classifies the response. On a stop it stores the stop, then calls the original `onResponse`, then throws the stop text.
 
@@ -61,14 +61,14 @@ Alternatives: abort the run from the extension handler. Then the run looks like 
 
 ### 3. The stop is saved with the thread
 
-The billing entry in the session file gets an optional `stopped` field with the stop text. While it is set:
+The stop has its own custom entry in the session file, `pi-gui-billing-stop`, with the stop text, or without it when the stop is cleared. The newest such entry in the whole file counts, not the newest on the selected branch: the stop belongs to the thread. The billing type entry does not change. While the stop is set:
 
 - `startQueuedMessageWhenIdle` starts nothing, at both points that check `queuedStartFailed`. pi's own queue is emptied and held, as for Pause.
-- The wrapper throws the stop text in `onPayload`, before a request goes out. This covers turns that an extension starts, compaction and tree summaries.
+- The wrapper throws the stop text before a request goes out, on every provider. This covers turns that an extension starts, compaction and tree summaries.
 - `SessionConfig.billingStop` tells the desktop. `deliverBackgroundInstruction` then queues the message, as for a paused thread. The send tool returns at once.
 - The desktop saves the thread's queue on every change, in the same per-thread queue file as for a paused thread (`ThreadPauseOwner`, `pause-store.ts`). When the thread's session opens after a restart, the saved queue goes back to the driver. When the stop is cleared, the file is removed. The thread is not paused: it shows no Paused state and has no Resume.
 
-The stop is cleared by a message the user sends (`sendAfterPicks`), and by a model pick that changes the model or the billing type. After a pick the queued messages start. A pick of the same model and billing type changes nothing.
+The stop is cleared by a message the user sends, after all checks that can refuse the send, and by a model pick that changes the model or the billing type. After a pick the queued messages start. A pick of the same model and billing type changes nothing. An extension command is not a message, so it does not clear the stop.
 
 When the runtime process dies, today's rule stays: the user's queued messages move to the composer draft. Nothing is lost and nothing is sent.
 
@@ -104,7 +104,7 @@ OpenAI does not mark extra usage on a reply. `classifyBilling` infers it from a 
 
 ### 7. One notice for one event
 
-- Mismatch: the run fails, and the thread notifies as for any failed run. The plan-limits extension sends no `providerLimit` event for this reply, so no strip entry and no second notification start.
+- Mismatch: the run fails, and the thread notifies as for any failed run. The plan-limits extension sends no `providerLimit` event for this reply, so no strip entry and no second notification start. It also drops the refusal mark of an earlier reply in the same run, so the failed run names no provider and does notify.
 - Plan limit: as today. The strip entry starts and notifies once. The failed run names the provider, so the thread does not notify again. The thread shows the text. The strip shows when the limit resets.
 - Extra usage thread on extra usage: as today. The strip shows `Anthropic extra usage is billed`, with one notification.
 
@@ -138,3 +138,24 @@ The checks leave out these things, and the user accepts them as a risk:
 - The desktop app with OpenAI. The driver checks cover OpenAI.
 - Messages from schedules. They use the same delivery function as messages from other threads.
 - The look of the message, and the phone.
+
+Review fix round 1 adds six driver tests (see below). They are regression tests, not scenario checks. The desktop side of finding 4 has no test of its own: the driver test proves that the stop stays in the live snapshot, which is what the desktop reads.
+
+## Review fix round 1
+
+Review of `ba5b6f78a`. All six findings are accepted. Each new test below failed on `ba5b6f78a` and passed with a prototype of the fix. The six cases of the reviewer also passed with the prototype.
+
+The findings come from one weak rule: the stop was a field of the billing choice. So it was written with an old choice, followed the branch, and was checked only where the choice is checked. The corrected rule: **the stop belongs to the thread. It is saved apart from the billing choice, blocks every request, and only a user message or a changed pick clears it.**
+
+| # | Finding | Why it is accepted | Fix | Test in `billing-stop.test.mts` |
+| --- | --- | --- | --- | --- |
+| 1 | A late reply undoes a pick | `onStop` stores the billing choice from the start of the request | The stop never writes the billing choice. The holder counts changed picks. If the count moved since the request started, only that run fails and no stop is saved. | `a reply to a request from before a pick stops only its run` |
+| 2 | First turn from an extension is not checked | The default type is stored only on a user send | The wrapper stores the default type before it notes the type. It uses one shared function with `ensureSendBilling`. | `an extension's first turn on a default thread is checked` |
+| 3 | Another provider passes the block | The provider check comes before the stop check | The stop check comes first. The provider list limits only the comparison. | `a stopped thread sends nothing on a provider an extension picked` |
+| 4 | Tree navigation drops the stop | The stop is read from the selected branch | The stop has its own entry, read from the whole file. The snapshot keeps it, so the desktop keeps the saved queue. No desktop change. | `a stop stays when the thread moves to an earlier reply` |
+| 5 | An extension command clears the stop | The clear runs for each send without `threadMessage`, before the checks | The clear moves into `sendReadyMessage`, after the checks that refuse a send, and only for a user message or a shell command. | `an extension command does not clear a stop` |
+| 6 | No notification after a retried 429 | The skipped limit report leaves `limitRefusedBy` set | For a mismatch, `recordProviderLimit` gets `undefined`, as for any reply that is not refused. This drops the mark and sends no refused event. | `a mismatch after a plain 429 is not reported as a provider limit` |
+
+The scenarios, requirements and message texts do not change. The fixed code now does what they already say.
+
+A command of an extension that starts a turn on a stopped thread fails with the stop text. The user then sends a message or picks, as the text says.

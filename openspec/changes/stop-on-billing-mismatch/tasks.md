@@ -29,6 +29,17 @@
 
 - [x] 4.1 Run every command under "Scenario checks", then the baseline checks in `docs/ci-baseline.md`. Commit and push.
 
+## 5. Review fix round 1
+
+See `design.md`, "Review fix round 1". Only `session-supervisor.ts`, `billing-credentials.ts` and `billing-stop.test.mts` change.
+
+- [ ] 5.1 Add the six tests named in the design's table to `billing-stop.test.mts`. Run them on the old code: each must fail.
+- [x] 5.2 Save the stop in its own entry `pi-gui-billing-stop`, read from `getEntries()`, and remove `stopped` from `ThreadBilling` and `storeBilling`. `sessionConfigOf` reads the stop apart from the billing type. (Findings 1 and 4)
+- [ ] 5.3 In the wrapper: throw a set stop before the provider check, in place of the `onPayload` check; then store the default type through one function shared with `ensureSendBilling`; then note the type and the pick count. Save a stop only when the pick count is the same. A pick that changes the model or the billing type raises the count. (Findings 1, 2 and 3)
+- [x] 5.4 Move the clear and the queue hand-over from `sendAfterPicks` to `sendReadyMessage`, after the archived, command and busy checks. Skip it for messages from threads, notes and extension commands. (Finding 5)
+- [x] 5.5 For a mismatch, call `recordProviderLimit` with `undefined` in place of skipping it. (Finding 6)
+- [ ] 5.6 Run all of `billing-stop.test.mts`, `thread-billing.test.mts` and `session-usage.test.mts`, every command under "Scenario checks", and the baseline checks in `docs/ci-baseline.md`. Commit and push.
+
 ## Scenario checks
 
 ### thread-billing
