@@ -1,110 +1,23 @@
-import { createServer, type Server } from "node:http";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   desktopShortcut,
   getDesktopState,
-  launchDesktop,
-  makeUserDataDir,
-  makeWorkspace,
   openNewThread,
-  seedAgentDir,
-  setDeferredThreadTitleMode,
   startThreadFromSurface,
-  waitForWorkspaceByPath,
-  type DesktopHarness,
   expectDefaultLine,
 } from "../helpers/electron-app";
+import {
+  EXTRA_USAGE_HEADERS,
+  PLAN_TOKEN,
+  setupFakeAnthropic,
+  streamedReply,
+  type Recorded,
+} from "../helpers/fake-anthropic";
 
 const KEY = "sk-ant-api03-TESTKEY1111";
-const PLAN_TOKEN = "sk-ant-oat01-TESTPLAN";
 const PLAN = "Anthropic - Haiku 4.5 (latest) - Plan";
 const API = "Anthropic - Haiku 4.5 (latest) - API key";
-
-interface Recorded {
-  readonly xApiKey: string | undefined;
-  readonly authorization: string | undefined;
-}
-
-interface Setup {
-  readonly requests: Recorded[];
-  readonly launch: () => Promise<{ harness: DesktopHarness; window: Page }>;
-  readonly close: () => Promise<void>;
-}
-
-/** A plan sign-in in auth.json and a fake Anthropic server that answers every request with 500. */
-async function setup(name: string, enabledModels: readonly string[]): Promise<Setup> {
-  const requests: Recorded[] = [];
-  const server: Server = createServer((req, res) => {
-    req.resume();
-    req.on("end", () => {
-      requests.push({
-        xApiKey: req.headers["x-api-key"] as string | undefined,
-        authorization: req.headers.authorization,
-      });
-      res.writeHead(500, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: { message: "test server" } }));
-    });
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("no server address");
-
-  const userDataDir = await makeUserDataDir();
-  const agentDir = join(userDataDir, "agent");
-  const workspacePath = await makeWorkspace(name);
-  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
-  await writeFile(
-    join(agentDir, "models.json"),
-    JSON.stringify({ providers: { anthropic: { baseUrl: `http://127.0.0.1:${address.port}` } } }),
-  );
-  await writeFile(
-    join(agentDir, "settings.json"),
-    JSON.stringify({
-      defaultProvider: "anthropic",
-      defaultModel: "claude-haiku-4-5",
-      enabledModels,
-      retry: { enabled: false },
-      packages: [],
-    }),
-  );
-  await writeFile(
-    join(agentDir, "auth.json"),
-    JSON.stringify({
-      anthropic: {
-        type: "oauth",
-        access: PLAN_TOKEN,
-        refresh: "refresh-unused",
-        expires: Date.now() + 86_400_000,
-      },
-    }),
-  );
-
-  let running: DesktopHarness | undefined;
-  return {
-    requests,
-    launch: async () => {
-      await running?.close();
-      running = await launchDesktop(userDataDir, {
-        agentDir,
-        initialWorkspaces: [workspacePath],
-        scrubProviderEnv: true,
-        testMode: "background",
-      });
-      const window = await running.firstWindow();
-      await waitForWorkspaceByPath(window, workspacePath);
-      // The thread title would be a second request to the fake server.
-      await setDeferredThreadTitleMode(running);
-      return { harness: running, window };
-    },
-    close: async () => {
-      await running?.close();
-      server.closeAllConnections();
-      await new Promise<void>((done) => server.close(() => done()));
-    },
-  };
-}
+const EXTRA = "Anthropic - Haiku 4.5 (latest) - Extra usage";
 
 async function openSettings(window: Page, section: "Providers" | "Models"): Promise<void> {
   await window.keyboard.press(desktopShortcut(","));
@@ -170,7 +83,9 @@ function pickerGroup(window: Page, dropdown: Locator, title: string): Locator {
 
 async function pickModel(window: Page, group: string): Promise<void> {
   const dropdown = await openPicker(window);
-  await pickerGroup(window, dropdown, group).getByRole("button", { name: /Haiku/ }).click();
+  await pickerGroup(window, dropdown, group)
+    .getByRole("button", { name: /Haiku 4\.5 \(latest\)/ })
+    .click();
 }
 
 async function selectedSession(window: Page) {
@@ -184,6 +99,13 @@ async function expectRunEnded(window: Page): Promise<void> {
   await expect
     .poll(async () => (await selectedSession(window))?.status, { timeout: 30_000 })
     .toBe("failed");
+}
+
+async function expectRunCompleted(window: Page): Promise<void> {
+  await expect
+    .poll(async () => (await selectedSession(window))?.status, { timeout: 30_000 })
+    .toBe("idle");
+  await expect(window.getByTestId("transcript")).toContainText("done");
 }
 
 async function send(window: Page, text: string): Promise<void> {
@@ -201,7 +123,7 @@ const apiRequest = { xApiKey: KEY, authorization: undefined };
 
 test("a thread started on the API key bills to the API key from its first request", async () => {
   test.setTimeout(120_000);
-  const app = await setup("billing-start", ["anthropic/claude-haiku-4-5"]);
+  const app = await setupFakeAnthropic("billing-start", ["anthropic/claude-haiku-4-5"]);
   try {
     const { window } = await app.launch();
     await saveKey(window);
@@ -220,7 +142,7 @@ test("a thread started on the API key bills to the API key from its first reques
 
 test("a thread switched to the API key stays on it after a restart", async () => {
   test.setTimeout(150_000);
-  const app = await setup("billing-switch", ["anthropic/claude-haiku-4-5"]);
+  const app = await setupFakeAnthropic("billing-switch", ["anthropic/claude-haiku-4-5"]);
   try {
     let { window } = await app.launch();
     await saveKey(window);
@@ -252,7 +174,7 @@ test("a thread switched to the API key stays on it after a restart", async () =>
 
 test("removing the API key leaves an API key thread on its choice with a notice", async () => {
   test.setTimeout(120_000);
-  const app = await setup("billing-removed", ["anthropic/claude-haiku-4-5"]);
+  const app = await setupFakeAnthropic("billing-removed", ["anthropic/claude-haiku-4-5"]);
   try {
     const { window } = await app.launch();
     await saveKey(window);
@@ -282,7 +204,7 @@ test("removing the API key leaves an API key thread on its choice with a notice"
 
 test("the same model name shows on every desktop surface", async () => {
   test.setTimeout(150_000);
-  const app = await setup("billing-names", [
+  const app = await setupFakeAnthropic("billing-names", [
     "anthropic/claude-haiku-4-5",
     "anthropic/claude-sonnet-4-6",
   ]);
@@ -314,6 +236,7 @@ test("the same model name shows on every desktop surface", async () => {
     await window.getByTestId("command-palette-input").fill("Haiku");
     await expect(palette.getByRole("option")).toHaveText([
       new RegExp(PLAN.replace(/[()]/g, "\\$&")),
+      /Haiku 4\.5 \(latest\) - Extra usage/,
       /Haiku 4\.5 \(latest\) - API key/,
     ]);
     await noInternalIds(palette);
@@ -336,6 +259,35 @@ test("the same model name shows on every desktop surface", async () => {
     const notice = window.getByTestId("model-onboarding-notice");
     await expect(notice).toContainText(PLAN);
     await noInternalIds(notice);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a thread on Extra usage stays on it after a restart", async () => {
+  test.setTimeout(150_000);
+  const app = await setupFakeAnthropic("billing-extra", ["anthropic/claude-haiku-4-5"]);
+  app.answer = () => streamedReply(EXTRA_USAGE_HEADERS, { text: "done" });
+  try {
+    let { window } = await app.launch();
+    await openNewThread(window);
+    await pickModel(window, "Anthropic - Extra usage");
+    await expect(modelButton(window)).toHaveText(EXTRA);
+    await startThreadFromSurface(window, { prompt: "hello" });
+    await expectRequests(app.requests, 1);
+    expect(app.requests[0]).toEqual(planRequest);
+    await expectRunCompleted(window);
+    await expect(modelButton(window)).toHaveText(EXTRA);
+    const threadId = (await selectedSession(window))?.id;
+
+    ({ window } = await app.launch());
+    await expect.poll(async () => (await selectedSession(window))?.id).toBe(threadId);
+    await expect(modelButton(window)).toHaveText(EXTRA);
+    await send(window, "second");
+    await expectRequests(app.requests, 2);
+    expect(app.requests[1]).toEqual(planRequest);
+    await expectRunCompleted(window);
+    await expect(modelButton(window)).toHaveText(EXTRA);
   } finally {
     await app.close();
   }
