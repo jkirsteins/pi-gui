@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-16T13:13:32Z'
-updated_date: '2026-12-30T06:10:56Z'
+updated_date: '2026-12-30T07:50:53Z'
 labels:
   - lifecycle
 dependencies: []
@@ -28,7 +28,7 @@ Related tasks: TASK-423.3, TASK-423
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The task-state spec's compaction step says the re-sent message equals the latest Task state, matching its check
+- [x] #1 The task-state spec's compaction step says the re-sent message equals the latest Task state, matching its check
 <!-- AC:END -->
 
 ## Implementation Notes
