@@ -212,7 +212,10 @@ function actOnCommand(
   if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 
   const { action } = command;
-  const answerWith = (done: Promise<DesktopAppState>, what: "archive" | "stop" | "pause" | "resume") =>
+  const answerWith = (
+    done: Promise<DesktopAppState>,
+    what: "archive" | "stop" | "pause" | "resume",
+  ) =>
     done.then(
       (state) => commandResult(id, state.actionError),
       (error: unknown) => {

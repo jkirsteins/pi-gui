@@ -575,8 +575,7 @@ test("a phone pauses and resumes a thread, and an action that is not offered is 
       phone!.send(sendCommand(id, alphaId, { type }));
       return (await resultOf(phone!, id)).content;
     };
-    const agentRequests = () =>
-      rig.server.requests.filter((request) => !isTitleRequest(request));
+    const agentRequests = () => rig.server.requests.filter((request) => !isTitleRequest(request));
 
     phone.send(sendCommand("c1", alphaId, say("send", "phone work")));
     expect((await resultOf(phone, "c1")).content.ok).toBe(true);
