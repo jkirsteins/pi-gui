@@ -36,6 +36,13 @@ struct ThreadListView: View {
                     )
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        if let action = thread.pauseAction {
+                            pauseButton(action, thread: thread.id)
+                                .tint(Theme.Palette.accent)
+                                .accessibilityIdentifier("pause-\(thread.id)")
+                        }
+                    }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if thread.canArchive {
                             // A destructive action makes the list slide the row away at once, so it is only for
@@ -48,6 +55,10 @@ struct ThreadListView: View {
                         }
                     }
                     .contextMenu {
+                        if let action = thread.pauseAction {
+                            pauseButton(action, thread: thread.id)
+                                .accessibilityIdentifier("pause-menu-\(thread.id)")
+                        }
                         if thread.canArchive {
                             Button("Archive", systemImage: "archivebox") {
                                 core.send(.archiveThread(thread: thread.id))
@@ -80,6 +91,18 @@ struct ThreadListView: View {
                 Button(confirm.button, role: .destructive) { core.send(.confirmAction) }
             }
             Button("Cancel", role: .cancel) { core.send(.cancelConfirm) }
+        }
+    }
+
+    private func pauseButton(_ action: PauseActionView, thread: String) -> some View {
+        let (title, icon) =
+            switch action {
+            case .pause: ("Pause", Theme.Icon.paused)
+            case .resume: ("Resume", Theme.Icon.resume)
+            case .resumeAnyway: ("Resume anyway", Theme.Icon.resume)
+            }
+        return Button(title, systemImage: icon) {
+            core.send(action == .pause ? .pauseThread(thread: thread) : .resumeThread(thread: thread))
         }
     }
 

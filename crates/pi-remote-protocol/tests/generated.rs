@@ -160,6 +160,8 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
         workflow_threads: Vec::new(),
         workflow_progress: None,
         merge_status: None,
+        pause: None,
+        pause_action: None,
     };
 
     let member = ThreadSummary {
