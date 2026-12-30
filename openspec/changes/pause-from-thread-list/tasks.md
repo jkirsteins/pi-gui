@@ -1,12 +1,12 @@
 ## 0. Start
 
-- [ ] 0.1 Read `design.md` first and use its names. Run `git fetch origin jk && git merge origin/jk`; never rebase. Run `pnpm install` once at the root. If `jk` has taken version 19, use the next one in the spec, the code and the tests. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
+- [x] 0.1 Read `design.md` first and use its names. Run `git fetch origin jk && git merge origin/jk`; never rebase. Run `pnpm install` once at the root. If `jk` has taken version 19, use the next one in the spec, the code and the tests. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
 
 In each group, write the test first and see it fail. The names of the tests are in "Scenario checks".
 
 ## 1. The shared rule (Decision 1)
 
-- [ ] 1.1 Write the test in `crates/pi-client-core/tests/thread_actions.rs`. Implement `pause_action`, the menu entries and the wasm exports. Run the scenario of `shared-client-core`.
+- [x] 1.1 Write the test in `crates/pi-client-core/tests/thread_actions.rs`. Implement `pause_action`, the menu entries and the wasm exports. Run the scenario of `shared-client-core`.
 - [ ] 1.2 Add the facts function, the menu flags and the names to `contracts/thread-action-facts.ts`. Run `thread-actions-parity.spec.ts`; its stored digests must not change.
 
 ## 2. The Mac's menu (Decision 2)
