@@ -325,6 +325,8 @@ export interface RunFailedEvent extends SessionEventBase {
   readonly error: SessionErrorInfo;
   /** The provider whose refusal ended this run: the run's last provider response was refused. */
   readonly limitProvider?: string;
+  /** A Resume whose run never started: the thread is still to continue. */
+  readonly resumeNotStarted?: true;
 }
 
 export type HostUiResponse =

@@ -1585,6 +1585,8 @@ app
               hasMessage: (sessionRef, messageId) => store.hasPhoneMessage(sessionRef, messageId),
               // Not in the window action queue, which a long command can hold.
               stop: (sessionRef) => withActionErrorScope(() => store.cancelCurrentRun(sessionRef)),
+              pause: (sessionRef) => withActionErrorScope(() => store.pauseThread(sessionRef)),
+              resume: (sessionRef) => withActionErrorScope(() => store.resumeThread(sessionRef)),
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
                   windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>

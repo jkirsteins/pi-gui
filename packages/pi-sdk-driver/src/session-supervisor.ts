@@ -358,6 +358,23 @@ function refusedWhileArchived(
 }
 
 const BILLING_CUSTOM_TYPE = "pi-gui-billing";
+const BRANCH_SWITCH_CUSTOM_TYPE = "pi-gui-branch-switch";
+
+/** pi reopens a file at its last entry, so a switch that wrote nothing is saved as one. */
+function saveBranchSwitch(manager: SessionManager): void {
+  if (manager.getLeafId() === (manager.getEntries().at(-1)?.id ?? null)) return;
+  manager.appendCustomEntry(BRANCH_SWITCH_CUSTOM_TYPE);
+  forcePersistPiSession(manager);
+}
+
+/** The point the user chose: the leaf without the hidden entries that save a switch. */
+function chosenLeafId(manager: SessionManager): string | null {
+  let entry = manager.getLeafEntry();
+  while (entry?.type === "custom" && entry.customType === BRANCH_SWITCH_CUSTOM_TYPE) {
+    entry = entry.parentId ? manager.getEntry(entry.parentId) : undefined;
+  }
+  return entry?.id ?? null;
+}
 
 /** Read by the thread's credential view; the record swaps it when its runtime is rebuilt. */
 interface BillingHolder {
@@ -2185,6 +2202,7 @@ export class SessionSupervisor {
         timestamp: nowIso(),
         error: toSessionErrorInfo(error, "SEND_FAILED"),
         ...(runId ? { runId } : {}),
+        ...(record.handQueueOnRunStart ? { resumeNotStarted: true as const } : {}),
       });
       await this.emit(record, sessionUpdatedEvent(record));
       throw error;
@@ -2648,9 +2666,9 @@ export class SessionSupervisor {
     } finally {
       record.sendsSettling -= 1;
     }
+    // A send that ends before its run starts must reject through `done`.
     const done = sending.finally(() => {
       record.handQueueOnRunStart = undefined;
-      resolveStarted();
     });
     done.catch(() => undefined);
     await Promise.race([started, done]);
@@ -3063,7 +3081,7 @@ export class SessionSupervisor {
     const session = this.requireSession(record);
     return {
       nodes: toSessionTreeNodeSnapshots(session.sessionManager.getTree()),
-      leafId: session.sessionManager.getLeafId(),
+      leafId: chosenLeafId(session.sessionManager),
     };
   }
 
@@ -3085,6 +3103,7 @@ export class SessionSupervisor {
       };
     }
 
+    saveBranchSwitch(session.sessionManager);
     record.updatedAt = nowIso();
     await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
     return {
@@ -3725,7 +3744,9 @@ export class SessionSupervisor {
         return { cancelled: result.cancelled };
       },
       navigateTree: async (targetId, options) => {
-        const result = await this.requireSession(record).navigateTree(targetId, options);
+        const session = this.requireSession(record);
+        const result = await session.navigateTree(targetId, options);
+        if (!result.cancelled) saveBranchSwitch(session.sessionManager);
         await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
         return { cancelled: result.cancelled };
       },

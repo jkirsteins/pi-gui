@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-30T02:00:18Z'
+updated_date: '2026-12-30T15:00:29Z'
 labels:
   - desktop
   - testing
@@ -188,4 +188,8 @@ Fail in some runs:
 - runtime-process:1599 "a thread message held by Stop goes with the next run after a crash": the held message is not in the next request. Failed 2 times, then passed 15 of 15 with the repair; passed 16 of 16 without it.
 - Failed once with 2 parallel workers, passed alone: child-completion-notice:397, disk-space:483, thread-pause:975.
 - tree-command "opens /tree from the composer, navigates branches, and blocks it on the new-thread surface": app fault, TASK-473.35.
+
+2026-12-30 from TASK-473.7, cause found for the TASK-281.20 item: runtime-process.spec.ts "a family runtime crash leaves shared MCP servers and other families' calls working" fails with "No runtime process holds Shared A" because its helper sharedWhoami (line 1357) takes the last answer on screen, so the second ask returns the old answer at once and the test looks for a process that has not started. Fix: wait for the old answer to be drawn, count answers before sending, then wait for one more. A temporary version passed once. A test fault, not a product fault.
+
+2026-12-30 from TASK-473.7, for the slow-quit item (TASK-78/111/190): the diagnostic helper processGroupListing in apps/desktop/tests/helpers/electron-app.ts (line 459) runs ps with Node's default 1 MiB output limit. With about 7,500 processes on a busy Mac (mostly iOS simulator) it printed "ps failed: ... maxBuffer length exceeded", so the leftover-process listing is lost exactly when quits are slow. Raise the limit or filter to the app's process group before investigating slow quits.
 <!-- SECTION:NOTES:END -->

@@ -36,6 +36,7 @@ import {
 import { applyDesktopStateDelta } from "../../contracts/desktop-state-delta";
 import type { PiDesktopStatePush } from "../../contracts/ipc";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
+import { installBrokenRunStartExtension } from "../helpers/broken-run-start-extension";
 import { installSendGateExtension } from "../helpers/send-gate-extension";
 import { type ScriptedChatRequest, type ScriptedReply } from "../helpers/scripted-openai-server";
 import {
@@ -43,6 +44,7 @@ import {
   childOf,
   childRef,
   createChild,
+  isTitleRequest,
   selectedRef,
   startStopWorkRig,
   userMessages,
@@ -532,6 +534,167 @@ test("a phone stop is answered when it is done, and a failed one says why", asyn
     await expect.poll(alphaStatus).not.toBe("running");
     expect(stopAnswers()).toHaveLength(1);
   } finally {
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+test("a phone pauses and resumes a thread, and an action that is not offered is refused", async () => {
+  test.setTimeout(240_000);
+  let release!: () => void;
+  const hold = new Promise<void>((done) => {
+    release = done;
+  });
+  let held = false;
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-pause",
+    reply: () => {
+      if (held) return { text: "Scripted reply" };
+      held = true;
+      return { tool: "list_threads", args: {}, hold };
+    },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    const sidebarRow = window.locator(
+      `[data-sidebar-indicator][data-session-id="${alpha.sessionRef.sessionId}"]`,
+    );
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+    const onPhone = () =>
+      phone!.received
+        .flatMap((message) =>
+          isSnapshot(message) || isChange(message) ? message.content.threads : [],
+        )
+        .filter((thread) => thread.id === alphaId)
+        .at(-1);
+    const answer = async (id: string, type: "pause" | "resume") => {
+      phone!.send(sendCommand(id, alphaId, { type }));
+      return (await resultOf(phone!, id)).content;
+    };
+    const agentRequests = () => rig.server.requests.filter((request) => !isTitleRequest(request));
+
+    phone.send(sendCommand("c1", alphaId, say("send", "phone work")));
+    expect((await resultOf(phone, "c1")).content.ok).toBe(true);
+    await expect.poll(() => agentRequests().length).toBe(1);
+
+    phone.send(sendCommand("p1", alphaId, { type: "pause" }));
+    phone.send(sendCommand("p2", alphaId, { type: "pause" }));
+    expect((await resultOf(phone, "p1")).content).toEqual({ id: "p1", ok: true });
+    expect((await resultOf(phone, "p2")).content).toEqual({
+      id: "p2",
+      ok: false,
+      error: "This thread cannot be paused now.",
+    });
+    await expect.poll(() => onPhone()?.pause).toBe("pausing");
+    expect(onPhone()!.pause_action).toBeUndefined();
+
+    release();
+    await expect.poll(() => onPhone()?.pause).toBe("paused");
+    expect(onPhone()!.pause_action).toBe("resume");
+    await expect(sidebarRow).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    expect(agentRequests()).toHaveLength(1);
+
+    expect(await answer("p3", "resume")).toEqual({ id: "p3", ok: true });
+    await expect.poll(() => agentRequests().length).toBe(2);
+    expect(agentRequests()[1]!.messages.at(-1)!.content).toContain("Resumed after a pause.");
+    await expect.poll(() => onPhone()?.pause).toBeUndefined();
+
+    await expect.poll(() => onPhone()?.status).toBe("idle");
+    expect(await answer("p4", "resume")).toEqual({
+      id: "p4",
+      ok: false,
+      error: "This thread cannot be resumed now.",
+    });
+    expect(await answer("p5", "pause")).toEqual({
+      id: "p5",
+      ok: false,
+      error: "This thread cannot be paused now.",
+    });
+    expect(agentRequests()).toHaveLength(2);
+    const state = await getDesktopState(window);
+    expect(state.actionError).toBeUndefined();
+    expect(state.lastError).toBeUndefined();
+  } finally {
+    release();
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+test("a phone resume whose run cannot start says why and can be tried again", async () => {
+  test.setTimeout(240_000);
+  let release!: () => void;
+  const hold = new Promise<void>((done) => {
+    release = done;
+  });
+  let held = false;
+  let brokenFlag = "";
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-resume-fails",
+    seed: (_agentDir, workspacePath) => {
+      brokenFlag = join(workspacePath, "break-run-start");
+      return installBrokenRunStartExtension(workspacePath, brokenFlag);
+    },
+    reply: () => {
+      if (held) return { text: "Scripted reply" };
+      held = true;
+      return { tool: "list_threads", args: {}, hold };
+    },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+    const onPhone = () =>
+      phone!.received
+        .flatMap((message) =>
+          isSnapshot(message) || isChange(message) ? message.content.threads : [],
+        )
+        .filter((thread) => thread.id === alphaId)
+        .at(-1);
+    const answer = async (id: string, type: "pause" | "resume") => {
+      phone!.send(sendCommand(id, alphaId, { type }));
+      return (await resultOf(phone!, id)).content;
+    };
+    const agentRequests = () => rig.server.requests.filter((request) => !isTitleRequest(request));
+
+    phone.send(sendCommand("c1", alphaId, say("send", "phone work")));
+    expect((await resultOf(phone, "c1")).content.ok).toBe(true);
+    await expect.poll(() => agentRequests().length).toBe(1);
+    expect(await answer("p1", "pause")).toEqual({ id: "p1", ok: true });
+    release();
+    await expect.poll(() => onPhone()?.pause).toBe("paused");
+
+    await writeFile(brokenFlag, "");
+    const failed = await answer("p2", "resume");
+    expect(failed.ok).toBe(false);
+    expect(failed.error).toBeTruthy();
+    expect(agentRequests()).toHaveLength(1);
+    await expect.poll(() => onPhone()?.pause).toBe("paused");
+    expect(onPhone()!.pause_action).toBe("resume");
+    // The failed run's event can arrive after the answer and must not end the pause.
+    await window.waitForTimeout(1_000);
+    expect(onPhone()!.pause).toBe("paused");
+    expect(onPhone()!.pause_action).toBe("resume");
+
+    await rm(brokenFlag);
+    expect(await answer("p3", "resume")).toEqual({ id: "p3", ok: true });
+    await expect.poll(() => agentRequests().length).toBe(2);
+    await expect.poll(() => onPhone()?.status).toBe("idle");
+    expect(agentRequests()).toHaveLength(2);
+    const sent = JSON.stringify(agentRequests()[1]!.messages);
+    expect(sent.split("Resumed after a pause.")).toHaveLength(2);
+  } finally {
+    release();
     await phone?.close();
     await rig.close();
   }
@@ -1101,6 +1264,73 @@ test("a queued message with an image leaves the queue when it is delivered", asy
     expect(overlaps).toEqual([]);
   } finally {
     release();
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+test("A phone with the thread open drops the old branch", async () => {
+  test.setTimeout(180_000);
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-branch-switch",
+    reply: (request) => ({ text: `answer to ${userMessages(request).at(-1)}` }),
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Main");
+    const composer = window.getByTestId("composer");
+    for (const text of ["one", "two"]) {
+      await composer.fill(text);
+      await composer.press("Enter");
+      await expect(window.getByTestId("transcript")).toContainText(`answer to ${text}`);
+      await expect
+        .poll(async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .every((session) => session.status === "idle"),
+        )
+        .toBe(true);
+    }
+    const main = await threadContext(window, "Main");
+    const thread = `${main.sessionRef.workspaceId}:${main.sessionRef.sessionId}`;
+
+    phone = await pairInteractive(harness, window);
+    const from = phone.received.length;
+    phone.send({ type: "subscribe", content: { thread } });
+    // The phone's copy: a snapshot's page, then every change, which replaces from `start` on.
+    const copy = () => {
+      let entries: string[] = [];
+      let first = 0;
+      for (const message of phone!.received.slice(from)) {
+        if (!isSnapshot(message) && !isChange(message)) continue;
+        const page = message.content.transcript;
+        if (page?.thread !== thread) continue;
+        if (isSnapshot(message)) first = page.start;
+        entries = [
+          ...entries.slice(0, page.start - first),
+          ...page.entries.map((entry) => entry.text),
+        ];
+      }
+      return entries;
+    };
+    await expect.poll(copy).toEqual(["one", "answer to one", "two", "answer to two"]);
+
+    await window.keyboard.press("Escape");
+    await clickSession(window, "Main");
+    await composer.fill("/tree");
+    await composer.press("Enter");
+    const modal = window.getByTestId("tree-modal");
+    await modal.locator(".tree-row__content", { hasText: "answer to one" }).click();
+    await modal.getByRole("button", { name: "Continue" }).click();
+    await modal.getByRole("button", { name: "No summary" }).click();
+    await modal.getByRole("button", { name: "Switch branch" }).click();
+    await expect(modal).toHaveCount(0);
+
+    await expect.poll(copy).toEqual(["one", "answer to one"]);
+    // A later read of the session file must not bring the old branch back.
+    await window.waitForTimeout(1_000);
+    expect(copy()).toEqual(["one", "answer to one"]);
+  } finally {
     await phone?.close();
     await rig.close();
   }

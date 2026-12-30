@@ -79,12 +79,12 @@ Not changing: <one sentence naming what stays as it is>.
 - The first line of the implementer's prompt must be exactly:
   Role: implementer | Effort: <low|medium|high|xhigh> | Task: <task name>
   You may not choose the model. Choose the effort by this rule:
-  - `medium` by default. Every brief points at an approved change whose scenarios describe the work.
-  - `low` for mechanical work: renames, version bumps, small text or config edits.
+  - `low` by default. Every brief points at an approved change whose scenarios describe the work.
+  - Do not raise it yourself for a failed scenario check. When one fails at the gate into `pr` or `monitor`, pi-gui runs the implementer at `high` from its next run for the rest of the task, unless the user picked its effort.
   - `high` only when an earlier worker on this task failed a gate or stopped early because it skipped work (did not run a check, skipped a file, gave up partway). Not for difficulty or open design up front.
   - `xhigh` only when a worker at `high` failed the same way.
   - If a worker was wrong although it had full context, more effort will not help: ask the user.
-    An effort above the role's default needs a second line, `Reason: <what the earlier worker skipped>`. The plugin refuses a brief without it.
+    An effort above the role's default needs a second line, `Reason: <what the earlier worker skipped>`. The plugin refuses a brief without it. `medium` needs it too.
 - After the header, the brief names the change folder, the scenarios this worker owns, anything it needs to know, and what to report back. A worker sees only its brief and the repository.
 - When the implementer reports that its scenarios pass, the next step is `set_stage` with `stage: "pr"`, with nothing in between. The gate runs every scenario's check.
 - If the gate fails, send the gate's full output to the implementer with `send_message_to_thread`. Do not fix it yourself. After 3 failed attempts on one scenario, stop and ask the user.

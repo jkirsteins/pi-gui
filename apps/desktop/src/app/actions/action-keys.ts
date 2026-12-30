@@ -21,6 +21,11 @@ export const threadPauseKey = (workspaceId: string, sessionId: string) =>
   `thread-pause:${workspaceId}:${sessionId}`;
 export const PAUSE_ALL_KEY = "thread-pause-all";
 export const RESUME_ALL_KEY = "thread-resume-all";
+/** The actions a sidebar row reports. The header's pause chip reports the pause itself. */
+export const threadRowActionKeys = (workspaceId: string, sessionId: string): readonly string[] => [
+  ...threadActionKeys(workspaceId, sessionId),
+  threadPauseKey(workspaceId, sessionId),
+];
 export const mergeQueueLeaveKey = (workspaceId: string, sessionId: string) =>
   `merge-queue-leave:${workspaceId}:${sessionId}`;
 export const mergeLaneResumeKey = (laneId: string) => `merge-lane-resume:${laneId}`;
