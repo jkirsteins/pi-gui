@@ -36,20 +36,44 @@ final class GlassTests: XCTestCase {
 
     func testHeaderWhileTheDesktopIsUnreachable() throws {
         let app = XCUIApplication()
+        let url = try XCTUnwrap(
+            Bundle(for: LayoutTests.self).url(forResource: "sealed-notice", withExtension: "json"))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let saved = try savedWaiting(of: XCTUnwrap(fixture["pairing"] as? String))
+        app.launchEnvironment["PI_TEST_WAITING_MESSAGES"] = saved(
+            #"{"id":"m-1","thread":"t","text":"one","left":false},{"id":"m-2","thread":"t","text":"two","left":false}"#)
         try launchUnreachable(app)
-        XCTAssertTrue(app.otherElements["banner"].exists, "the banner shows")
-        let title = app.staticTexts["banner-title"].label
         let bar = app.navigationBars["Threads"]
-        XCTAssertTrue(bar.staticTexts["Threads"].waitForExistence(timeout: 10))
-        // The banner may move from Connecting to Reconnecting; the subtitle follows it.
-        let deadline = Date().addingTimeInterval(10)
-        var matched = false
-        while Date() < deadline, !matched {
-            let current = app.staticTexts["banner-title"].label
-            matched = bar.staticTexts[current].exists
-            if !matched { Thread.sleep(forTimeInterval: 0.25) }
+        let title = bar.staticTexts["Threads"].firstMatch
+        let status = bar.staticTexts["banner-title"]
+        let detail = app.staticTexts["banner-detail"]
+        XCTAssertTrue(status.exists, "the status is in the bar")
+        waitForLabel(detail, equals: "2 messages send when connected.", timeout: 10)
+        XCTAssertFalse(app.otherElements["banner"].exists, "no banner")
+        XCTAssertEqual(unreachableStatuses(app), 1)
+        // The title's top, then the distance to the status and from the status to the detail.
+        let gaps: @MainActor () -> [CGFloat] = {
+            let top = title.frame.minY
+            let middle = status.frame.minY
+            return [top, middle - top, detail.frame.minY - middle]
         }
-        XCTAssertTrue(matched, "the subtitle equals the banner title (\(title))")
+        let rest = gaps()
+        XCTAssertGreaterThan(rest[1], 0)
+        XCTAssertGreaterThan(rest[2], 0)
+        var readings: [[CGFloat]] = []
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated { readings.append(gaps()) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(
+            forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 300)), withVelocity: 600,
+            thenHoldForDuration: 5)
+        timer.invalidate()
+        print("TXT rest", rest, "held", readings)
+        XCTAssertTrue(
+            readings.contains { $0[0] >= rest[0] + 60 && abs($0[1] - rest[1]) <= 2 && abs($0[2] - rest[2]) <= 2 },
+            "they move together: \(rest) \(readings)")
     }
 
     func testTabsAndSplitOnIPad() throws {
