@@ -44,12 +44,12 @@ function eventStream(events: readonly Record<string, unknown>[]): string {
     .join("");
 }
 
-/** A complete Messages API stream with one text reply, or one `bash` tool call. */
+/** A complete Messages API stream with one text reply, or one tool call. */
 export function streamedReply(
   headers: Readonly<Record<string, string>>,
-  content: { readonly text: string } | { readonly command: string },
+  content: { readonly text: string } | { readonly tool: string; readonly input: object },
 ): Answer {
-  const toolUse = "command" in content;
+  const toolUse = "tool" in content;
   return {
     status: 200,
     headers: { "content-type": "text/event-stream", ...headers },
@@ -70,14 +70,14 @@ export function streamedReply(
         type: "content_block_start",
         index: 0,
         content_block: toolUse
-          ? { type: "tool_use", id: "toolu_1", name: "bash", input: {} }
+          ? { type: "tool_use", id: "toolu_1", name: content.tool, input: {} }
           : { type: "text", text: "" },
       },
       {
         type: "content_block_delta",
         index: 0,
         delta: toolUse
-          ? { type: "input_json_delta", partial_json: JSON.stringify(content) }
+          ? { type: "input_json_delta", partial_json: JSON.stringify(content.input) }
           : { type: "text_delta", text: content.text },
       },
       { type: "content_block_stop", index: 0 },
@@ -97,7 +97,10 @@ export interface FakeAnthropic {
   readonly bodies: string[];
   /** Replace to change what the next request gets. */
   answer: (body: string) => Answer | Promise<Answer>;
-  readonly launch: () => Promise<{ harness: DesktopHarness; window: Page }>;
+  readonly userDataDir: string;
+  readonly launch: (options?: {
+    readonly notificationLogPath?: string;
+  }) => Promise<{ harness: DesktopHarness; window: Page }>;
   readonly close: () => Promise<void>;
 }
 
@@ -166,13 +169,15 @@ export async function setupFakeAnthropic(
     requests,
     bodies,
     answer: () => ({ status: 500, body: JSON.stringify({ error: { message: "test server" } }) }),
-    launch: async () => {
+    userDataDir,
+    launch: async (options) => {
       await running?.close();
       running = await launchDesktop(userDataDir, {
         agentDir,
         initialWorkspaces: [workspacePath],
         scrubProviderEnv: true,
         testMode: "background",
+        ...options,
       });
       const window = await running.firstWindow();
       await waitForWorkspaceByPath(window, workspacePath);
