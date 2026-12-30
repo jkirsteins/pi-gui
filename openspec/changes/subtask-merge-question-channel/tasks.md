@@ -27,7 +27,7 @@ See `design.md` for the decisions. Change existing tests where one covers the be
 
 ## 4. Proof
 
-- [ ] 4.1 Add the test "a subtask lead's merge card goes through the workflow thread, to the user or the workflow lead" to `apps/desktop/tests/core/epic-workflow.spec.ts`. In `setup`, a `readyPr` option puts TASK-1.2's lead in monitor (a project extension writes its lifecycle `state.json`) and a fake `gh` answers with the open, mergeable PR #21. The scripted model answers the relayed card with `answer_subtask_question` on "Lead decides" and with `put_subtask_question_to_user` on "Ask me".
+- [x] 4.1 Add the test "a subtask lead's merge card goes through the workflow thread, to the user or the workflow lead" to `apps/desktop/tests/core/epic-workflow.spec.ts`. In `setup`, a `readyPr` option puts TASK-1.2's lead in monitor (a project extension writes its lifecycle `state.json`) and a fake `gh` answers with the open, mergeable PR #21. The scripted model answers the relayed card with `answer_subtask_question` on "Lead decides" and with `put_subtask_question_to_user` on "Ask me".
 - [ ] 4.2 Run every scenario check, `node plugins/lifecycle/bin/test.mjs`, the whole `epic-workflow.spec.ts` and `merge-card.spec.ts`, and the baseline checks in `docs/ci-baseline.md`.
 - [ ] 4.3 Search the repository, without `openspec/changes/archive`, for "standing approval" and `origin: "workflow"`. Nothing about merges may be left. Commit and push.
 
