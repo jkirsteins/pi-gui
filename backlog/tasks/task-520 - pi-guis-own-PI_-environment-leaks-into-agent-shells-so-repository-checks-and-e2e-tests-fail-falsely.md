@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T21:07:56Z'
-updated_date: '2026-12-29T19:55:57Z'
+updated_date: '2026-12-30T12:44:19Z'
 labels:
   - desktop
   - testing
@@ -39,4 +39,6 @@ Related tasks: TASK-473.33 (composer send test seed), TASK-473.12.
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-29 from TASK-473.31: another false pnpm check failure inside pi-gui threads. The local review log .pi-gui/bundled-plugins/lifecycle/review-log.md is excluded from git only through .git/info/exclude, which Prettier does not read, and .prettierignore does not list the folder. So format:check fails on it for any task in review. Likely fix: one line in .prettierignore for .pi-gui/bundled-plugins/lifecycle/.
+
+2026-12-30: seen again while building PR #325. In a pi-gui thread, pnpm check failed in the packages/catalogs tests because PI_GUI_PROCESS_ROLE=runtime was inherited ("catalog may only be written by Electron's main process"). It passed with env -u PI_GUI_PROCESS_ROLE.
 <!-- SECTION:NOTES:END -->
