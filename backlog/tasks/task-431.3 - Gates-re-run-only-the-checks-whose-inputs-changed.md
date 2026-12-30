@@ -4,6 +4,7 @@ title: Gates re-run only the checks whose inputs changed
 status: To Do
 assignee: []
 created_date: '2026-12-17T07:55:35Z'
+updated_date: '2026-12-30T06:19:29Z'
 labels:
   - lifecycle
   - gates
@@ -33,3 +34,9 @@ Waits on TASK-431.1, which changes the same ledger code. The plugin stays generi
 - [ ] #4 A base-branch merge that touches none of a check's inputs does not re-run that check
 - [ ] #5 The plugin contains nothing specific to pi-gui's languages, paths or suites
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-30 status check against origin/jk: still a gap. passedOnSameCode (src/ledger.ts) still skips a check only when the whole tree outside openspec/ is unchanged. This is the risky part of the epic; do it after 431.1 has a simple ledger.
+<!-- SECTION:NOTES:END -->

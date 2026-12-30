@@ -1,6 +1,9 @@
 //! Tests for the thread summary's wire form.
 
-use pi_remote_protocol::{QuietKind, QuietMark, TaskThread, ThreadStatus, ThreadSummary};
+use pi_remote_protocol::{
+    Message, PAUSE_SINCE_VERSION, PauseAction, QuietKind, QuietMark, SUPPORTED_VERSIONS,
+    TaskThread, ThreadAction, ThreadPause, ThreadStatus, ThreadSummary, VersionRange,
+};
 
 fn summary() -> ThreadSummary {
     ThreadSummary {
@@ -22,6 +25,8 @@ fn summary() -> ThreadSummary {
         workflow_threads: Vec::new(),
         workflow_progress: None,
         merge_status: None,
+        pause: None,
+        pause_action: None,
     }
 }
 
@@ -145,4 +150,47 @@ fn quiet_marks_round_trip_and_old_readers_ignore_them() {
     )
     .unwrap();
     assert_eq!(snapshot.threads[0].task_threads.len(), 1);
+}
+
+#[test]
+fn the_pause_fields_and_actions_have_the_documented_json() {
+    let paused = ThreadSummary {
+        pause: Some(ThreadPause::PausedDisk),
+        pause_action: Some(PauseAction::ResumeAnyway),
+        ..summary()
+    };
+    let json = serde_json::to_string(&paused).unwrap();
+    assert!(json.contains(r#""pause":"paused_disk""#), "{json}");
+    assert!(json.contains(r#""pause_action":"resume_anyway""#), "{json}");
+    assert_eq!(
+        serde_json::from_str::<ThreadSummary>(&json).unwrap(),
+        paused
+    );
+    serde_json::from_str::<OldSummary>(&json).expect("a reader without the fields reads it");
+
+    let plain = serde_json::to_value(summary()).unwrap();
+    assert!(plain.get("pause").is_none());
+    assert!(plain.get("pause_action").is_none());
+    assert_eq!(
+        serde_json::from_value::<ThreadSummary>(plain).unwrap(),
+        summary()
+    );
+
+    for (action, name) in [
+        (ThreadAction::Pause, "pause"),
+        (ThreadAction::Resume, "resume"),
+    ] {
+        let message = Message::Command {
+            id: "c1".into(),
+            thread: "t".into(),
+            action,
+        };
+        let json = format!(
+            r#"{{"type":"command","content":{{"id":"c1","thread":"t","action":{{"type":"{name}"}}}}}}"#
+        );
+        assert_eq!(serde_json::to_string(&message).unwrap(), json);
+        assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), message);
+    }
+    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 19 });
+    assert_eq!(PAUSE_SINCE_VERSION, 19);
 }

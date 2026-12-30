@@ -139,3 +139,112 @@ test("a restart waits for the saved phones the old bridge is still writing", asy
   const start = launches[1]!.posts[0] as { config: { saved?: string } };
   expect(JSON.parse(start.config.saved ?? "{}")).toEqual({ registry: EMPTY });
 });
+
+test("a limit push waits for the relay connection, for at most five minutes", async () => {
+  const posts: { type: string; input?: { type: string; content?: { title?: string } } }[] = [];
+  let deliver: (output: unknown) => void = () => undefined;
+  const owner = new RemoteBridgeOwner({
+    platform: "darwin",
+    userDataDir: "/unused",
+    settings: () => ({ enabled: true, relayUrl: "ws://127.0.0.1:1" }),
+    loadPhones: () => Promise.resolve(undefined),
+    savePhones: () => Promise.resolve(),
+    setPhones: () => undefined,
+    setStatus: () => undefined,
+    launch: (): BridgeProcess => ({
+      pid: 1,
+      postMessage: (message) => posts.push(message as never),
+      onMessage: (listener) => {
+        deliver = (output) => listener(output as never);
+      },
+      onExit: () => undefined,
+      kill: () => undefined,
+    }),
+    loadIdentity: () => Promise.resolve({ noiseKey: "a", relayKey: "b" }),
+  });
+  const pushed = () =>
+    posts.flatMap((post) => (post.input?.type === "push" ? [post.input.content?.title] : []));
+  const status = (value: string) => deliver({ type: "status", content: { status: value } });
+  const realNow = Date.now;
+  try {
+    owner.sync();
+    owner.pushToPhone({ thread: "limits", title: "starting", body: "" });
+    await expect.poll(() => owner.pid).toBe(1);
+    expect(pushed()).toEqual([]);
+    status("connected");
+    expect(pushed()).toEqual(["starting"]);
+    status("reconnecting");
+    owner.pushToPhone({ thread: "limits", title: "old", body: "" });
+    Date.now = () => realNow() + 6 * 60_000;
+    owner.pushToPhone({ thread: "limits", title: "new", body: "" });
+    status("connected");
+    expect(pushed()).toEqual(["starting", "new"]);
+  } finally {
+    Date.now = realNow;
+    owner.dispose();
+  }
+});
+
+test("a held limit push never reaches a phone confirmed later or outlives phone access", async () => {
+  const pushed: string[] = [];
+  let enabled = true;
+  let launches = 0;
+  let deliver: (output: unknown) => void = () => undefined;
+  const owner = new RemoteBridgeOwner({
+    platform: "darwin",
+    userDataDir: "/unused",
+    settings: () => ({ enabled, relayUrl: "ws://127.0.0.1:1" }),
+    loadPhones: () => Promise.resolve(undefined),
+    savePhones: () => Promise.resolve(),
+    setPhones: () => undefined,
+    setStatus: () => undefined,
+    launch: (): BridgeProcess => {
+      launches += 1;
+      return {
+        pid: launches,
+        postMessage: (message) => {
+          if (message.type === "input" && message.input.type === "push") {
+            pushed.push(message.input.content.title);
+          }
+        },
+        onMessage: (listener) => {
+          deliver = (output) => listener(output as never);
+        },
+        onExit: () => undefined,
+        kill: () => undefined,
+      };
+    },
+    loadIdentity: () => Promise.resolve({ noiseKey: "a", relayKey: "b" }),
+  });
+  const status = (value: string) => deliver({ type: "status", content: { status: value } });
+  const hold = (title: string) => owner.pushToPhone({ thread: "limits", title, body: "" });
+  try {
+    owner.sync();
+    await expect.poll(() => owner.pid).toBe(1);
+
+    hold("for the old phone");
+    owner.revokePhone("old");
+    hold("for no phone");
+    owner.confirmPhone("new");
+    hold("for the new phone");
+    status("connected");
+    expect(pushed).toEqual(["for the new phone"]);
+
+    status("reconnecting");
+    hold("after a reconnect of the same phone");
+    status("connected");
+    expect(pushed).toEqual(["for the new phone", "after a reconnect of the same phone"]);
+
+    status("reconnecting");
+    hold("before phone access went off");
+    enabled = false;
+    owner.sync();
+    enabled = true;
+    owner.sync();
+    await expect.poll(() => owner.pid).toBe(2);
+    status("connected");
+    expect(pushed).toEqual(["for the new phone", "after a reconnect of the same phone"]);
+  } finally {
+    owner.dispose();
+  }
+});

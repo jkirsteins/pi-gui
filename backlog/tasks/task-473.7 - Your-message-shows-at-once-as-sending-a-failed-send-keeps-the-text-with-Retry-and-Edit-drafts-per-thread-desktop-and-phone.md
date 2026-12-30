@@ -3,10 +3,10 @@ id: TASK-473.7
 title: >-
   Your message shows at once as sending; a failed send keeps the text with Retry
   and Edit; drafts per thread (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-29T17:27:56Z'
+updated_date: '2026-12-30T07:13:10Z'
 labels:
   - desktop
   - ux
@@ -31,9 +31,8 @@ Scope: on Enter the renderer adds an optimistic user row keyed by the client id,
 - [ ] #1 With the host's send held, the message shows in the transcript marked sending within 150 ms, on desktop and phone
 - [ ] #2 When the confirmed copy arrives it replaces the optimistic item with no duplicate
 - [ ] #3 A refused, failed or unconfirmed send leaves a Failed item with Retry and Edit and the text is not lost
-- [ ] #4 A draft typed in one thread does not show in another
-- [ ] #5 A sent, steered or queued message moves into the transcript at once, on desktop and phone; a queued one is marked as queued
-- [ ] #6 A failed send stays in the transcript with a red "Failed to send" caption and Retry, like iMessage, and its text is not lost
+- [ ] #4 A sent, steered or queued message moves into the transcript at once, on desktop and phone; a queued one is marked as queued
+- [ ] #5 A failed send stays in the transcript with a red "Failed to send" caption and Retry, like iMessage, and its text is not lost
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -50,4 +49,8 @@ Scope: on Enter the renderer adds an optimistic user row keyed by the client id,
 2026-12-28 from TASK-473.3: pi saves an accepted message a moment after it takes it; if the thread's process crashes in that moment, the message is lost after the desktop already answered ok (reproduced by the TASK-473.3 designer in a test copy). The desktop window has the same gap today. Since the sent message stays in the transcript by its client id, a message whose id never reaches the transcript (after the thread's process ended or restarted) must turn into the Failed item with Retry, not vanish.
 
 2026-12-29 from TASK-473.31 (one simulator recording on a busy Mac, cause not confirmed): on the iPhone a sent message only fades in at its final place; no frame shows the slide from the bottom that the code intends. Likely cause: the slide transition in apps/ios/Pi/Views/MessageView.swift is set on a part inside the message row, not on the row itself. Since this task rebuilds how a sent message appears, confirm and fix it here, or remove the dead slide code.
+
+2026-12-30 OpenSpec change: optimistic-sent-messages. Confirmed understanding: a failed send stays in the transcript with Retry and Edit on both surfaces (text not put back into the composer), failed messages survive an app restart, queued messages show in the transcript with their actions instead of the separate list, and a message lost in a crash right after pi took it becomes a failed one. Dropped criterion "A draft typed in one thread does not show in another": it already works and is tested on both surfaces. Slash and shell commands keep today's behaviour.
+
+2026-12-30 workflow decision: split by message state. This task delivers the sending and failed rows (with Retry and Edit). Queued messages in the transcript moved to TASK-473.23; criterion #5's queued part is done there, and the queued list above the input box stays until then.
 <!-- SECTION:NOTES:END -->

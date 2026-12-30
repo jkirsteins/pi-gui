@@ -671,3 +671,13 @@ The driver SHALL let the sender of a choice card give it a subtask (ID and title
 - **THEN** while the session is open and after it is opened again, the transcript holds exactly one question record, with that title and those options, the subtask "TASK-1.2" "Second", the label "Reviewer" and the outcome "Approve"
 - **AND** after the answer the catalog marks no question open for the thread
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node --test --test-name-pattern "a card that names the thread it is about keeps its labels on reopen" packages/pi-sdk-driver/test/question-records.test.mts'`
+
+### Requirement: An agent's answer to a choice is marked, also after a restart
+
+When an agent decides the answer to a choice card, the driver SHALL tell the extension that asked. For a card shown again, the message that carries the answer SHALL hold the mark. A user's answer SHALL have no mark.
+
+#### Scenario: The mark reaches a live card and a card shown again
+
+- **WHEN** an extension asks the choice "Merge?" with the options "Yes" and "No", and the host answers "Yes" marked as an agent's answer; and in a second thread the session is closed with the card open, a new driver on the same files restores it, and the host answers "Yes" with the same mark
+- **THEN** in the first, the dialog's `onAgentAnswer` is called once and the choice returns "Yes"; in the second, the thread message of the answer holds `byAgent: true` in its `restoredAnswer`
+- **AND** the same two answers without the mark call no `onAgentAnswer` and leave no `byAgent`

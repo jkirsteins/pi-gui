@@ -265,7 +265,7 @@
       "state": 2
     },
     "apps/desktop/src/features/conversation/context-meter.tsx": {
-      "decisions": 40,
+      "decisions": 37,
       "state": 3
     },
     "apps/desktop/src/features/conversation/conversation-timeline.tsx": {
@@ -773,7 +773,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/thread-pause-chip.tsx": {
-      "decisions": 15,
+      "decisions": 14,
       "state": 0
     },
     "apps/desktop/src/features/threads/thread-shortcut-hints.ts": {

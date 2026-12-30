@@ -4,6 +4,7 @@ import type { ThreadProcess } from "../../contracts/new-thread";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
+import { parseBridgeLimitNotice } from "../conversation/bridge-limit-notice";
 import { ProviderLimitTracker } from "../conversation/provider-limits";
 import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
@@ -56,6 +57,7 @@ import {
   generateThreadTitle,
   pickWorkspaceIcon,
   refinePrompt,
+  summarizeThreadActivity,
   SECURE_API_KEY_PROVIDER_IDS,
   type McpUseRequest,
   type SharedMcpServer,
@@ -269,6 +271,7 @@ import {
   type ConversationOwner,
 } from "../conversation/app-store-composer";
 import { CardClaims } from "../conversation/card-claims";
+import { ThreadActivityOwner } from "../conversation/thread-activity-owner";
 import { type CardAnswerResult, type PhoneCardAnswer } from "../remote/phone-commands";
 import { createPhoneCreateHost, type PhoneCreateHost } from "../remote/phone-start";
 import {
@@ -277,6 +280,9 @@ import {
   startedByFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
+import { splitStageTitle } from "../../contracts/stage-title";
+import { nodeExec } from "../../../../plugins/lifecycle/src/exec";
+import { PROGRESS_REFRESH_MS } from "../../../../plugins/lifecycle/src/progress";
 import { taskLeadOf, workflowLeadOf } from "../../contracts/task-threads";
 import { cardRoute, decidesPlanChanges } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
@@ -307,6 +313,7 @@ import {
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
 import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
+import { TASK_PROGRESS_EXEC_TIMEOUT_MS, TaskProgressOwner } from "../workflows/task-progress-owner";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { runGh } from "../merge-queue/gh-runner";
@@ -368,6 +375,11 @@ export interface DesktopAppStoreOptions {
   readonly runtime: DesktopRuntimeOptions;
   /** Milliseconds between machine load readings; undefined takes none (tests feed them). */
   readonly turnLoadSampleMs?: number;
+  /** Tests answer the thread activity summary here instead of asking a model; undefined falls through. */
+  readonly summarizeThreadActivityOverride?: (input: {
+    title: string;
+    excerpt: string;
+  }) => Promise<string | null | undefined>;
   readonly diskSampleMs?: number;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
@@ -484,6 +496,8 @@ async function waitOnTestHold(hold: TestHold | undefined): Promise<void> {
   await hold.promise;
 }
 
+type ProviderLimitStartListener = (status: ProviderLimitStatus, state: DesktopAppState) => void;
+
 export class DesktopAppStore {
   private state = createEmptyDesktopAppState();
   private readonly listeners = new Set<StateListener>();
@@ -496,14 +510,14 @@ export class DesktopAppStore {
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
   private readonly extensionUiListeners = new Set<(update: SessionExtensionUiUpdate) => void>();
   private readonly sessionEventListeners = new Set<SessionEventListener>();
-  private readonly providerLimitStartListeners = new Set<(status: ProviderLimitStatus) => void>();
+  private readonly providerLimitStartListeners = new Set<ProviderLimitStartListener>();
   private readonly providerLimits = new ProviderLimitTracker({
     changed: (providerLimits) => {
       this.state = { ...this.state, providerLimits, revision: this.state.revision + 1 };
       this.emit();
     },
     started: (status) => {
-      for (const listener of this.providerLimitStartListeners) listener(status);
+      for (const listener of this.providerLimitStartListeners) listener(status, this.state);
     },
   });
   private readonly sessionEventQueues = new Map<string, Promise<void>>();
@@ -581,6 +595,8 @@ export class DesktopAppStore {
   private readonly archivePending = new ArchivePendingMarks();
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
+  private progressTimer: NodeJS.Timeout | undefined;
+  private readonly taskProgress: TaskProgressOwner;
   private readonly attachmentStore: AttachmentStore;
   private readonly uiStatePersistence: UiStatePersistence;
   private readonly workspaceIcons: WorkspaceIconOwner;
@@ -659,9 +675,22 @@ export class DesktopAppStore {
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
   private threadStartHandOver: ((id: string, ref: SessionRef) => Promise<void>) | undefined;
   private projectedTurnWait = false;
+  private projectedActivity = false;
+  private readonly threadActivity: ThreadActivityOwner;
+  private readonly activityRefs = new Map<string, SessionRef>();
   private projectedArchivePending = false;
 
   constructor(options: DesktopAppStoreOptions) {
+    this.taskProgress = new TaskProgressOwner({
+      now: () => Date.now(),
+      exec: nodeExec,
+      execTimeoutMs: TASK_PROGRESS_EXEC_TIMEOUT_MS,
+      leads: () => this.taskProgressLeads(),
+      changed: () => {
+        this.emit();
+      },
+      warn: (message, error) => console.error(`[app-store] ${message}`, error),
+    });
     this.providerApiKeys = options.providerApiKeys;
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
       this.emit();
@@ -1392,6 +1421,38 @@ export class DesktopAppStore {
         }),
     });
 
+    this.threadActivity = new ThreadActivityOwner({
+      now: () => Date.now(),
+      setInterval: (callback, ms) => {
+        const handle = setInterval(callback, ms);
+        handle.unref();
+        return handle;
+      },
+      clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout),
+      isRunning: (key) => {
+        const ref = this.activityRefs.get(key);
+        return ref ? this.sessionFromState(ref)?.status === "running" : false;
+      },
+      transcriptFor: (key) => this.sessionState.transcriptCache.get(key) ?? [],
+      titleFor: (key) => {
+        const ref = this.activityRefs.get(key);
+        return (ref ? this.sessionFromState(ref)?.title : undefined) ?? "";
+      },
+      summarize: async (input) => {
+        const override = await options.summarizeThreadActivityOverride?.(input);
+        return override !== undefined
+          ? override
+          : summarizeThreadActivity(input, {
+              agentDir: dirname(resolveGlobalSettingsPath()),
+              providerApiKey: (id) => this.providerApiKeys.get(id),
+            });
+      },
+      changed: () => {
+        this.emit();
+      },
+      warn: (message, error) => console.warn(message, error ?? ""),
+    });
+
     this.mergeQueueOwner = createMergeQueueOwner(
       {
         load: () => readMergeQueueFile(this.mergeQueueFilePath),
@@ -1867,7 +1928,7 @@ export class DesktopAppStore {
     };
   }
 
-  subscribeToProviderLimitStarts(listener: (status: ProviderLimitStatus) => void): () => void {
+  subscribeToProviderLimitStarts(listener: ProviderLimitStartListener): () => void {
     this.providerLimitStartListeners.add(listener);
     return () => {
       this.providerLimitStartListeners.delete(listener);
@@ -2575,6 +2636,35 @@ export class DesktopAppStore {
 
   tickWorkflows(): Promise<void> {
     return this.workflowOwner.tick();
+  }
+
+  tickTaskProgress(): Promise<void> {
+    return this.taskProgress.refresh();
+  }
+
+  private tickTaskProgressInBackground(): void {
+    this.taskProgress.tick().catch((error: unknown) => {
+      console.error("[app-store] tickTaskProgress failed", error);
+    });
+  }
+
+  private taskProgressLeads(): { key: string; path: string }[] {
+    const leads = new Map<string, string>();
+    const ended: readonly string[] = ["Done", "Merged", "Closed"];
+    for (const workspace of this.state.workspaces)
+      for (const session of workspace.sessions) {
+        const { stage } = splitStageTitle(session.title);
+        if (stage && !ended.includes(stage))
+          leads.set(
+            sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+            workspace.path,
+          );
+      }
+    for (const record of this.workflowRecords)
+      for (const node of record.nodes)
+        if (node.status === "running" && node.lead)
+          leads.set(sessionKey(node.lead), node.lead.path);
+    return [...leads].map(([key, path]) => ({ key, path }));
   }
 
   private tickWorkflowsInBackground(): void {
@@ -4650,6 +4740,12 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
+      this.progressTimer ??= setInterval(
+        () => this.tickTaskProgressInBackground(),
+        PROGRESS_REFRESH_MS,
+      );
+      this.progressTimer.unref?.();
+      this.tickTaskProgressInBackground();
       this.startMergeQueueTimer();
       const cutOffLeads = wasRunning.filter((ref) => {
         const lead = taskLeadOf(this.state, ref);
@@ -5165,6 +5261,12 @@ export class DesktopAppStore {
     for (const [key, createdAt] of this.sessionCreatedAtRead) {
       if (createdAt >= catalogRead) activeKeys.add(key);
       else this.sessionCreatedAtRead.delete(key);
+    }
+    for (const key of [...this.activityRefs.keys()]) {
+      if (!activeKeys.has(key)) {
+        this.threadActivity.forget(key);
+        this.activityRefs.delete(key);
+      }
     }
     const persistedUiChanged = this.sessionState.prune(activeKeys);
     for (const key of this.sessionSchemaInfoCache.keys()) {
@@ -6200,6 +6302,27 @@ export class DesktopAppStore {
           );
           return true;
         }
+        // The app shows plan limits itself, once for all threads.
+        const limitNotice =
+          event.request.level === "warning"
+            ? parseBridgeLimitNotice(event.request.message)
+            : undefined;
+        if (limitNotice) {
+          // No response header reports a request billed while no limit is reached.
+          if (limitNotice === "extraUsage") {
+            this.providerLimits.handle({
+              type: "providerLimit",
+              sessionRef: event.sessionRef,
+              timestamp: event.timestamp,
+              provider: "claude-bridge",
+              model: "",
+              modelName: "",
+              billing: "plan",
+              state: "extraUsage",
+            });
+          }
+          return true;
+        }
         this.addExtensionNotice(
           event.sessionRef,
           extensionNoticeFromRequest(event.request, event.timestamp),
@@ -6354,7 +6477,7 @@ export class DesktopAppStore {
     // sessionUpdated ticks must not publish a full app snapshot per token.
     // First running tick for a new runningRunId still emits immediately.
     const deferPublish = this.streamingUiPublisher.shouldDefer(event);
-    let takenByMcpCard = false;
+    let takenByApp = false;
     try {
       const knownSession = this.sessionFromState(event.sessionRef);
       const shouldFollowSessionMutation =
@@ -6411,6 +6534,8 @@ export class DesktopAppStore {
         case "sessionOpened":
         case "runCompleted":
           if (event.type === "runCompleted") {
+            this.activityRefs.set(key, event.sessionRef);
+            this.threadActivity.runEnded(key);
             this.threadPauses.runEnded(event.sessionRef, {
               endedByPause: event.endedByPause === true,
             });
@@ -6427,6 +6552,11 @@ export class DesktopAppStore {
         case "sessionUpdated":
           if (event.snapshot.status === "running" && knownSession?.status !== "running") {
             this.threadPauses.runStarted(event.sessionRef);
+            this.activityRefs.set(key, event.sessionRef);
+            this.threadActivity.runStarted(key);
+          } else if (event.snapshot.status !== "running" && knownSession?.status === "running") {
+            this.activityRefs.set(key, event.sessionRef);
+            this.threadActivity.runEnded(key);
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
@@ -6443,8 +6573,12 @@ export class DesktopAppStore {
           this.providerLimits.handle(event);
           break;
         case "runFailed":
+          this.activityRefs.set(key, event.sessionRef);
+          this.threadActivity.runEnded(key);
           this.providerLimits.handle(event);
-          this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
+          if (!event.resumeNotStarted) {
+            this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
+          }
           this.state = {
             ...this.state,
             lastError: event.error.message,
@@ -6458,6 +6592,8 @@ export class DesktopAppStore {
           this.clearExtensionDialogTimeoutsForSession(event.sessionRef);
           this.sessionState.extensionUiBySession.delete(key);
           this.mcpCards.forget(key);
+          this.threadActivity.forget(key);
+          this.activityRefs.delete(key);
           this.sessionState.sessionCommandsBySession.delete(key);
           this.sessionState.sessionUsageBySession.delete(key);
           this.sessionState.queuedComposerMessagesBySession.delete(key);
@@ -6473,7 +6609,7 @@ export class DesktopAppStore {
         case "toolFinished":
           break;
         case "hostUiRequest":
-          takenByMcpCard = this.applyHostUiRequest(event);
+          takenByApp = this.applyHostUiRequest(event);
           break;
         default:
           break;
@@ -6533,7 +6669,7 @@ export class DesktopAppStore {
     } finally {
       if (deferPublish) {
         this.streamingUiPublisher.schedule(event.sessionRef);
-        if (!takenByMcpCard) await this.emitSessionEvent(event, this.state);
+        if (!takenByApp) await this.emitSessionEvent(event, this.state);
       } else {
         this.streamingUiPublisher.cancel(event.sessionRef);
         const snapshot = this.emit();
@@ -6549,7 +6685,7 @@ export class DesktopAppStore {
           }
         }
         this.publishSelectedTranscriptFor(event.sessionRef);
-        if (!takenByMcpCard) await this.emitSessionEvent(event, snapshot);
+        if (!takenByApp) await this.emitSessionEvent(event, snapshot);
       }
       this.streamingUiPublisher.observe(event);
     }
@@ -7248,13 +7384,17 @@ export class DesktopAppStore {
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
-    this.state = this.withThreadPause(
-      this.withTurnWait(
-        this.withDiskSpace(
-          this.withArchivePending(
-            this.withPhoneAccess(
-              this.withRuntimeStatus(
-                this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+    this.state = this.withTaskProgress(
+      this.withThreadActivity(
+        this.withThreadPause(
+          this.withTurnWait(
+            this.withDiskSpace(
+              this.withArchivePending(
+                this.withPhoneAccess(
+                  this.withRuntimeStatus(
+                    this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+                  ),
+                ),
               ),
             ),
           ),
@@ -7355,6 +7495,43 @@ export class DesktopAppStore {
     };
   }
 
+  /** Runs one 15-second activity refresh now; tests call it instead of waiting. */
+  tickThreadActivity(): void {
+    this.threadActivity.tick();
+  }
+
+  /** Projects the activity lines onto the thread records; rows that did not change keep their identity. */
+  private withThreadActivity(input: DesktopAppState): DesktopAppState {
+    if (this.activityRefs.size === 0 && !this.projectedActivity) {
+      return input;
+    }
+    this.projectedActivity = this.activityRefs.size > 0;
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const activity = this.threadActivity.activityFor(
+          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+        );
+        if (
+          activity?.text === session.activity?.text &&
+          activity?.source === session.activity?.source
+        ) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { activity: _previous, ...rest } = session;
+        return activity ? { ...rest, activity } : rest;
+      });
+      if (!sessionsChanged) {
+        return workspace;
+      }
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
+  }
+
   /** Projects the threads waiting for or running their archive onto their records; other rows keep their identity. */
   private withArchivePending(input: DesktopAppState): DesktopAppState {
     const pending = this.archivePending.size > 0;
@@ -7381,6 +7558,38 @@ export class DesktopAppStore {
       if (!sessionsChanged) {
         return workspace;
       }
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
+  }
+
+  /** Projects each lead's task progress onto its record; rows that did not change keep their identity. */
+  private withTaskProgress(input: DesktopAppState): DesktopAppState {
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const view = this.taskProgress.progressFor(
+          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+        );
+        const old = session.taskProgress;
+        if (
+          view === old ||
+          (view &&
+            old &&
+            view.line === old.line &&
+            view.short === old.short &&
+            view.stageShort === old.stageShort &&
+            view.loop === old.loop)
+        ) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { taskProgress: _previous, ...rest } = session;
+        return view ? { ...rest, taskProgress: view } : rest;
+      });
+      if (!sessionsChanged) return workspace;
       changed = true;
       return { ...workspace, sessions };
     });

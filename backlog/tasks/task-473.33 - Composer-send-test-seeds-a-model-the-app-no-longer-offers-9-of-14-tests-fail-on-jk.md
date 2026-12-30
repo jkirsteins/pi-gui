@@ -3,10 +3,10 @@ id: TASK-473.33
 title: >-
   Composer send test seeds a model the app no longer offers: 9 of 14 tests fail
   on jk
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
-updated_date: '2026-12-29T21:21:52Z'
+updated_date: '2026-12-30T02:53:58Z'
 labels:
   - desktop
   - testing
@@ -26,10 +26,10 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The test does not depend on agent PI_* environment variables
-- [ ] #2 The shared test helper seeds a model the app offers, and the five failed-send tests and model-change-keeps-draft pass on jk
-- [ ] #3 composer-controls, enabled-model-globs, extensions and model-scope-toggle pass on jk
-- [ ] #4 Every test that remains in composer-responsive-actions.spec.ts passes on jk, and the five tests the user agreed to cut are gone with no spec or document pointing at them
+- [x] #1 The test does not depend on agent PI_* environment variables
+- [x] #2 The shared test helper seeds a model the app offers, and the five failed-send tests and model-change-keeps-draft pass on jk
+- [x] #3 composer-controls, enabled-model-globs, extensions and model-scope-toggle pass on jk
+- [x] #4 Every test that remains in composer-responsive-actions.spec.ts passes on jk, and the five tests the user agreed to cut are gone with no spec or document pointing at them
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -48,4 +48,12 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 2026-12-29 OpenSpec change: seed-usable-test-model. The user confirmed: the shared test setup defines its own GPT-5, and five low-value tests are cut (pending send /tree; pending send slash menu; rejected send keeps its text; newer rejected send after retyped text; the /tmp variant in stop-running-prompt). AC #1 therefore means: every remaining test in composer-responsive-actions.spec.ts passes (14 before the cut, 10 after). AC #2 is already met by INHERITED_APP_ENV_VARS in the launch helper.
 
 2026-12-29: the acceptance criteria were renumbered after the scope change. In the notes above, the old AC #1 (all 14 tests) is now AC #4, and the old AC #2 (PI_* variables) is now AC #1.
+
+2026-12-30: merged in PR #315 (merge commit 6c91e9117). The core test runs behind the acceptance criteria were done on the branch before the last merge of jk; GitHub CI passed on the merged code but does not run core tests. The count of tests left in composer-responsive-actions.spec.ts is 11, because PR #311 added one.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #315: https://github.com/jkirsteins/pi-gui/pull/315
+<!-- SECTION:FINAL_SUMMARY:END -->

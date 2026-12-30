@@ -858,6 +858,9 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
       return { ...base, action: { type: "stop" } };
     case "archive":
       return { ...base, action: { type: "archive" } };
+    case "pause":
+    case "resume":
+      return { ...base, action: { type: action.type } };
     case "leave_merge_queue":
       return { ...base, action: { type: "leave_merge_queue" } };
     case "answer": {

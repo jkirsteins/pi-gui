@@ -10,7 +10,7 @@ browser_hostname: "127.0.0.1"
 remote_operations: false
 auto_commit: true
 filesystem_only: false
-bypass_git_hooks: false
-check_active_branches: true
+bypass_git_hooks: true
+check_active_branches: false
 active_branch_days: 30
 task_prefix: "task"

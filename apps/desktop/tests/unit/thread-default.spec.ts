@@ -111,7 +111,7 @@ test("each kind of thread has its own default", async () => {
   expect(reviewer.thinkingLevel).toBe("medium");
   const implementer = threadDefault({ ...base, childGoal: "Role: implementer | Task: x" });
   expect(names(implementer)).toEqual(["claude-bridge/claude-sonnet-5-6"]);
-  expect(implementer.thinkingLevel).toBe("medium");
+  expect(implementer.thinkingLevel).toBe("low");
 
   const others = {
     helper: { childGoal: "Look into the flaky test" },

@@ -6,11 +6,14 @@ import {
 
 export interface ProviderLimitStatus {
   readonly provider: string;
-  readonly kind: "refused" | "extraUsage";
+  readonly kind: "refused" | "extraUsage" | "approaching";
   readonly billing?: LimitBilling;
   readonly resetsAt?: Timestamp;
   readonly modelName?: string;
   readonly stoppedThreads: number;
+  /** Approaching only. */
+  readonly windowMinutes?: number;
+  readonly usedPercent?: number;
 }
 
 /** One line of the limit status, as the sidebar and the phone show it. */
@@ -25,6 +28,13 @@ export function formatDuration(ms: number): string {
   if (days > 0) return `${days} d ${hours} h`;
   if (hours > 0) return `${hours} hr ${minutes} min`;
   return `${minutes} min`;
+}
+
+export function planWindowLabel(windowMinutes: number): string {
+  if (windowMinutes === 7 * 24 * 60) return "weekly";
+  if (windowMinutes === 24 * 60) return "daily";
+  if (windowMinutes % 60 === 0) return `${windowMinutes / 60}-hour`;
+  return `${windowMinutes}-minute`;
 }
 
 export function providerMaker(provider: string): string {
@@ -64,19 +74,34 @@ export function limitStatusLines(
             : `${providerMaker(status.provider)} extra usage is billed`,
       }))
       .sort((a, b) => a.title.localeCompare(b.title));
-  return [...byKind("refused"), ...byKind("extraUsage")].map(({ status, title }) =>
-    status.kind === "refused"
-      ? {
-          tone: LimitTone.Error,
-          title,
-          detail: refusedDetail(status, nowMs, locale, timeZone),
-        }
-      : {
-          tone: LimitTone.Warning,
-          title,
-          detail: `${status.modelName ? `Model: ${status.modelName}. ` : ""}Responses cost money beyond your plan.`,
-        },
-  );
+  const approaching = statuses
+    .filter((status) => status.kind === "approaching")
+    .sort(
+      (a, b) =>
+        providerMaker(a.provider).localeCompare(providerMaker(b.provider)) ||
+        (a.windowMinutes ?? 0) - (b.windowMinutes ?? 0),
+    )
+    .map((status) => ({
+      tone: LimitTone.Warning,
+      title: `${providerMaker(status.provider)} plan: ${Math.round(status.usedPercent ?? 0)}% of ${planWindowLabel(status.windowMinutes ?? 0)} limit used`,
+      detail: `Resets ${resetText(Date.parse(status.resetsAt ?? ""), nowMs, locale, timeZone)}.`,
+    }));
+  return [
+    ...[...byKind("refused"), ...byKind("extraUsage")].map(({ status, title }) =>
+      status.kind === "refused"
+        ? {
+            tone: LimitTone.Error,
+            title,
+            detail: refusedDetail(status, nowMs, locale, timeZone),
+          }
+        : {
+            tone: LimitTone.Warning,
+            title,
+            detail: `${status.modelName ? `Model: ${status.modelName}. ` : ""}Responses cost money beyond your plan.`,
+          },
+    ),
+    ...approaching,
+  ];
 }
 
 function refusedDetail(
@@ -91,6 +116,16 @@ function refusedDetail(
       : "";
   const resetMs = status.resetsAt ? Date.parse(status.resetsAt) : Number.NaN;
   if (!Number.isFinite(resetMs)) return `Back time unknown.${stopped}`;
+  return `Back ${resetText(resetMs, nowMs, locale, timeZone)}.${stopped}`;
+}
+
+/** "at 17:00 (in 2 hr 15 min)", with the weekday when the reset is on another day. */
+function resetText(
+  resetMs: number,
+  nowMs: number,
+  locale: string | undefined,
+  timeZone: string | undefined,
+): string {
   const time = new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
@@ -108,5 +143,5 @@ function refusedDetail(
           weekday: "long",
           ...(timeZone ? { timeZone } : {}),
         }).format(resetMs)} at ${time}`;
-  return `Back ${when} (in ${formatDuration(resetMs - nowMs)}).${stopped}`;
+  return `${when} (in ${formatDuration(resetMs - nowMs)})`;
 }

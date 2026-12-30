@@ -1,6 +1,7 @@
 import {
   createContext,
   forwardRef,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -64,9 +65,12 @@ import {
   RestoreIcon,
   SettingsIcon,
   WarningIcon,
+  TaskProgressLoop,
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
+import { activityRows } from "../../../contracts/thread-activity-rows";
+import { describedBy, taskProgressRows } from "../../../contracts/task-progress";
 import {
   claudeCodeNeedsAttention,
   useClaudeCodeStatus,
@@ -160,7 +164,7 @@ import {
 } from "../../app/actions/action-feedback";
 import {
   quickAnswerKey,
-  threadActionKeys,
+  threadRowActionKeys,
   PICK_WORKSPACE_KEY,
   SIDEBAR_REORDER_KEY,
   THREAD_GROUPING_KEY,
@@ -1297,7 +1301,7 @@ function WorkspaceFolderContent(
   const activeActionKeys = useActiveActionKeys();
   const hasActionFeedback = (row: SidebarListRow) =>
     row.kind === "thread" &&
-    threadActionKeys(row.entry.workspaceId, row.entry.session.id).some((key) =>
+    threadRowActionKeys(row.entry.workspaceId, row.entry.session.id).some((key) =>
       activeActionKeys.has(key),
     );
   const history = rows
@@ -2128,13 +2132,14 @@ const ThreadSessionRow = memo(
     const onSelect = () => onSelectSession?.(target);
     const rowActive = active && Boolean(tree?.threadsViewActive);
     const actionStatuses = useActionStatuses(
-      threadActionKeys(thread.workspaceId, thread.session.id),
+      threadRowActionKeys(thread.workspaceId, thread.session.id),
     );
     const pendingActions = usePendingKeys([
       threadPinKey(thread.workspaceId, thread.session.id),
       threadArchiveKey(thread.workspaceId, thread.session.id),
     ]);
     const showActionFeedback = !overlay;
+    const progressRows = taskProgressRows(thread.session, overlay);
     const stageTitle = splitStageTitle(thread.session.title);
     const workers = rolledUpWorkers(thread);
     const workersElement = workers ? (
@@ -2232,9 +2237,10 @@ const ThreadSessionRow = memo(
             </button>
           ) : null}
           <button
-            aria-describedby={
-              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined
-            }
+            aria-describedby={describedBy(
+              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined,
+              progressRows,
+            )}
             className="session-row__select"
             onClick={(event) => {
               event.stopPropagation();
@@ -2383,6 +2389,34 @@ const ThreadSessionRow = memo(
               {workersElement}
             </span>
           ) : null}
+          {activityRows(thread.session, overlay).map((activity) => (
+            <span
+              key="activity"
+              className="session-row__activity"
+              data-testid="thread-activity"
+              data-activity-source={activity.source}
+              title={activity.text}
+            >
+              {activity.text}
+            </span>
+          ))}
+          {progressRows.map((row) => (
+            <Fragment key={row.id}>
+              <span
+                className="session-row__task-progress"
+                data-testid="task-progress"
+                title={row.line}
+              >
+                {row.loops.map((text) => (
+                  <TaskProgressLoop key={text} text={text} testId="task-progress-loop" />
+                ))}
+                <span className="session-row__task-progress-text">{row.short}</span>
+              </span>
+              <span id={row.id} hidden>
+                {row.line}
+              </span>
+            </Fragment>
+          ))}
           {stageTitle.backlogTask && backlogLinked ? (
             <button
               className="session-row__backlog-task session-row__backlog-task--button"

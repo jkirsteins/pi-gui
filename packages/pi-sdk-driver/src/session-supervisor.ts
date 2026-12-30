@@ -362,6 +362,23 @@ function refusedWhileArchived(
 
 const BILLING_CUSTOM_TYPE = "pi-gui-billing";
 const BILLING_STOP_CUSTOM_TYPE = "pi-gui-billing-stop";
+const BRANCH_SWITCH_CUSTOM_TYPE = "pi-gui-branch-switch";
+
+/** pi reopens a file at its last entry, so a switch that wrote nothing is saved as one. */
+function saveBranchSwitch(manager: SessionManager): void {
+  if (manager.getLeafId() === (manager.getEntries().at(-1)?.id ?? null)) return;
+  manager.appendCustomEntry(BRANCH_SWITCH_CUSTOM_TYPE);
+  forcePersistPiSession(manager);
+}
+
+/** The point the user chose: the leaf without the hidden entries that save a switch. */
+function chosenLeafId(manager: SessionManager): string | null {
+  let entry = manager.getLeafEntry();
+  while (entry?.type === "custom" && entry.customType === BRANCH_SWITCH_CUSTOM_TYPE) {
+    entry = entry.parentId ? manager.getEntry(entry.parentId) : undefined;
+  }
+  return entry?.id ?? null;
+}
 
 /** Read by the thread's credential view; the record swaps it when its runtime is rebuilt. */
 interface BillingHolder {
@@ -1392,9 +1409,7 @@ export class SessionSupervisor {
     const queued = answers.filter((answer) => !holds(answer.requestId));
     if (queued.length > 0) {
       record.queuedMessages = answersFirst([
-        ...queued.map((answer) =>
-          restoredAnswerMessage(answer.requestId, answer.title, answer.option),
-        ),
+        ...queued.map((answer) => restoredAnswerMessage(answer.requestId, answer.title, answer)),
         ...record.queuedMessages,
       ]);
       record.updatedAt = nowIso();
@@ -1454,8 +1469,9 @@ export class SessionSupervisor {
   ): HostUiResponse | undefined {
     try {
       const manager = this.requireSession(record).sessionManager;
-      const option = restoredAnswerOption(manager.getBranch(), question);
-      if (option === undefined) return undefined;
+      const answer = restoredAnswerOption(manager.getBranch(), question);
+      if (answer === undefined) return undefined;
+      const { option } = answer;
       const askedAt = nowIso();
       const entryTime = this.recordQuestion(
         record,
@@ -1476,12 +1492,12 @@ export class SessionSupervisor {
         entryTime ?? askedAt,
         {
           type: "picked",
-          option,
+          ...answer,
         },
         { markOpen: false },
       );
       return question.kind === "select"
-        ? { requestId, value: option }
+        ? { requestId, value: option, ...(answer.byAgent ? { byAgent: true } : {}) }
         : { requestId, confirmed: option === "Confirm" };
     } catch (error) {
       console.warn("[pi-sdk-driver] restored answer failed:", error);
@@ -1520,7 +1536,7 @@ export class SessionSupervisor {
     if (outcome.type === "picked" && picked) {
       // The answer goes before every message that waited behind the card.
       record.queuedMessages = answersFirst([
-        restoredAnswerMessage(requestId, question.title, outcome.option),
+        restoredAnswerMessage(requestId, question.title, outcome),
         ...record.queuedMessages,
       ]);
       record.updatedAt = nowIso();
@@ -2400,6 +2416,7 @@ export class SessionSupervisor {
         timestamp: nowIso(),
         error: toSessionErrorInfo(error, "SEND_FAILED"),
         ...(runId ? { runId } : {}),
+        ...(record.handQueueOnRunStart ? { resumeNotStarted: true as const } : {}),
       });
       await this.emit(record, sessionUpdatedEvent(record));
       throw error;
@@ -2867,9 +2884,9 @@ export class SessionSupervisor {
     } finally {
       record.sendsSettling -= 1;
     }
+    // A send that ends before its run starts must reject through `done`.
     const done = sending.finally(() => {
       record.handQueueOnRunStart = undefined;
-      resolveStarted();
     });
     done.catch(() => undefined);
     await Promise.race([started, done]);
@@ -3292,7 +3309,7 @@ export class SessionSupervisor {
     const session = this.requireSession(record);
     return {
       nodes: toSessionTreeNodeSnapshots(session.sessionManager.getTree()),
-      leafId: session.sessionManager.getLeafId(),
+      leafId: chosenLeafId(session.sessionManager),
     };
   }
 
@@ -3314,6 +3331,7 @@ export class SessionSupervisor {
       };
     }
 
+    saveBranchSwitch(session.sessionManager);
     record.updatedAt = nowIso();
     await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
     return {
@@ -3955,7 +3973,9 @@ export class SessionSupervisor {
         return { cancelled: result.cancelled };
       },
       navigateTree: async (targetId, options) => {
-        const result = await this.requireSession(record).navigateTree(targetId, options);
+        const session = this.requireSession(record);
+        const result = await session.navigateTree(targetId, options);
+        if (!result.cancelled) saveBranchSwitch(session.sessionManager);
         await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
         return { cancelled: result.cancelled };
       },
@@ -4064,6 +4084,8 @@ export class SessionSupervisor {
       select: (title, options, opts) => {
         const onNote = (opts as { readonly onNote?: unknown } | undefined)?.onNote as
           ((note: string) => void) | undefined;
+        const onAgentAnswer = (opts as { readonly onAgentAnswer?: unknown } | undefined)
+          ?.onAgentAnswer as (() => void) | undefined;
         return createDialogPromise(
           opts,
           undefined,
@@ -4096,6 +4118,13 @@ export class SessionSupervisor {
                 onNote(response.note);
               } catch (error) {
                 console.error("A question's onNote failed", error);
+              }
+            }
+            if (typeof onAgentAnswer === "function" && response.byAgent) {
+              try {
+                onAgentAnswer();
+              } catch (error) {
+                console.error("A question's onAgentAnswer failed", error);
               }
             }
             return response.value;
@@ -6045,7 +6074,7 @@ function takeUnstartedThreadMessages(record: ManagedSessionRecord): SessionQueue
 function restoredAnswerMessage(
   requestId: string,
   title: string,
-  option: string,
+  { option, byAgent }: { readonly option: string; readonly byAgent?: true },
 ): SessionQueuedMessage {
   const at = nowIso();
   return {
@@ -6056,7 +6085,7 @@ function restoredAnswerMessage(
       id: crypto.randomUUID(),
       kind: "message",
       appSender: { kind: "pi-gui" },
-      restoredAnswer: { requestId, title, option },
+      restoredAnswer: { requestId, title, option, ...(byAgent ? { byAgent } : {}) },
     },
     createdAt: at,
     updatedAt: at,
