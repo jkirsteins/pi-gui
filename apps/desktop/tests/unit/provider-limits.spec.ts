@@ -185,3 +185,11 @@ test("only a refusal with a new and later reset replaces the reached line and no
   expect(started.map((status) => status.resetsAt)).toEqual([iso(reset), iso(week)]);
   tracker.dispose();
 });
+
+test("a provider named like the old plan key is its own account", () => {
+  const { tracker, send, titles } = tracked();
+  send("claude-bridge", "refused", { billing: "plan", resetsAt: iso(Date.now() + HOUR) });
+  send("anthropic-plan", "plan", {});
+  expect(titles()).toEqual(["Anthropic plan limit reached"]);
+  tracker.dispose();
+});

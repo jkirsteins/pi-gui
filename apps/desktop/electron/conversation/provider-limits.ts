@@ -43,13 +43,10 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 /** Reset times of one period differ by about a second between responses. */
 const RESET_TOLERANCE_MS = 5 * 60_000;
 const APPROACHING_PERCENT = 80;
-const ANTHROPIC_PLAN = "anthropic-plan";
 
 /** The bridge and the built-in provider on a plan sign-in are one Anthropic plan. */
 function accountKey(provider: string, billing?: LimitBilling): string {
-  if (provider === "claude-bridge") return ANTHROPIC_PLAN;
-  if (provider === "anthropic" && billing !== "apiKey") return ANTHROPIC_PLAN;
-  return provider;
+  return provider === "anthropic" && billing !== "apiKey" ? "claude-bridge" : provider;
 }
 
 function samePeriod(a: number, b: number): boolean {
