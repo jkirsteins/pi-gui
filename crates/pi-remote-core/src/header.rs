@@ -61,6 +61,10 @@ struct Prefs {
 pub(crate) struct Header {
     pub folded: BTreeSet<String>,
     pub new_thread_project: Option<String>,
+    /// The projects as the New thread sheet lists them since it opened: the recent ones first.
+    pub new_thread_order: Option<Vec<String>>,
+    /// How many projects at the start of that order are recent.
+    pub new_thread_recent: usize,
     pub pending: Vec<PendingProjectCommand>,
     pub errors: std::collections::BTreeMap<String, String>,
     pub confirm: Option<Confirm>,

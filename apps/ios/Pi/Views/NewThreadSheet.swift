@@ -49,7 +49,7 @@ struct NewThreadSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Space.lg) {
-                        projectList
+                        projectMenu
                         choices
                         field.id("new-thread-field")
                         attachmentsRow
@@ -85,51 +85,6 @@ struct NewThreadSheet: View {
                             .accessibilityIdentifier("new-thread-send")
                     }
                 }
-            }
-        }
-    }
-
-    private var projectList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(newThread.projects, id: \.id) { entry in
-                HStack(spacing: Theme.Space.sm) {
-                    ProjectIcon(key: entry.icon, identifier: "picker-icon-\(entry.id)")
-                    Text(verbatim: entry.name)
-                        .foregroundStyle(Theme.Palette.textStrong)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    if entry.id == project?.id {
-                        Image(systemName: Theme.Icon.chosen)
-                            .foregroundStyle(Theme.Palette.accent)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .frame(minHeight: Theme.Touch.target)
-                .contentShape(Rectangle())
-                .onTapGesture { projectId = entry.id }
-                .accessibilityElement(children: .contain)
-                .accessibilityAddTraits(entry.id == project?.id ? [.isButton, .isSelected] : .isButton)
-                .accessibilityIdentifier("new-thread-project-\(entry.id)")
-            }
-            if core.view.newProject.available {
-                HStack(spacing: Theme.Space.sm) {
-                    Image(systemName: Theme.Icon.newProject)
-                        .foregroundStyle(Theme.Palette.accent)
-                        .accessibilityHidden(true)
-                    Text("New project...")
-                        .foregroundStyle(Theme.Palette.accent)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: Theme.Touch.target)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    creatingProject = true
-                    core.send(.openNewProject)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("new-thread-new-project")
             }
         }
     }
@@ -261,6 +216,63 @@ struct NewThreadSheet: View {
                 project: project.id, worktree: worktree && project.worktree, freeform: freeform, text: text,
                 provider: newThread.pickedModel?.provider, model: newThread.pickedModel?.model,
                 thinkingLevel: newThread.pickedThinkingLevel))
+    }
+}
+
+extension NewThreadSheet {
+    fileprivate var projectMenu: some View {
+        let recent = Int(newThread.recent)
+        return Menu {
+            if recent > 0 {
+                Section("Recent") { projectEntries(newThread.projects.prefix(recent)) }
+                Section("Other projects") { projectEntries(newThread.projects.dropFirst(recent)) }
+            } else {
+                Section { projectEntries(newThread.projects[...]) }
+            }
+            if core.view.newProject.available {
+                Button {
+                    creatingProject = true
+                    core.send(.openNewProject)
+                } label: {
+                    Label("New project...", systemImage: Theme.Icon.newProject)
+                }
+                .accessibilityIdentifier("new-thread-new-project")
+            }
+        } label: {
+            HStack(spacing: Theme.Space.sm) {
+                ProjectIcon(key: project?.icon, identifier: "picker-icon")
+                Text(verbatim: project?.name ?? "Choose a project")
+                    .foregroundStyle(Theme.Palette.textStrong)
+                    .lineLimit(1)
+                Image(systemName: Theme.Icon.menu)
+                    .font(Theme.Font.meta)
+                    .foregroundStyle(Theme.Palette.muted)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: Theme.Touch.target)
+            .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .disabled(newThread.pending)
+        .accessibilityLabel("Project")
+        .accessibilityValue(project?.name ?? "")
+        .accessibilityIdentifier("new-thread-project")
+    }
+
+    fileprivate func projectEntries(_ entries: ArraySlice<NewThreadProjectView>) -> some View {
+        ForEach(entries, id: \.id) { entry in
+            Toggle(isOn: Binding(get: { entry.id == project?.id }, set: { _ in projectId = entry.id })) {
+                Label {
+                    Text(verbatim: entry.name)
+                } icon: {
+                    if let image = entry.icon.flatMap({ core.image($0) }) {
+                        Image(uiImage: image)
+                    } else {
+                        Image(systemName: Theme.Icon.folder)
+                    }
+                }
+            }
+        }
     }
 }
 
