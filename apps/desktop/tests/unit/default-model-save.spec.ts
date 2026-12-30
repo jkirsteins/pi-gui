@@ -39,7 +39,9 @@ async function storeWithHeldSave(mode: "app-global" | "per-repo") {
 for (const mode of ["app-global", "per-repo"] as const) {
   test(`a failed default save does not touch a later one (${mode})`, async () => {
     const { store, started, fail } = await storeWithHeldSave(mode);
-    const first = store.setDefaultModel("ws", "anthropic", "first", "plan").catch((error) => error);
+    const first = store
+      .setDefaultModel("ws", "anthropic", "first", "plan")
+      .catch((error: unknown) => error);
     const second = store.setDefaultModel("ws", "anthropic", "second", "api");
     await expect.poll(started).toBe(true);
     fail();
