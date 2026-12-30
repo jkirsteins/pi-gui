@@ -57,6 +57,7 @@ function conversation(
       transcriptCache: new Map<string, readonly unknown[]>(),
       composerDraftsBySession: new Map<string, string>(),
       composerAttachmentsBySession: new Map(),
+      unsentMessagesBySession: new Map(),
       sessionCommandsBySession: new Map([
         ["ws:thread", [{ name: "handoff", source: "extension", sourceInfo: { path: "x.ts" } }]],
       ]),
@@ -108,6 +109,8 @@ function conversation(
     persistComposerAttachments: async (_key: string, attachments: readonly unknown[]) => {
       if (faults.failClear && attachments.length === 0) throw new Error("attachment clear failed");
     },
+    persistUiState: async () => undefined,
+    unsentMessageTaken: async () => undefined,
     publishSelectedTranscriptFor: () => undefined,
     recordUserMessageRecency: () => undefined,
     noteQueuedTurn: () => undefined,

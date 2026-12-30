@@ -37,6 +37,8 @@ export interface PersistedUiState {
   readonly activeView?: AppView;
   readonly composerDraft?: string;
   readonly composerDraftsBySession?: Record<string, string>;
+  /** The window's messages that pi has not taken, by session key. */
+  readonly unsentMessagesBySession?: Record<string, readonly SavedUnsentMessage[]>;
   readonly extensionCommandCompatibilityByWorkspace?: Record<
     string,
     readonly ExtensionCommandCompatibilityRecord[]
@@ -76,6 +78,13 @@ export interface PersistedUiState {
   readonly themeMode?: ThemeMode;
   readonly themePresetId?: ThemePresetId;
   readonly orchestrationChildren?: readonly OrchestrationChildThread[];
+}
+
+export interface SavedUnsentMessage {
+  readonly id: string;
+  readonly text: string;
+  readonly attachmentIds: readonly string[];
+  readonly reason?: string;
 }
 
 export interface LegacyPersistedUiState extends PersistedUiState {
@@ -129,6 +138,8 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     activeView: toAppView(candidate.activeView),
     composerDraft: stringValue(candidate.composerDraft) ?? "",
     composerDraftsBySession: toStringRecord(candidate.composerDraftsBySession),
+    unsentMessagesBySession: candidate.unsentMessagesBySession as
+      Record<string, readonly SavedUnsentMessage[]> | undefined,
     extensionCommandCompatibilityByWorkspace: toPersistedCompatibilityByWorkspace(
       candidate.extensionCommandCompatibilityByWorkspace,
     ),
@@ -225,6 +236,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "activeView",
       "composerDraft",
       "composerDraftsBySession",
+      "unsentMessagesBySession",
       "extensionCommandCompatibilityByWorkspace",
       "extensionFlagsByWorkspace",
       "extensionFlagsBySession",
@@ -316,6 +328,26 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "phoneAccessEnabled",
   ])
     optional(root, key, boolean);
+  optional(root, "unsentMessagesBySession", (v) => {
+    const records = objectRecord(v);
+    return (
+      !!records &&
+      Object.values(records).every(
+        (entries) =>
+          Array.isArray(entries) &&
+          entries.every((entry) => {
+            const message = objectRecord(entry);
+            return (
+              !!message &&
+              string(message.id) &&
+              string(message.text) &&
+              strings(message.attachmentIds) &&
+              (message.reason === undefined || string(message.reason))
+            );
+          }),
+      )
+    );
+  });
   optional(root, "remoteRelayUrl", string);
   optional(root, "activeView", (v) => toAppView(v) !== undefined);
   optional(root, "threadGrouping", isThreadGrouping);

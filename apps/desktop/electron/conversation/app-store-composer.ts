@@ -1,4 +1,4 @@
-import type { FailedMessageStore } from "../persistence/failed-message-store";
+import { dropUnsent, findUnsent, putUnsent } from "./unsent-messages";
 import type { DesktopSubmitOptions } from "../../contracts/ipc";
 import type { SessionModelSelection } from "@pi-gui/session-driver";
 import type { BillingType } from "@pi-gui/session-driver/billing";
@@ -68,6 +68,7 @@ type ConversationMutableState = Pick<
   | "activeAssistantMessageBySession"
   | "composerAttachmentsBySession"
   | "composerDraftsBySession"
+  | "unsentMessagesBySession"
   | "endedComposerEditsBySession"
   | "loadedTranscriptKeys"
   | "sessionCommandsBySession"
@@ -159,7 +160,9 @@ interface ConversationOwnerHost {
     timestamp?: string,
   ): PendingRuntimeCommandExecution | undefined;
   clearExtensionUiForSession(sessionRef: SessionRef): void;
-  readonly failedMessages: FailedMessageStore;
+  persistUiState(): Promise<void>;
+  /** pi or the queue has the message: saved without it, then without its images. */
+  unsentMessageTaken(sessionRef: SessionRef, messageId: string): Promise<void>;
   persistComposerAttachments(
     key: string,
     attachments: readonly ComposerAttachment[],
@@ -837,16 +840,22 @@ async function retryFailedMessage(
     !sentMessagesOf(store).has(sessionRef, messageId) &&
     (await hasMessage(store, sessionRef, messageId))
   ) {
-    await store.failedMessages.remove(key, messageId);
+    await store.unsentMessageTaken(sessionRef, messageId);
     return store.refreshState({ markSelectedSessionViewed: false });
   }
-  const failed = store.failedMessages.find(key, messageId);
+  const failed = findUnsent(store.conversationState.unsentMessagesBySession, key, messageId);
   let attachments = failed?.attachments;
   if (!attachments) {
     // Main never got this message, so its attachments are still in the composer.
     const ids = new Set(options.attachmentIds);
     const composer = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
     attachments = composer.filter((attachment) => ids.has(attachment.id));
+    // The message has them before the composer drops them, so no write leaves them out.
+    putUnsent(store.conversationState.unsentMessagesBySession, key, {
+      id: messageId,
+      text: textInput.trim(),
+      attachments,
+    });
     if (attachments.length > 0) {
       await setComposerAttachments(
         store,
@@ -872,16 +881,21 @@ async function editFailedMessage(
   await store.initialize();
   if (!sessionRef || !store.sessionFromState(sessionRef)) return store.emit();
   const key = sessionKey(sessionRef);
-  const failed = store.failedMessages.find(key, messageId);
-  if (!failed || sentMessagesOf(store).has(sessionRef, messageId)) return store.emit();
+  const unsent = store.conversationState.unsentMessagesBySession;
+  const failed = findUnsent(unsent, key, messageId);
+  if (failed?.reason === undefined || sentMessagesOf(store).has(sessionRef, messageId)) {
+    return store.emit();
+  }
   const ids = new Set(failed.attachments.map((attachment) => attachment.id));
   const composer = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
-  // The composer has the attachments before the message is dropped, so a quit loses nothing.
-  await setComposerAttachments(store, sessionRef, [
-    ...failed.attachments,
-    ...composer.filter((attachment) => !ids.has(attachment.id)),
-  ]);
-  await store.failedMessages.remove(key, messageId);
+  const next = [...failed.attachments, ...composer.filter((attachment) => !ids.has(attachment.id))];
+  if (next.length > 0) {
+    store.conversationState.composerAttachmentsBySession.set(key, cloneComposerAttachments(next));
+  }
+  dropUnsent(unsent, key, messageId);
+  store.publishComposerAttachments(sessionRef, next);
+  await store.persistUiState();
+  await store.persistComposerAttachments(key, next);
   return store.refreshState({ markSelectedSessionViewed: false });
 }
 
@@ -1040,12 +1054,13 @@ async function sendComposerSubmit(
   /** Keeps the message with its reason, and takes what it was sent from out of the composer. */
   const failMessage = async (id: string, error: unknown): Promise<DesktopAppState> => {
     const reason = describeStoreError(error);
-    await store.failedMessages.save(key, {
+    putUnsent(store.conversationState.unsentMessagesBySession, key, {
       id,
       text,
       reason,
       attachments: cloneComposerAttachments(attachments),
     });
+    let composerLeft: readonly ComposerAttachment[] | undefined;
     if (!retry) {
       // Only the draft it was sent from goes: a lost process may have handed queued messages back.
       const draft = store.conversationState.composerDraftsBySession.get(key)?.trim();
@@ -1055,12 +1070,21 @@ async function sendComposerSubmit(
       const sentIds = new Set(attachments.map((attachment) => attachment.id));
       const composer = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
       if (composer.some((attachment) => sentIds.has(attachment.id))) {
-        await setComposerAttachments(
-          store,
-          sessionRef,
-          composer.filter((attachment) => !sentIds.has(attachment.id)),
-        );
+        composerLeft = composer.filter((attachment) => !sentIds.has(attachment.id));
+        if (composerLeft.length > 0) {
+          store.conversationState.composerAttachmentsBySession.set(key, [...composerLeft]);
+        } else {
+          store.conversationState.composerAttachmentsBySession.delete(key);
+        }
+        store.publishComposerAttachments(sessionRef, composerLeft);
       }
+    }
+    try {
+      await store.persistUiState();
+      if (composerLeft) await store.persistComposerAttachments(key, composerLeft);
+    } catch (saveError) {
+      // The message stays in memory; the next save or the quit writes it.
+      console.error("[main] saving the failed message failed", saveError);
     }
     attempt.failed(reason);
     return store.refreshState({ markSelectedSessionViewed: false });
@@ -1182,11 +1206,23 @@ async function sendComposerSubmit(
   const markTaken = () => {
     taken = true;
     attempt.taken();
-    if (retry && options.messageId) {
-      void store.failedMessages.remove(key, options.messageId).catch((error: unknown) => {
-        console.error("[main] dropping the sent failed message failed", error);
+    if (options.messageId) {
+      void store.unsentMessageTaken(sessionRef, options.messageId).catch((error: unknown) => {
+        console.error("[main] dropping the sent message's saved copy failed", error);
       });
     }
+  };
+  /** Called in the same tick the draft goes, so one write has the text in one place or the other. */
+  const holdUnsent = () => {
+    if (failedId === undefined || editingState || shell || resolvedRuntimeSlashCommand) return;
+    putUnsent(store.conversationState.unsentMessagesBySession, key, {
+      id: failedId,
+      text,
+      attachments: cloneComposerAttachments(attachments),
+    });
+    void store.persistUiState().catch((error: unknown) => {
+      console.error("[main] saving the message being sent failed", error);
+    });
   };
   try {
     if (resolvedRuntimeSlashCommand) {
@@ -1261,6 +1297,7 @@ async function sendComposerSubmit(
         if (!keepsComposer) {
           store.conversationState.composerDraftsBySession.delete(key);
           draftCleared = true;
+          holdUnsent();
           if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
           store.setQueuedComposerEditState(sessionRef, undefined);
         }
@@ -1322,6 +1359,7 @@ async function sendComposerSubmit(
         await sendMessageToSession(store, sessionRef, text, attachments, {
           onDraftCleared: () => {
             draftCleared = true;
+            holdUnsent();
           },
           restoresArchived,
           keepsComposer,

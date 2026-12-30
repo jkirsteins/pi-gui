@@ -167,7 +167,14 @@ import type {
   LegacyPersistedUiState,
   PersistedUiState,
 } from "../persistence/app-store-persistence";
-import { FailedMessageStore } from "../persistence/failed-message-store";
+import {
+  attachmentsToSave,
+  CLOSED_BEFORE_SENT_REASON,
+  dropUnsent,
+  failedMessagesOf,
+  findUnsent,
+  toSavedUnsent,
+} from "../conversation/unsent-messages";
 import { AttachmentStore } from "../persistence/attachment-store";
 import { UiStatePersistence } from "../persistence/ui-state-persistence";
 import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
@@ -592,7 +599,8 @@ export class DesktopAppStore {
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
-  private readonly failedMessageStore: FailedMessageStore;
+  /** The threads whose composer attachments are in memory; the file is not read again. */
+  private readonly composerAttachmentsRead = new Set<string>();
   private readonly uiStatePersistence: UiStatePersistence;
   private readonly workspaceIcons: WorkspaceIconOwner;
   private readonly pullRequests: PullRequestOwner;
@@ -858,7 +866,6 @@ export class DesktopAppStore {
       },
     );
     this.attachmentStore = new AttachmentStore(options.userDataDir);
-    this.failedMessageStore = new FailedMessageStore(options.userDataDir);
     this.uiStatePersistence = new UiStatePersistence(options.userDataDir, () => ({
       uiState: this.uiStatePayload(),
       children:
@@ -951,6 +958,7 @@ export class DesktopAppStore {
         activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
         composerAttachmentsBySession: this.sessionState.composerAttachmentsBySession,
         composerDraftsBySession: this.sessionState.composerDraftsBySession,
+        unsentMessagesBySession: this.sessionState.unsentMessagesBySession,
         endedComposerEditsBySession: this.sessionState.endedComposerEditsBySession,
         loadedTranscriptKeys: this.sessionState.loadedTranscriptKeys,
         sessionCommandsBySession: this.sessionState.sessionCommandsBySession,
@@ -1071,7 +1079,8 @@ export class DesktopAppStore {
       clearExtensionUiForSession: (sessionRef) => this.clearExtensionUiForSession(sessionRef),
       persistComposerAttachments: (key, attachments) =>
         this.persistComposerAttachments(key, attachments),
-      failedMessages: this.failedMessageStore,
+      persistUiState: () => this.persistUiState(),
+      unsentMessageTaken: (sessionRef, messageId) => this.unsentMessageTaken(sessionRef, messageId),
       schedulePersistUiState: () => this.schedulePersistUiState(),
       recordUserMessageRecency: (sessionRef) => this.recordUserMessageRecency(sessionRef),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
@@ -4487,8 +4496,9 @@ export class DesktopAppStore {
       this.emit();
       return;
     }
+    let droppedUnsent: readonly string[] = [];
     try {
-      await this.failedMessageStore.load();
+      droppedUnsent = await this.restoreUnsentMessages(persisted.unsentMessagesBySession ?? {});
       const skippedSavedAttachments = await this.validatePersistedAttachments();
       if (skippedSavedAttachments > 0) {
         startupDiagnostics.push({
@@ -4543,6 +4553,7 @@ export class DesktopAppStore {
       return;
     }
     this.uiStatePersistence.markReady();
+    await this.saveWithoutSentMessages(droppedUnsent);
     await this.workspaceIcons.initialize();
     await this.pullRequests.initialize();
     await this.scriptRuns.initialize();
@@ -4891,6 +4902,81 @@ export class DesktopAppStore {
     return skippedCounts.reduce((total, count) => total + count, 0);
   }
 
+  /**
+   * A message the session file has was sent; every other one failed. Gives the threads that
+   * lost one, whose saved files still have it.
+   */
+  private async restoreUnsentMessages(
+    saved: NonNullable<PersistedUiState["unsentMessagesBySession"]>,
+  ): Promise<string[]> {
+    const { sessions } = await this.catalogStore.sessions.listSessions();
+    const refs = new Map(sessions.map((entry) => [sessionKey(entry.sessionRef), entry.sessionRef]));
+    const dropped: string[] = [];
+    for (const [key, messages] of Object.entries(saved)) {
+      let sent: ReadonlySet<string> = new Set();
+      try {
+        const ref = refs.get(key);
+        const file = ref && (await this.catalogStore.getSessionFile(ref));
+        if (file) sent = await savedMessageIds(file);
+      } catch (error) {
+        console.warn("[app-store] reading the saved messages failed", error);
+      }
+      const attachments = quarantinePersistedComposerAttachments(
+        cloneComposerAttachments((await this.attachmentStore.read(key)) ?? []),
+      ).kept;
+      const byId = new Map(attachments.map((attachment) => [attachment.id, attachment]));
+      const kept = messages
+        .filter((message) => !sent.has(message.id))
+        .map(({ id, text, reason, attachmentIds }) => ({
+          id,
+          text,
+          reason: reason ?? CLOSED_BEFORE_SENT_REASON,
+          attachments: attachmentIds.flatMap((attachmentId) => byId.get(attachmentId) ?? []),
+        }));
+      if (kept.length > 0) this.sessionState.unsentMessagesBySession.set(key, kept);
+      if (kept.length < messages.length) dropped.push(key);
+      const held = new Set(messages.flatMap((message) => message.attachmentIds));
+      this.sessionState.composerAttachmentsBySession.set(
+        key,
+        attachments.filter((attachment) => !held.has(attachment.id)),
+      );
+      this.composerAttachmentsRead.add(key);
+    }
+    return dropped;
+  }
+
+  private async saveWithoutSentMessages(keys: readonly string[]): Promise<void> {
+    try {
+      // Also writes the reasons the start gave to the messages that were on their way.
+      if (this.sessionState.unsentMessagesBySession.size > 0 || keys.length > 0) {
+        await this.persistUiState();
+      }
+      for (const key of keys) {
+        await this.persistComposerAttachments(
+          key,
+          this.sessionState.composerAttachmentsBySession.get(key) ?? [],
+        );
+      }
+    } catch (error) {
+      console.error("[app-store] saving the unsent messages failed", error);
+    }
+  }
+
+  private async unsentMessageTaken(sessionRef: SessionRef, messageId: string): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const unsent = this.sessionState.unsentMessagesBySession;
+    if (!findUnsent(unsent, key, messageId)) return;
+    if (!this.composerAttachmentsRead.has(key)) {
+      await this.ensureComposerAttachmentsLoaded(sessionRef);
+    }
+    if (!dropUnsent(unsent, key, messageId)) return;
+    await this.persistUiState();
+    await this.persistComposerAttachments(
+      key,
+      this.sessionState.composerAttachmentsBySession.get(key) ?? [],
+    );
+  }
+
   private async validatePersistedAttachments(): Promise<number> {
     const keys = await this.attachmentStore.listKeys();
     const skippedCounts = await Promise.all(
@@ -5235,7 +5321,6 @@ export class DesktopAppStore {
     }
     this.pruneOrphanedUiState(activeKeys, persistedUiChanged);
     await this.pruneOrphanedAttachmentFiles(activeKeys);
-    await this.failedMessageStore.prune(activeKeys);
   }
 
   /** Drop ui-state entries for sessions that no longer exist in the catalog. */
@@ -5597,18 +5682,30 @@ export class DesktopAppStore {
 
   private async ensureComposerAttachmentsLoaded(sessionRef: SessionRef): Promise<void> {
     const key = sessionKey(sessionRef);
-    if (this.sessionState.composerAttachmentsBySession.has(key)) {
+    if (
+      this.composerAttachmentsRead.has(key) ||
+      this.sessionState.composerAttachmentsBySession.has(key)
+    ) {
       return;
     }
 
     const attachments = await this.attachmentStore.read(key);
-    if (attachments === undefined) {
+    if (attachments === undefined || this.sessionState.composerAttachmentsBySession.has(key)) {
       return;
     }
     const quarantined = quarantinePersistedComposerAttachments(
       cloneComposerAttachments(attachments),
     );
-    this.sessionState.composerAttachmentsBySession.set(key, quarantined.kept);
+    const held = new Set(
+      (this.sessionState.unsentMessagesBySession.get(key) ?? []).flatMap((message) =>
+        message.attachments.map((attachment) => attachment.id),
+      ),
+    );
+    this.sessionState.composerAttachmentsBySession.set(
+      key,
+      quarantined.kept.filter((attachment) => !held.has(attachment.id)),
+    );
+    this.composerAttachmentsRead.add(key);
   }
 
   private async ensureRuntimeLoaded(
@@ -7172,6 +7269,7 @@ export class DesktopAppStore {
           : this.state.activeView,
       composerDraft: this.state.composerDraft || undefined,
       composerDraftsBySession: mapToRecord(this.sessionState.composerDraftsBySession),
+      unsentMessagesBySession: toSavedUnsent(this.sessionState.unsentMessagesBySession),
       extensionCommandCompatibilityByWorkspace: serializeCompatibilityByWorkspace(
         this.extensionCommandCompatibilityByWorkspace,
       ),
@@ -7222,7 +7320,14 @@ export class DesktopAppStore {
     key: string,
     attachments: readonly ComposerAttachment[],
   ): Promise<void> {
-    await this.attachmentStore.write(key, cloneComposerAttachments(attachments));
+    this.composerAttachmentsRead.add(key);
+    await this.attachmentStore.write(
+      key,
+      attachmentsToSave(
+        cloneComposerAttachments(attachments),
+        this.sessionState.unsentMessagesBySession.get(key),
+      ),
+    );
     this.schedulePersistUiState();
   }
 
@@ -8384,7 +8489,8 @@ export class DesktopAppStore {
     selectedSessionId: string,
   ): DesktopAppState["failedMessages"] {
     if (!selectedWorkspaceId || !selectedSessionId) return [];
-    return this.failedMessageStore.list(
+    return failedMessagesOf(
+      this.sessionState.unsentMessagesBySession,
       sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }),
     );
   }

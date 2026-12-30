@@ -63,7 +63,6 @@ const durableStateOwners = [
       "apps/desktop/electron/persistence/ui-state-file.ts",
       "apps/desktop/electron/persistence/attachment-store.ts",
       orchestrationChildStore,
-      "apps/desktop/electron/persistence/failed-message-store.ts",
       "apps/desktop/electron/scheduled-tasks/scheduled-task-store.ts",
       "apps/desktop/electron/workflows/workflow-store.ts",
       "apps/desktop/electron/merge-queue/merge-queue-store.ts",

@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { desktopIpc } from "../../contracts/ipc";
 import {
@@ -105,6 +105,90 @@ test("a held message shows at once and the confirmed one takes its place", async
         };
       }),
     ).toEqual({ sameElement: true, counts: [1], aboveReply: true });
+  } finally {
+    await harness.close();
+    await model.close();
+  }
+});
+
+/** The attachment ids in each saved attachment file, backups included. */
+async function savedAttachmentIds(userDataDir: string): Promise<string[]> {
+  const directory = join(userDataDir, "attachments");
+  const ids: string[] = [];
+  for (const file of await readdir(directory)) {
+    const saved = JSON.parse(await readFile(join(directory, file), "utf8")) as { id: string }[];
+    ids.push(...saved.map((attachment) => attachment.id));
+  }
+  return ids;
+}
+
+/** Main hands each send on, and the pi process never gets it. */
+async function holdSends(harness: DesktopHarness): Promise<void> {
+  await harness.electronApp.evaluate((_electron, entry) => {
+    const { createRequire } = process.getBuiltinModule("module");
+    const { RuntimeClient: Client } = createRequire(entry)("@pi-gui/pi-sdk-driver") as {
+      RuntimeClient: {
+        prototype: { request: (method: string, ...rest: unknown[]) => Promise<unknown> };
+      };
+    };
+    const forward = Client.prototype.request;
+    Client.prototype.request = function (this: unknown, method: string, ...rest: unknown[]) {
+      return method === "sendUserMessage"
+        ? new Promise(() => undefined)
+        : forward.call(this, method, ...rest);
+    };
+  }, resolve("apps/desktop/out/main/main.js"));
+}
+
+test("a message and its image survive a killed app", async () => {
+  test.setTimeout(150_000);
+  const userDataDir = await makeUserDataDir();
+  const model = await startScriptedOpenAiServer(() => ({ text: "Reply done" }));
+  const agentDir = await seedScriptedModelAgentDir(userDataDir, model.baseUrl);
+  const options = {
+    ...env,
+    agentDir,
+    initialWorkspaces: [await makeWorkspace("sent-killed")],
+  };
+  let harness = await launchDesktop(userDataDir, options);
+  try {
+    let window = await harness.firstWindow();
+    await createNamedThread(window, "Killed send");
+    await holdSends(harness);
+    await pasteTinyPng(window);
+    await expect(window.locator(".composer-attachment")).toHaveCount(1);
+    await window.getByTestId("composer").fill("cut off");
+    await window.getByTestId("send").click();
+    await expect(userRows(window, "cut off")).toHaveCount(1);
+    await expect
+      .poll(async () => readFile(join(userDataDir, "ui-state.json"), "utf8"))
+      .toContain('"cut off"');
+
+    const pid = harness.electronApp.process().pid!;
+    process.kill(-pid, "SIGKILL");
+    await harness.close().catch(() => undefined);
+    harness = await launchDesktop(userDataDir, options);
+    window = await harness.firstWindow();
+    await selectSession(window, "Killed send");
+    await expect(window.getByTestId("send-status")).toContainText(
+      "pi-gui closed before the message was sent.",
+    );
+    await expect(userRows(window, "cut off")).toHaveCount(1);
+    await expect(userRows(window, "cut off").locator("img")).toHaveCount(1);
+    await expect(window.getByTestId("composer")).toHaveValue("");
+    await expect(window.locator(".composer-attachment")).toHaveCount(0);
+
+    await window.getByRole("button", { name: "Retry" }).click();
+    await expect(
+      window.locator(".timeline-item--assistant", { hasText: "Reply done" }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(userRows(window, "cut off")).toHaveCount(1);
+    await expect(window.getByTestId("send-status")).toHaveCount(0);
+    const saved = (await savedUserMessages(agentDir)).filter((message) =>
+      message.includes("cut off"),
+    );
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toContain('"type":"image"');
   } finally {
     await harness.close();
     await model.close();
