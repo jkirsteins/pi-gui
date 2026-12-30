@@ -148,13 +148,11 @@ The checks leave out these things, and the user accepts them as a risk:
 - Messages from schedules. They use the same delivery function as messages from other threads.
 - The look of the message, and the phone.
 
-Review fix round 1 adds eight driver tests (see below). They are regression tests, not scenario checks. The desktop side of finding 4 has no test of its own: the driver test proves that the stop stays in the live snapshot, which is what the desktop reads.
-
-Review fix round 2 adds four more driver tests. They are also regression tests.
-
 ## Review fix round 1
 
 Review of `ba5b6f78a`. All six findings are accepted. The six tests in the table failed on `ba5b6f78a` and passed with a prototype of the fix. The six cases of the reviewer also passed with the prototype.
+
+Review fix round 1 adds eight driver tests (see below). They are regression tests, not scenario checks. The desktop side of finding 4 has no test of its own: the driver test proves that the stop stays in the live snapshot, which is what the desktop reads.
 
 The findings come from one weak rule: the stop was a field of the billing choice. So it was written with an old choice, followed the branch, and was checked only where the choice is checked. The corrected rule: **the stop belongs to the thread. It is saved apart from the billing choice, blocks every request, and only a user message or a changed pick clears it.**
 
@@ -191,6 +189,8 @@ A command of an extension that starts a turn on a stopped thread fails with the 
 ## Review fix round 2
 
 Review of `5355c1e91`. All three findings are accepted. Each case of the reviewer failed there and passes with a prototype of the fix.
+
+Review fix round 2 adds four more driver tests. They are also regression tests.
 
 They have one cause: the wrapper sat on `streamSimple`, the entry of a request. At that point the credential is not read, the model can still be virtual, and the request leaves only later. The corrected rule: **a request is checked against the stop until it leaves, and its reply is checked with the type its credential was read for, once, for the provider that is really called.** The layer is `prepareRequest`, plus `fetch` for each attempt. Decision 2 has the exact rule. It replaces the wrapper of round 1.
 
