@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-30T00:50:07Z'
+updated_date: '2026-12-30T02:00:18Z'
 labels:
   - desktop
   - testing
@@ -165,4 +165,27 @@ Method: a slow app quit (TASK-466) makes the test helper throw, and that error h
 2026-12-30 from TASK-473.33, limit of the lists above: that task did not run every core file. 39 core files that use their own model list or their own agent folder were not run, so nobody knows if they pass on jk today. The lists of failures are therefore not complete.
 
 2026-12-30 from TASK-473.19 (PR #310): new-thread-start "a start that fails after New thread was reopened..." failed on unchanged jk (de7e6a931) and in some runs of the branch, and passed in the last branch run. Cause not found; the machine load was several hundred.
+
+2026-12-30 from TASK-473.33: the 39 core files that the note above calls "not run" were now run on commit 79efa467f with the test model repair (291 tests, 276 passed, 15 failed). This replaces that note. No cause was tested, except that the missing GPT-5 is ruled out for the tests that fail every time.
+
+Fail every time, also alone and also without the repair:
+
+| File and line | Test | What it shows |
+| --- | --- | --- |
+| archived-schedules-removed:92 | "archive_child_threads deletes the archived child's schedules" | "Cannot bind a scheduled task to an archived thread." |
+| babysitter-merge-refresh:28 | "a babysitter wake-up makes the idle lead Ready and offers the merge card" | the title stays "[CI] Ship it" |
+| lag-probe:185 | "a block during startup is attributed to its startup section" | 0 ms, at least 300 expected |
+| question-card-reply:122 | "a reply answers the question when the app shows the thread idle" | no "blue" button |
+| remote-api:465 (already noted above) | "a phone archives a thread with the thread it started and is refused an unknown or archived thread" | the window shows "threads", not "new-thread" |
+| session-lease:46 | "a thread's lease is held by its runtime process and blocks a second pi-gui" | the "open in another pi instance" error is missing |
+| shared-mcp-servers:349 | "a per-project server runs once per project with worktrees included" | no "Continue without the lifecycle" button |
+| shared-mcp-servers:834 | "a thread's backlog tools run the bundled backlog" | no task_list result reaches the model |
+| task-summary:497 | "unknown and none look different" | one task or stage row, none expected |
+
+epic-workflow:1136 (TASK-522) and runtime-process:1294 (noted above) also fail every time.
+
+Fail in some runs:
+- runtime-process:1599 "a thread message held by Stop goes with the next run after a crash": the held message is not in the next request. Failed 2 times, then passed 15 of 15 with the repair; passed 16 of 16 without it.
+- Failed once with 2 parallel workers, passed alone: child-completion-notice:397, disk-space:483, thread-pause:975.
+- tree-command "opens /tree from the composer, navigates branches, and blocks it on the new-thread surface": app fault, TASK-473.35.
 <!-- SECTION:NOTES:END -->
