@@ -73,7 +73,7 @@ The message SHALL name the silent work, each thread with its id and when it last
 - **WHEN** the message text is built for a subtask "TASK-2" whose lead last wrote 50 minutes ago and whose implementer never wrote, and the lead's prompt and the workflow thread's instructions are read
 - **THEN** the message contains "TASK-2", both threads' labels and ids, "50 minutes ago" and "has not written yet"; and the message, the lead's prompt and the workflow instructions each contain "may be a false alarm", "read_thread" and "do nothing"
 
-### Requirement: The running app reports and marks a stuck worker
+### Requirement: The running app reports and marks silent work
 
 In the running app the message SHALL arrive as a thread message from pi-gui, SHALL start a run when the recipient is idle, and SHALL leave the recipient's composer draft alone.
 
@@ -81,3 +81,8 @@ In the running app the message SHALL arrive as a thread message from pi-gui, SHA
 
 - **WHEN** in the desktop app an idle lead has the draft "half a thought", its helper runs a bash command that does not end, another thread is selected, and the check is run for every minute of the next 150 minutes through the test hook; and then the command ends, the helper's run ends and the check is run once more
 - **THEN** the lead's transcript holds two messages from pi-gui that name the helper, the lead has answered with a run, its draft is still "half a thought", the notification log holds exactly one entry with "Task stalled", and the lead's row has `data-sidebar-indicator="stalled"`; and after the last check the row has no stalled mark
+
+#### Scenario: A silent workflow subtask is reported in the running app
+
+- **WHEN** in the desktop app a workflow runs the subtask TASK-1.2, whose lead has an open card, another thread is selected, and the check is run for every minute of the next 200 minutes through the test hook; and then the user answers the card, the lead's run ends, the other thread is selected again, and the check is run for every minute of the 150 minutes after that
+- **THEN** after the first 200 minutes the workflow thread has no silence message; after the next 150 minutes the workflow thread's transcript holds two messages from pi-gui that name TASK-1.2 and its lead, the lead's transcript holds none, the notification log holds exactly one entry with "Task stalled" and its thread is the workflow thread, and the lead's row has `data-sidebar-indicator="stalled"`

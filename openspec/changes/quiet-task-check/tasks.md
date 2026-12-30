@@ -24,8 +24,9 @@
 ## 5. The running app (Decisions 2, 4 and 10)
 
 - [ ] 5.1 Write `apps/desktop/tests/core/silence-watch.spec.ts` with `startStopWorkRig`, `makeLifecycleTaskWorktree`, `createChild` and `blockingCommand` from `apps/desktop/tests/helpers/stop-work-rig.ts`, and `PI_APP_NOTIFICATION_LOG_PATH`. Add the hook of Decision 10 and its helper. Add a `test:core:silence-watch` script to `apps/desktop/package.json`, like the one of `thread-activity-line`. See the test fail.
-- [ ] 5.2 Wire the host in `app-store.ts` and `main.ts` as Decisions 2, 4 and 5 say. Run the scenario.
-- [ ] 5.3 Look at a screenshot of the stalled mark on the row and on the pill, in light and dark mode.
+- [ ] 5.2 In `apps/desktop/tests/core/epic-workflow.spec.ts`, write "a silent workflow subtask is reported in the running app". Its setup is in that file: `setup({ storeTool: true, notificationLogPath })`, `approveWorkflow`, `expandWorkflow` and `leadOf`. Wait for the card "About: Which store?", then select another thread with `createNamedThread`. To answer, select the workflow thread and pick "Pick Disk" with `answerCard`. Go on with the check from the time of the last one. In the notification log, count only the entries with "Task stalled". See the test fail.
+- [ ] 5.3 Wire the host in `app-store.ts` and `main.ts` as Decisions 2, 4 and 5 say. Run both scenarios.
+- [ ] 5.4 Look at a screenshot of the stalled mark on the row and on the pill, in light and dark mode.
 
 ## 6. Finish
 
@@ -65,9 +66,10 @@
 
 - The message and both instructions ask for a check: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/silence-watch.spec.ts --grep "the message and both instructions ask for a check"`
 
-#### The running app reports and marks a stuck worker
+#### The running app reports and marks silent work
 
 - A worker stuck in a command is reported in the running app: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/silence-watch.spec.ts --grep "a worker stuck in a command is reported in the running app"`
+- A silent workflow subtask is reported in the running app: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/epic-workflow.spec.ts --grep "a silent workflow subtask is reported in the running app"`
 
 ### desktop-notifications
 

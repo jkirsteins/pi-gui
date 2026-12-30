@@ -14,6 +14,8 @@
 | How often would it have fired? | Of 150 past subtasks, 97 have 190 gaps over 45 minutes. 136 gaps have a question entry inside, so an open card probably explains them. For the other 54 the cause was not checked. A pause, a closed app or a sleeping Mac can explain some of them, so 54 is an upper estimate for this group. | Same spike |
 | Does a sleeping PR Babysitter cause messages? | Not in a regular task: its run has ended and its report was sent, so it is not in the middle of its work. In a workflow subtask, 3 of 223 sleeps were over 45 minutes. That is accepted as a rare false alarm. | Same spikes, and `checkChildNotice` |
 | Can main find the file of a thread that is not loaded? | Yes, from the catalog in the main process (`sessionFilePath`, or the catalog's session file entry). Do not use `driver.getSessionFilePath`: it asks the runtime process, which can be the stuck part. | Read, and the spike used the same data |
+| Does a restart write entries that look like activity? | No. In the pi library, `appendMessage` is called only from `agent-session.js`: for a live message event (line 873) and for a bash command of the user (lines 3401 and 3429). Nothing writes a tool result when a session is loaded. | Read by the lead, calls confirmed with grep |
+| Can a core test make a real subtask silent, with and without a card? | Yes. With `setup({ storeTool: true })` in `epic-workflow.spec.ts`, the lead of TASK-1.2 has one entry in `pendingDialogs` while its card is open, also when another thread is selected. After the answer the lead is idle, has no dialog, and its node keeps the status "running" after a workflow tick. The lead has its own sidebar row under the workflow. The notification log records the target thread. | Spike test on the built app, in a copy in the scratch folder. It passed in 30 seconds |
 | Does delivery wait for the recipient's run? | No. `deliverBackgroundInstruction` with `alwaysQueue` returns once the message is queued. The workflow owner already uses it this way. It does not touch the draft. | Read |
 
 ## Decisions
@@ -136,7 +138,7 @@ The workflow text is a template string, so it has no backticks around `read_thre
 
 ### 10. Test hook
 
-`checkSilence(at)` in `__PI_APP_TEST_HOOKS` calls the store with a given time. Its first call stops the timed checks for that app, so that the real clock and the given one do not mix. A helper in `electron-app.ts` calls it in one-minute steps.
+`checkSilence(at)` in `__PI_APP_TEST_HOOKS` calls the store with a given time. Its first call stops the timed checks for that app, so that the real clock and the given one do not mix. A helper in `electron-app.ts` calls it in one-minute steps. Within one test the given time only goes forward, with no gap, because a gap of more than 5 minutes starts the 10-minute pause of Decision 4.
 
 ## Risks / Trade-offs
 
@@ -148,7 +150,7 @@ The workflow text is a template string, so it has no backticks around `read_thre
 
 ## Size
 
-The change has 16 scenarios. Four of them are unchanged copies, because OpenSpec needs the whole requirement when its text changes. The 12 new ones cover one rule. The message, the count, the notification and the mark depend on the same record, so a split gives no slice that is useful alone. Keep one change.
+The change has 17 scenarios. Four of them are unchanged copies, because OpenSpec needs the whole requirement when its text changes. The 13 new ones cover one rule. The message, the count, the notification and the mark depend on the same record, so a split gives no slice that is useful alone. Keep one change.
 
 ## Review bar
 
@@ -160,11 +162,12 @@ The checks prove:
 - The notification's target and its three exceptions.
 - The place of the mark in the order.
 - In the running app, for a regular task: a helper in a command that hangs gives the messages, one notification and the mark, and the mark goes away.
+- In the running app, for a workflow subtask: an open card on the lead keeps the watch quiet. After the answer, the workflow thread gets the messages and is the target of the one notification, the lead gets no message, and the lead's row gets the mark.
 
 The checks leave out:
 
 - Whether a model follows the instructions. Only the text is checked.
 - A real 45 minutes, a real sleep of the Mac and the 60-second timer.
-- A workflow subtask in the running app. The unit tests cover the rule. The host wiring for it is read in review.
-- The four waits in the running app. The host wiring for them is read in review.
+- An MCP sign-in, a pause and the merge queue in the running app. The unit tests cover the rule. The host wiring for these three waits is read in review.
+- A worker or helper inside a workflow subtask in the running app. The unit tests cover the group.
 - The colour and shape of the mark. The implementer looks at a screenshot in light and dark mode.
