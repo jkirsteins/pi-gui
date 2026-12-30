@@ -307,7 +307,7 @@ fn progress(facts: &ListFacts, routing: Routing<'_>, workflow: &Workflow) -> Str
             && node.lead.as_ref().is_some_and(|lead| {
                 facts.dialogs.get(&lead.key()).is_some_and(|open| {
                     open.iter()
-                        .any(|&dialog| !crate::thread_cards::goes_to_entry_agent(dialog, &values))
+                        .any(|&dialog| !crate::thread_cards::entry_agent_decides(dialog, &values))
                 })
             });
         workflow_order::node_kind(&node.node, &nodes, lead_waits)

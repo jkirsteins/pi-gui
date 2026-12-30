@@ -510,7 +510,7 @@ const INHERITED_APP_ENV_VARS = [
   "PI_REASONING_LEVEL",
 ] as const;
 
-function buildDesktopLaunchEnv(
+export function buildDesktopLaunchEnv(
   userDataDir: string,
   agentDir: string,
   options: LaunchDesktopOptions,
@@ -728,6 +728,7 @@ export async function seedAgentDir(
     )}\n`,
     "utf8",
   );
+  await seedGpt5Model(agentDir);
 }
 
 /** Puts "openai/gpt-5", which `seedAgentDir` names and pi's catalog no longer has, back. */

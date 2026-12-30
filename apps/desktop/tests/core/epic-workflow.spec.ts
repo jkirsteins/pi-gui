@@ -29,7 +29,10 @@ import { existsSync } from "node:fs";
 import { readOptionalLog } from "../helpers/notification-events";
 import { setSessionVisibilityOverride } from "../helpers/session-event-test-helpers";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
-import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
+import {
+  startScriptedOpenAiServer,
+  type ScriptedChatRequest,
+} from "../helpers/scripted-openai-server";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import {
   allowAwaitingPhone,
@@ -179,6 +182,8 @@ async function setup(
     readonly helperGit?: boolean;
     /** The scripted model has thinking levels, with this default effort. */
     readonly defaultThinkingLevel?: string;
+    /** The workflow agent leaves the cards it is sent unanswered: it puts none to the user. */
+    readonly agentIgnoresCards?: boolean;
   } = {},
 ) {
   const fixture = await createBacklogFixture();
@@ -280,6 +285,42 @@ async function setup(
   let regionAsked = false;
   // A lead may propose a plan only after the user confirmed its understanding of the epic.
   let confirmingUnderstanding = false;
+  /** The question ids of the cards the workflow agent has put to the user. */
+  const putToUser = new Set<string>();
+  /**
+   * The workflow agent's own card for a card it must not decide: "About: <the card's heading>",
+   * with "Pick <option>" for each option of a choice, or "Approve" and "Send back" for a
+   * confirmation. Messages can come several to a turn, so every one not yet handled counts.
+   */
+  const putNext = (request: ScriptedChatRequest) => {
+    if (options.agentIgnoresCards) return undefined;
+    for (const message of request.messages) {
+      if (
+        message.role !== "user" ||
+        !message.content.includes("so the user decides and you do not")
+      )
+        continue;
+      const id = /Question id: (\S+)/.exec(message.content)![1]!;
+      if (putToUser.has(id)) continue;
+      putToUser.add(id);
+      const choices = /^Options: (.*)$/m.exec(message.content)?.[1]?.split(" | ");
+      return {
+        tool: "put_subtask_question_to_user",
+        args: {
+          question_id: id,
+          question: `About: ${/^(?:Question|Card): (.*)$/m.exec(message.content)![1]}`,
+          context: "The lead needs this from you.",
+          options: choices
+            ? choices.map((choice) => ({ label: `Pick ${choice}`, answer: choice }))
+            : [
+                { label: "Approve", answer: "Confirm" },
+                { label: "Send back", answer: "Decline" },
+              ],
+        },
+      };
+    }
+    return undefined;
+  };
   const server = await startScriptedOpenAiServer(async (request) => {
     const last = [...request.messages]
       .reverse()
@@ -295,6 +336,10 @@ async function setup(
         ? { text: "Helper done." }
         : { tool: "bash", args: { command: "git add -f notes.md && echo staged-notes" } };
     if (last?.role === "user" && last.content.includes("HANG_WORKER")) return { hang: true };
+    const put = putNext(request);
+    if (put) return put;
+    if (last?.role === "tool" && last.content.includes("The card is open for the user"))
+      return { text: "I put it to you." };
     if (options.questionGate) {
       if (
         last?.role === "user" &&
@@ -1166,6 +1211,9 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
     ) as { tasks: { id: string; title: string }[] };
     expect(worktreeList.tasks.find((task) => task.id === "TASK-1.2")?.title).toBe("Second");
     const card = s.window.locator("[data-question-card]");
+    // A lead in a task worktree confirms its understanding of the epic before the plan card.
+    await expect(card).toContainText("Does this capture what you want?");
+    await answerCard(s.window, "Yes, that's right", undefined, card);
     await expect(card).toContainText("Run TASK-1 as a workflow?");
     const plan = s.window.locator('[data-testid="question-record"][data-open="true"]');
     await expect(plan.locator("tbody tr")).toHaveCount(2);
@@ -1214,7 +1262,7 @@ async function leadsDecideQuestions(window: Page): Promise<void> {
     .toBe("lead");
 }
 
-test("a lead's question shows to the user in the workflow thread by default", async () => {
+test("a lead's question reaches the user as the workflow lead's own card by default", async () => {
   test.setTimeout(180_000);
   const s = await setup({ questionGate: Promise.resolve() });
   try {
@@ -1223,14 +1271,37 @@ test("a lead's question shows to the user in the workflow thread by default", as
     const card = s.window.locator("[data-question-card]");
     await expect(card).toHaveCount(1, { timeout: 60_000 });
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
-    await expect(card).toContainText("Which database?");
+    await expect(card).toContainText("About: Which database?");
+    // The card holds the heading and the options. Its context shows in the open record.
+    const own = s.window
+      .getByTestId("question-record")
+      .filter({ hasText: "About: Which database?" });
+    await expect(own).toHaveAttribute("data-open", "true");
+    await expect(own).toContainText("The lead needs this from you.");
+    await expect(own).toContainText(
+      'Asked for subtask TASK-1.2 (Second) of the epic workflow for TASK-1. Its own question: "Which database?"',
+    );
+    await expect(own).toContainText('Pick Postgres: "Postgres"');
     const relayed = () =>
       s.server.requests
         .flatMap((request) => request.messages)
-        .some((message) => message.role === "user" && message.content.includes("Question id:"));
-    expect(relayed()).toBe(false);
+        .filter((message) => message.role === "user" && message.content.includes("Question id:"))
+        .map((message) => message.content);
+    expect(new Set(relayed()).size).toBe(1);
+    for (const text of [
+      "Question: Which database?",
+      "Both work.",
+      "Options: Postgres | SQLite",
+      "Intent and scope is set to Ask me for this thread, so the user decides and you do not. Put it to the user with put_subtask_question_to_user and this question id.",
+    ])
+      expect(relayed()[0]).toContain(text);
+    // The workflow lead's turn ended while its card is open.
+    await expect(s.window.locator(".timeline-item--assistant").last()).toContainText(
+      "I put it to you.",
+    );
+    await expect(card).toHaveCount(1);
 
-    await answerCard(s.window, "Postgres", undefined, card);
+    await answerCard(s.window, "Pick Postgres", undefined, card);
     await expect
       .poll(
         () =>
@@ -1238,13 +1309,21 @@ test("a lead's question shows to the user in the workflow thread by default", as
             .flatMap((request) => request.messages)
             .filter((message) => message.role === "tool")
             .map((message) => message.content)
-            .find((text) => text.includes("Postgres")),
+            .find((text) =>
+              text.includes('The workflow thread answered "Which database?" with: Postgres'),
+            ),
         { timeout: 60_000 },
       )
       .toBeTruthy();
     await expect(card).toHaveCount(0);
-    expect(relayed()).toBe(false);
     await expect(s.window.getByTestId("timeline-decision")).toHaveCount(0);
+    const answer = s.window.locator('[data-event-kind="decision"]');
+    await expect(answer).toHaveCount(1);
+    await answer.getByTestId("event-box-toggle").click();
+    for (const text of ["TASK-1.2", "Which database?", "Postgres", "the user"])
+      await expect(answer).toContainText(text);
+    await expect(own.getByTestId("question-record-outcome")).toHaveText("Pick Postgres");
+    await expect(own.getByTestId("question-record-subtask")).toHaveText("TASK-1.2 Second");
   } finally {
     await s.harness.close();
     await s.server.close();
@@ -1429,7 +1508,7 @@ test("stop on a workflow thread ends a lead that waits on a question", async () 
     await s.window.evaluate(async (target) => {
       await globalThis.window.piApp?.selectSession(target);
     }, workflowRef);
-    await expect(s.window.locator("[data-question-card]")).toContainText("Which store?", {
+    await expect(s.window.locator("[data-question-card]")).toContainText("About: Which store?", {
       timeout: 60_000,
     });
     await s.window.evaluate(() => {
@@ -1456,7 +1535,7 @@ test("stop on a workflow thread ends a lead that waits on a question", async () 
   }
 });
 
-test("a lead's cards are answered in the workflow thread", async () => {
+test("a lead's cards reach the user through the workflow lead, and its text prompt shows as it is", async () => {
   test.setTimeout(180_000);
   const s = await setup({ noEdges: true, askCards: "mixed" });
   try {
@@ -1474,25 +1553,33 @@ test("a lead's cards are answered in the workflow thread", async () => {
 
     await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
     const card = s.window.locator("[data-question-card]");
-    await expect(card).toHaveCount(1);
-    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
-    await expect(card).toContainText("Approve design: A");
-    await expect(s.window.getByRole("dialog")).toHaveCount(0);
     const records = s.window.getByTestId("question-record");
-    const approval = records.filter({ hasText: "Approve design: A" });
-    await expect(approval).toHaveAttribute("data-open", "true");
+    const approval = records.filter({ hasText: "About: Approve design: A" });
+    const store = records.filter({ hasText: "About: Which store?" });
+    // Both of the workflow lead's own cards are open at once: one does not block the other.
+    await expect(approval).toHaveAttribute("data-open", "true", { timeout: 60_000 });
+    await expect(store).toHaveAttribute("data-open", "true", { timeout: 60_000 });
     await expect(approval.getByTestId("question-record-subtask")).toHaveText("TASK-1.2 Second");
-    await expect(approval.getByRole("tab")).toHaveText(["Proposal", "Design"]);
-    const store = records.filter({ hasText: "Which store?" });
-    await expect(store).toHaveAttribute("data-open", "true");
     await expect(store.getByTestId("question-record-subtask")).toHaveText("TASK-1.3 Third");
-    await answerCard(s.window, "Confirm", undefined, card);
-
+    await expect(records.filter({ hasText: "Which region?" })).toHaveCount(0);
+    // A workflow thread shows one card at a time, the oldest first.
     await expect(card).toHaveCount(1);
-    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.3 Third");
-    await expect(card).toContainText("Which store?");
     await expect(s.window.getByRole("dialog")).toHaveCount(0);
-    await answerCard(s.window, "Disk", undefined, card);
+    const first = (await card.textContent())!.includes("Approve design: A") ? "design" : "store";
+    const answerDesign = async () => {
+      await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+      await expect(card).toContainText("About: Approve design: A");
+      await answerCard(s.window, "Approve", undefined, card);
+    };
+    const answerStore = async () => {
+      await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.3 Third");
+      await expect(card).toContainText("About: Which store?");
+      await answerCard(s.window, "Pick Disk", undefined, card);
+    };
+    await (first === "design" ? answerDesign() : answerStore());
+    await expect(card).toHaveCount(1);
+    await expect(s.window.getByRole("dialog")).toHaveCount(0);
+    await (first === "design" ? answerStore() : answerDesign());
 
     await expect(card).toHaveCount(0);
     const dialog = s.window.getByRole("dialog", { name: "Which region?" });
@@ -1515,26 +1602,20 @@ test("a lead's cards are answered in the workflow thread", async () => {
     await expect(card).toHaveCount(0);
     await expect(s.window.getByRole("dialog")).toHaveCount(0);
 
+    await expect(approval.getByTestId("question-record-outcome")).toHaveText("Approve");
+    await expect(store.getByTestId("question-record-outcome")).toHaveText("Pick Disk");
     const labelled = records.filter({ has: s.window.getByTestId("question-record-subtask") });
     await expect(labelled).toHaveCount(2);
-    await expect(labelled.getByTestId("question-record-outcome")).toHaveText(["Confirm", "Disk"]);
-    await expect(labelled.getByTestId("question-record-subtask")).toHaveText([
-      "TASK-1.2 Second",
-      "TASK-1.3 Third",
-    ]);
-    for (const index of [0, 1])
-      await expect(labelled.nth(index).getByTestId("question-record-toggle")).toHaveAttribute(
-        "aria-expanded",
-        "false",
-      );
-    await labelled.first().getByTestId("question-record-toggle").click();
-    await expect(labelled.first().getByRole("tab")).toHaveText(["Proposal", "Design"]);
+    // The lead's own card, with its tabs, is not copied: it stays in the lead's thread.
+    await expect(records.getByRole("tab")).toHaveCount(0);
 
     await s.window.locator('[data-testid="workflow-row"][data-task-id="TASK-1.2"]').click();
     await expect(s.window.locator(".chat-header__title")).toContainText("TASK-1.2 Second");
     await expect(records).toHaveCount(1);
     await expect(records.getByTestId("question-record-outcome")).toHaveText("Confirm");
     await expect(records.getByTestId("question-record-subtask")).toHaveCount(0);
+    await records.getByTestId("question-record-toggle").click();
+    await expect(records.getByRole("tab")).toHaveText(["Proposal", "Design"]);
   } finally {
     await s.harness.close();
     await s.server.close();
@@ -1574,10 +1655,16 @@ test("a lead thread shows no card and no waiting mark", async () => {
         .split("\n")
         .filter(Boolean)
         .map((line) => JSON.parse(line) as { sessionRef: SessionRef; title: string; body: string });
-    for (const text of ["Approve design: A", "Which region?"])
+    // The confirmation notifies as the workflow lead's own card, the text prompt as it is.
+    for (const text of ["About: Approve design: A", "Which region?"])
       await expect
-        .poll(async () => (await entries()).filter((entry) => entry.body.includes(text)))
+        .poll(async () => (await entries()).filter((entry) => entry.body.includes(text)), {
+          timeout: 60_000,
+        })
         .toHaveLength(1);
+    expect(
+      (await entries()).filter((entry) => entry.body.includes("Approve design: A")),
+    ).toHaveLength(1);
     for (const entry of (await entries()).filter(
       (item) => item.body.includes("Approve design: A") || item.body.includes("Which region?"),
     )) {
@@ -1615,7 +1702,8 @@ test("a lead thread shows no card and no waiting mark", async () => {
 
     const card = s.window.locator("[data-question-card]");
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
-    await answerCard(s.window, "Confirm", undefined, card);
+    await expect(card).toContainText("About: Approve design: A");
+    await answerCard(s.window, "Approve", undefined, card);
     const dialog = s.window.getByRole("dialog", { name: "Which region?" });
     await dialog.getByRole("textbox").fill("eu");
     await dialog.getByTestId("extension-dialog-submit").click();
@@ -2193,8 +2281,11 @@ test("board summary and attention banner", async () => {
       .toBe(lead.sessionId);
     await w.locator(`[data-session-id="${s.workflowRef.sessionId}"]`).click();
     const card = w.locator("[data-question-card]");
-    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
-    await answerCard(w, "The first", undefined, card);
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second", {
+      timeout: 60_000,
+    });
+    await expect(card).toContainText("About: Which one?");
+    await answerCard(w, "Pick The first", undefined, card);
 
     await finishLead(s, "TASK-1.2", "closed");
     await tickWorkflows(s.harness);
@@ -2558,7 +2649,7 @@ test("first open keeps the Workflow tab after a thread switch during restore", a
   }
 });
 
-test("a helper's forced git card in an epic is answered in the workflow thread", async () => {
+test("a helper's forced git card in an epic reaches the user as the workflow lead's own card", async () => {
   test.setTimeout(240_000);
   const s = await setup({ helperGit: true });
   try {
@@ -2598,7 +2689,14 @@ test("a helper's forced git card in an epic is answered in the workflow thread",
     await workflowRow.click();
     const card = s.window.locator("[data-question-card]");
     await expect(card).toHaveCount(1, { timeout: 60_000 });
-    await expect(card).toContainText("Allow a forced git command?");
+    await expect(card).toContainText("About: Allow a forced git command?");
+    await expect(
+      s.window
+        .getByTestId("question-record")
+        .filter({ hasText: "About: Allow a forced git command?" }),
+    ).toContainText(
+      `Asked for the ${await helperTitle()} thread of subtask TASK-1.2 (Second) of the epic workflow for TASK-1.`,
+    );
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
     await expect(card.getByTestId("question-card-from")).toHaveText(await helperTitle());
     await expect(workflowRow).toHaveAttribute("data-sidebar-indicator", "waiting");
@@ -2609,7 +2707,7 @@ test("a helper's forced git card in an epic is answered in the workflow thread",
 
     await workflowRow.click();
     await expect(card).toHaveCount(1);
-    await answerCard(s.window, "Allow once");
+    await answerCard(s.window, "Pick Allow once");
     await expect(card).toHaveCount(0);
     await expect
       .poll(async () => {
@@ -2632,9 +2730,9 @@ test("a helper's forced git card in an epic is answered in the workflow thread",
       .toBe(true);
     const record = s.window
       .getByTestId("question-record")
-      .filter({ hasText: "Allow a forced git command?" });
+      .filter({ hasText: "About: Allow a forced git command?" });
     await expect(record).toHaveCount(1);
-    await expect(record.getByTestId("question-record-outcome")).toHaveText("Allow once");
+    await expect(record.getByTestId("question-record-outcome")).toHaveText("Pick Allow once");
     await expect(record.getByTestId("question-record-subtask")).toHaveText("TASK-1.2 Second");
     await expect(record.getByTestId("question-record-from")).toHaveText(await helperTitle());
   } finally {
@@ -2645,7 +2743,7 @@ test("a helper's forced git card in an epic is answered in the workflow thread",
 
 test.afterEach(stopStartedRelays);
 
-test("the phone gets the record of a subtask card raised after a restart", async () => {
+test("the phone gets the workflow lead's card about a subtask card raised after a restart", async () => {
   test.skip(process.platform !== "darwin", "Phone access runs on macOS only");
   test.setTimeout(300_000);
   const s = await setup({ laterStoreTool: true });
@@ -2692,7 +2790,7 @@ test("the phone gets the record of a subtask card raised after a restart", async
     const hasCard = (message: Message) =>
       carriesState(message) &&
       JSON.stringify((message.content as { cards?: unknown }).cards ?? []).includes(
-        '"heading":"Which store?"',
+        '"heading":"About: Which store?"',
       );
     const hasRecord = (message: Message) => {
       if (!carriesState(message)) return false;
@@ -2705,7 +2803,7 @@ test("the phone gets the record of a subtask card raised after a restart", async
         };
         return (
           item.kind === "question" &&
-          item.text === "Which store?" &&
+          item.text === "About: Which store?" &&
           item.question &&
           !item.question.outcome &&
           item.question.sections?.length === 1

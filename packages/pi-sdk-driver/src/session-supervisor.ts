@@ -1,6 +1,6 @@
 import { missingCredentialMessage } from "@pi-gui/session-driver/billing";
-import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { access, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   getAgentDir,
   ModelRegistry,
@@ -64,6 +64,7 @@ import {
   parseShellCommand,
   QUESTION_RECORD_CUSTOM_TYPE,
   SENT_FROM_CUSTOM_TYPE,
+  cardLinkOf,
   questionOf,
   readThreadMessageDetails,
   restoredAnswerText,
@@ -75,7 +76,6 @@ import type {
   QuestionRecordOutcome,
   QuestionRecordQuestion,
   QuestionRecordSubtask,
-  QuestionRecordWrite,
 } from "@pi-gui/session-driver";
 import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
 import {
@@ -173,7 +173,6 @@ import {
   truncate,
   workspaceToRef,
   type RunOutcome,
-  isQuestionRecordEntry,
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
@@ -574,6 +573,18 @@ interface SkillAdapter {
   readonly sourceInfo?: RuntimeCommandRecord["sourceInfo"];
   readonly filePath?: string;
   readonly source?: string;
+}
+
+/** The thread a card is about, as an entry point's agent names it when it puts that thread's card to the user. */
+function cardOriginOf(opts: unknown): { subtask?: QuestionRecordSubtask; from?: string } {
+  const { subtask, from } = (opts ?? {}) as { subtask?: unknown; from?: unknown };
+  const { taskId, title } = (subtask ?? {}) as { taskId?: unknown; title?: unknown };
+  return {
+    ...(typeof taskId === "string" && taskId && typeof title === "string" && title
+      ? { subtask: { taskId, title } }
+      : {}),
+    ...(typeof from === "string" && from ? { from } : {}),
+  };
 }
 
 function decisionTypeOf(opts: unknown): { decisionType?: string } {
@@ -1200,6 +1211,7 @@ export class SessionSupervisor {
               options: question.options,
               ...(question.askUser ? { askUser: true } : {}),
               ...(question.decisionType ? { decisionType: question.decisionType } : {}),
+              ...cardLinkOf(question),
               restored: true,
             }
           : {
@@ -1278,7 +1290,10 @@ export class SessionSupervisor {
     record.pendingHostUiRequests.delete(requestId);
     record.restoredRequestIds.delete(requestId);
     const outcome = questionOutcome(response);
-    const picked = outcome.type === "picked";
+    // pi-gui sends the pick on a card that passes its answer on to another thread's card. This
+    // thread gets no message for it.
+    const passedOn = question.kind === "select" && question.passOn !== undefined;
+    const picked = outcome.type === "picked" && !passedOn;
     try {
       // An answer keeps the card's mark until its message is in the session.
       this.recordQuestion(
@@ -1293,7 +1308,7 @@ export class SessionSupervisor {
     } catch (error) {
       console.warn("[pi-sdk-driver] question record failed:", error);
     }
-    if (outcome.type === "picked") {
+    if (outcome.type === "picked" && picked) {
       // The answer goes before every message that waited behind the card.
       record.queuedMessages = answersFirst([
         restoredAnswerMessage(requestId, question.title, outcome.option),
@@ -1462,7 +1477,10 @@ export class SessionSupervisor {
     if (!targetLeafId) {
       // Forking before the first user message: start a fresh empty session in the target.
       branchedManager = SessionManager.create(targetWorkspace.path);
-      branchedManager.newSession({ parentSession: sourceFile });
+      branchedManager.newSession({
+        parentSession: sourceFile,
+        ...(options.sessionId ? { id: options.sessionId } : {}),
+      });
     } else if (sameWorkspace) {
       const opened = SessionManager.open(sourceFile);
       const forkedPath = opened.createBranchedSession(targetLeafId);
@@ -1485,6 +1503,9 @@ export class SessionSupervisor {
       }
       await removeIntermediateForkSession(fullForkPath, forkedPath);
       branchedManager = forked;
+    }
+    if (targetLeafId && options.sessionId) {
+      branchedManager = await moveSessionToId(branchedManager, options.sessionId);
     }
 
     const forkConfig = sessionConfigOf(branchedManager);
@@ -1511,7 +1532,13 @@ export class SessionSupervisor {
         : {}),
     };
 
-    const runtime = await this.createAgentSessionRuntimeImpl(createOptions);
+    let runtime: AgentSessionRuntime;
+    try {
+      runtime = await this.createAgentSessionRuntimeImpl(createOptions);
+    } catch (error) {
+      await removeIntermediateForkSession(branchedManager.getSessionFile(), undefined);
+      throw error;
+    }
     const session = runtime.session;
 
     const title = options.title ?? sourceRecord.title;
@@ -2776,50 +2803,6 @@ export class SessionSupervisor {
   }
 
   /**
-   * Writes one half of a question's record into a thread that did not ask it. It never marks
-   * the question open, so the thread is not told to ask it again after a restart.
-   */
-  async appendQuestionRecord(sessionRef: SessionRef, write: QuestionRecordWrite): Promise<void> {
-    const record = await this.ensureRecord(sessionRef);
-    const manager = this.requireSession(record).sessionManager;
-    if ("question" in write) {
-      this.recordQuestion(record, manager, write.requestId, write.question, nowIso(), undefined, {
-        ...(write.subtask ? { subtask: write.subtask } : {}),
-        ...(write.from ? { from: write.from } : {}),
-        markOpen: false,
-      });
-      return;
-    }
-    const asked = manager
-      .getEntries()
-      .map((entry) => (isQuestionRecordEntry(entry) ? entry : undefined))
-      .find(
-        (entry) =>
-          (entry?.data as { requestId?: unknown } | undefined)?.requestId === write.requestId &&
-          (entry?.data as { question?: unknown }).question !== undefined,
-      );
-    if (!asked) return;
-    const data = asked.data as {
-      question: QuestionRecordQuestion;
-      subtask?: QuestionRecordSubtask;
-      from?: string;
-    };
-    this.recordQuestion(
-      record,
-      manager,
-      write.requestId,
-      data.question,
-      asked.timestamp,
-      write.outcome,
-      {
-        ...(data.subtask ? { subtask: data.subtask } : {}),
-        ...(data.from ? { from: data.from } : {}),
-        markOpen: false,
-      },
-    );
-  }
-
-  /**
    * Holds thread messages out of sight until the thread's next run, which carries them after its
    * first message. Nothing is shown, saved or sent until then.
    */
@@ -3795,7 +3778,9 @@ export class SessionSupervisor {
       const question = questionOf(request);
       const replayed = question ? this.takeRestoredAnswer(record, requestId, question) : undefined;
       if (replayed !== undefined) return Promise.resolve(parseResponse(replayed));
-      const recorder = question ? this.questionRecorder(record, requestId, question) : undefined;
+      const recorder = question
+        ? this.questionRecorder(record, requestId, question, cardOriginOf(request))
+        : undefined;
       return new Promise((resolve, reject) => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -3869,6 +3854,8 @@ export class SessionSupervisor {
               ? { askUser: true }
               : {}),
             ...decisionTypeOf(opts),
+            ...cardOriginOf(opts),
+            ...cardLinkOf(opts),
             ...(typeof onNote === "function" ? { takesNote: true } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
@@ -4127,6 +4114,7 @@ export class SessionSupervisor {
     record: ManagedSessionRecord,
     requestId: string,
     question: QuestionRecordQuestion,
+    origin: ReturnType<typeof cardOriginOf>,
   ): { asked(): void; closed(outcome: QuestionRecordOutcome): void } {
     const manager = this.requireSession(record).sessionManager;
     let askedAt = nowIso();
@@ -4136,6 +4124,7 @@ export class SessionSupervisor {
         try {
           askedAt =
             this.recordQuestion(record, manager, requestId, question, askedAt, undefined, {
+              ...origin,
               markOpen: true,
             }) ?? askedAt;
           recorded = true;
@@ -4147,6 +4136,7 @@ export class SessionSupervisor {
         if (!recorded) return;
         try {
           this.recordQuestion(record, manager, requestId, question, askedAt, outcome, {
+            ...origin,
             markOpen: true,
           });
         } catch (error) {
@@ -5242,6 +5232,34 @@ function findBranchEntryForRenderedMessageIndex(
     branchStartIndex = branchIndex + 1;
   }
   return undefined;
+}
+
+/**
+ * pi's `createBranchedSession` always makes its own id, so the branched file is written again under
+ * `sessionId` and the first one is removed.
+ */
+async function moveSessionToId(
+  manager: SessionManager,
+  sessionId: string,
+): Promise<SessionManager> {
+  const header = manager.getHeader()!;
+  const oldFile = manager.getSessionFile()!;
+  const file = join(dirname(oldFile), basename(oldFile).replace(header.id, sessionId));
+  const lines = [{ ...header, id: sessionId }, ...manager.getEntries()]
+    .map((entry) => `${JSON.stringify(entry)}\n`)
+    .join("");
+  try {
+    await writeFile(file, lines, { flag: "wx" });
+  } catch (error) {
+    // A partial write must not stay under the chosen id. With EEXIST the file is not ours.
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      await unlink(file).catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    await removeIntermediateForkSession(oldFile, undefined);
+  }
+  return SessionManager.open(file);
 }
 
 async function removeIntermediateForkSession(

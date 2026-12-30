@@ -93,9 +93,10 @@ pub struct Dialog {
 /// The open cards of every thread that has one, by thread key.
 pub type Dialogs = HashMap<String, Vec<Dialog>>;
 
-/// Whether the entry point's agent answers a card, not the user.
+/// Whether the entry point's agent decides a card itself. Every other card is the user's to
+/// decide: the agent puts an answerable one to the user in its own words.
 #[must_use]
-pub fn goes_to_entry_agent(dialog: Dialog, values: &[Resolved; DECISION_TYPES]) -> bool {
+pub fn entry_agent_decides(dialog: Dialog, values: &[Resolved; DECISION_TYPES]) -> bool {
     dialog.answerable
         && values
             .get(dialog.decision_type)
@@ -114,16 +115,17 @@ pub enum Source {
 /// Where an open card goes besides its own thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Route {
-    /// The thread that shows the copy, or whose agent answers.
+    /// The thread that shows the copy, or whose agent gets the card.
     pub entry: ThreadRef,
-    /// The entry point's agent answers it; the user sees no copy.
+    /// The card goes to the entry point's agent as a message; the user sees no copy. Holds for
+    /// every choice and confirmation.
     pub to_agent: bool,
+    /// The entry point's agent decides it; else it puts the card to the user.
+    pub agent_decides: bool,
     /// The places of the workflow and subtask, set in an epic.
     pub subtask: Option<(usize, usize)>,
     /// The raising thread, set for a card of a thread under a lead.
     pub from: Option<Source>,
-    /// The entry point's own `ask_user` still shows a card.
-    pub entry_asks_user: bool,
 }
 
 /// One card drawn in a thread's view.
@@ -174,7 +176,7 @@ impl Routing<'_> {
         self.tree.workflow_lead_of(thread).is_none() && self.thread_values(thread)[DESIGN_TYPE].lead
     }
 
-    /// The open cards of a subtask lead that wait for the user. Holds places among its cards.
+    /// The open cards of a subtask lead that the user decides. Holds places among its cards.
     #[must_use]
     pub fn lead_cards_for_user(&self, lead: &ThreadRef, dialogs: &Dialogs) -> Vec<usize> {
         let values = self.tree.workflow_lead_of(lead).map(|(workflow, _)| {
@@ -187,7 +189,7 @@ impl Routing<'_> {
                 .filter(|&(_, &dialog)| {
                     values
                         .as_ref()
-                        .is_none_or(|values| !goes_to_entry_agent(dialog, values))
+                        .is_none_or(|values| !entry_agent_decides(dialog, values))
                 })
                 .map(|(index, _)| index)
                 .collect()
@@ -204,10 +206,10 @@ impl Routing<'_> {
             let values = self.settings.workflow_values(found);
             return Some(Route {
                 entry: found.thread.clone(),
-                to_agent: goes_to_entry_agent(dialog, &values),
+                to_agent: dialog.answerable,
+                agent_decides: entry_agent_decides(dialog, &values),
                 subtask: Some((workflow, node)),
                 from: None,
-                entry_asks_user: !values[QUESTION_TYPE].lead,
             });
         }
         let (kind, entry) = self.tree.read_only_entry_of(owner)?;
@@ -226,11 +228,23 @@ impl Routing<'_> {
         );
         Some(Route {
             entry,
-            to_agent: goes_to_entry_agent(dialog, &values),
+            to_agent: dialog.answerable,
+            agent_decides: entry_agent_decides(dialog, &values),
             subtask,
             from: self.source_of(owner),
-            entry_asks_user: !values[QUESTION_TYPE].lead,
         })
+    }
+
+    /// The labels of a card that `thread`'s entry point wrote about a card of `thread`: the
+    /// subtask and the raising thread, as a copy of that card would carry them.
+    #[must_use]
+    pub fn labels_about(&self, thread: &ThreadRef) -> (Option<(usize, usize)>, Option<Source>) {
+        let asked = Dialog {
+            answerable: true,
+            decision_type: QUESTION_TYPE,
+        };
+        self.route(thread, asked)
+            .map_or((None, None), |route| (route.subtask, route.from))
     }
 
     /// The cards drawn in a thread's view, in order.
@@ -284,14 +298,13 @@ impl Routing<'_> {
     }
 
     /// The thread a desktop notification for a card of `thread` names and opens, or `None` for no
-    /// notification.
+    /// notification: a card that goes to an entry point's agent is not the user's to answer.
     #[must_use]
     pub fn notification_target(&self, thread: &ThreadRef, dialog: Dialog) -> Option<ThreadRef> {
-        let Some((workflow, _)) = self.tree.workflow_lead_of(thread) else {
-            return Some(thread.clone());
-        };
-        let workflow = &self.tree.workflows()[workflow];
-        (!goes_to_entry_agent(dialog, &self.settings.workflow_values(workflow)))
-            .then(|| workflow.thread.clone())
+        match self.route(thread, dialog) {
+            Some(route) if route.to_agent => None,
+            Some(route) if route.from.is_none() => Some(route.entry),
+            _ => Some(thread.clone()),
+        }
     }
 }

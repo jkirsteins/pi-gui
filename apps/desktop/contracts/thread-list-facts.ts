@@ -240,10 +240,15 @@ export function cardInput(
 }
 
 export function dialogFacts(dialog: { readonly kind: string }) {
-  const { decisionType } = dialog as { readonly decisionType?: unknown };
+  const { decisionType, aboutThread } = dialog as {
+    readonly decisionType?: unknown;
+    readonly aboutThread?: unknown;
+  };
   return {
     kind: dialog.kind,
     ...(typeof decisionType === "string" ? { decisionType } : {}),
+    // Left out of the JSON when the card names no thread.
+    aboutThread,
   };
 }
 

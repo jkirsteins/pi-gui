@@ -1,4 +1,5 @@
 import type { BillingType } from "@pi-gui/session-driver/billing";
+import { windowCore } from "../../../contracts/client-core";
 import {
   type ClipboardEvent,
   type ComponentProps,
@@ -225,6 +226,12 @@ export function ComposerPanel({
 }: ComposerPanelProps) {
   useRenderSection("render:composer");
   useRenderCount("composer");
+  // A thread whose run is being stopped takes no further click on either Stop button.
+  const stopping = windowCore.stopping(
+    workspaceId,
+    selectedSession.id,
+    selectedSession.status === "running",
+  );
   const { t } = useTranslation();
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
@@ -453,7 +460,7 @@ export function ComposerPanel({
                       disabled={
                         cardPending ||
                         (primaryActionIsStop
-                          ? stopPending
+                          ? stopping
                           : questionAnswer
                             ? !hasSendInput
                             : sendPending ||
@@ -492,6 +499,7 @@ export function ComposerPanel({
               aria-label="Stop run"
               className="button button--primary button--cta-icon"
               data-testid="stop-while-preparing-task"
+              disabled={stopping}
               onClick={onStop}
               type="button"
             >

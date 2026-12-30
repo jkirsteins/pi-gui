@@ -299,48 +299,34 @@ await test("a question is recorded where it was asked and kept on reopen", async
   assert.deepEqual(questions(reopened), questions(items));
 });
 
-await test("a question recorded for another thread is kept on reopen and marks nothing open", async (t) => {
+await test("a card that names the thread it is about keeps its labels on reopen", async (t) => {
   const h = await fixture(t);
   await h.run("first");
-  const tabs = [
-    { label: "Proposal", markdown: "Proposal text" },
-    { label: "Design", markdown: "Design text" },
-  ];
-  const question = {
-    kind: "confirm" as const,
-    title: "Approve design: A",
-    message: "Design A is ready.",
-    tabs,
-  };
-  const subtask = { taskId: "TASK-1.2", title: "Second" };
-  await h.driver.appendQuestionRecord(h.ref, { requestId: "q1", question, subtask });
-  await h.sleep(200);
-  assert.deepEqual(await h.marks(), []);
-  await h.driver.appendQuestionRecord(h.ref, {
-    requestId: "q1",
-    outcome: { type: "picked", option: "Confirm" },
-  });
+  const about = { subtask: { taskId: "TASK-1.2", title: "Second" }, from: "Reviewer" };
+  await h.answer(
+    () => h.ui().select("Approve design: A", ["Approve", "Send back"], about as never),
+    {
+      value: "Approve",
+    },
+  );
   const check = async () => {
     const found = questions(await h.transcript());
     assert.equal(found.length, 1);
-    assert.equal(found[0]!.requestId, "q1");
-    assert.deepEqual(found[0]!.question, question);
-    assert.deepEqual(found[0]!.subtask, subtask);
-    assert.deepEqual(found[0]!.outcome, { type: "picked", option: "Confirm" });
+    assert.deepEqual(found[0]!.question, {
+      kind: "select",
+      title: "Approve design: A",
+      options: ["Approve", "Send back"],
+    });
+    assert.deepEqual(found[0]!.subtask, about.subtask);
+    assert.equal(found[0]!.from, "Reviewer");
+    assert.deepEqual(found[0]!.outcome, { type: "picked", option: "Approve" });
   };
   await check();
-  await h.sleep(200);
-  assert.deepEqual(await h.marks(), []);
   await h.driver.closeSession(h.ref);
   await h.driver.openSession(h.ref);
   await check();
   await h.sleep(200);
   assert.deepEqual(await h.marks(), []);
-  await h.run("second");
-  const sent = JSON.stringify(h.contexts[h.contexts.length - 1]);
-  for (const text of ["Approve design: A", "Design A is ready.", "Proposal text", "Design text"]) {
-    assert.ok(!sent.includes(text), `the model context leaks "${text}"`);
-  }
 });
 
 await test("each way a question ends has its outcome", async (t) => {
@@ -352,15 +338,21 @@ await test("each way a question ends has its outcome", async (t) => {
   const cancelled = await h.answer(() => ui().confirm("q3", "m"), { confirmed: false });
   assert.equal(cancelled.value, false);
   await h.answer(() => ui().select("q4", options), { cancelled: true });
+  // A reply in text closes the card with no pick. The card names the thread it is about.
+  const about = { subtask: { taskId: "TASK-1.2", title: "Second" }, from: "Reviewer" };
+  await h.answer(() => ui().select("q4b", options, about as never), {
+    cancelled: true,
+    replied: true,
+  });
 
   const controller = new AbortController();
   const aborted = ui().select("q5", options, { signal: controller.signal });
-  await h.nextQuestion(4);
+  await h.nextQuestion(5);
   controller.abort();
   await aborted;
 
   const timed = ui().select("q6", options, { timeout: 50 });
-  await h.nextQuestion(5);
+  await h.nextQuestion(6);
   await timed;
   await h.sleep(100);
 
@@ -372,9 +364,14 @@ await test("each way a question ends has its outcome", async (t) => {
       { type: "picked", option: "Confirm" },
       { type: "picked", option: "Cancel" },
       { type: "closed" },
+      { type: "replied" },
       { type: "closed" },
       { type: "closed" },
     ],
+  );
+  assert.deepEqual(
+    records.map((record) => [record.subtask, record.from]),
+    records.map((_, index) => (index === 4 ? [about.subtask, "Reviewer"] : [undefined, undefined])),
   );
   await h.until("the last live item", () =>
     records.every((record) =>

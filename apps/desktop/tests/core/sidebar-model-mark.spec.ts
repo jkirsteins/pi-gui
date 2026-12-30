@@ -82,6 +82,7 @@ async function launch(
             apiKey: "unused",
             models: [{ id: "claude-mark-test", name: "Claude Mark Test" }],
           },
+          openai: { models: [{ id: "gpt-5", name: "GPT-5" }] },
         },
       }),
     );

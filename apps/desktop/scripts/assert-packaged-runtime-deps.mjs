@@ -94,17 +94,13 @@ const packagePlatform = (process.env.PI_APP_PACKAGE_PLATFORM ?? process.platform
   .toLowerCase();
 const releaseDir = path.resolve(desktopDir, process.env.PI_APP_TEST_RELEASE_DIR ?? "release");
 const asarPath = resolveAsarPath(releaseDir, packagePlatform);
-const notificationHelperPath =
+const macExecutablesDir =
   packagePlatform === "darwin"
-    ? path.join(
-        releaseDir,
-        "mac-arm64",
-        "pi-gui.app",
-        "Contents",
-        "MacOS",
-        "pi-gui-notification-status-helper",
-      )
+    ? path.join(releaseDir, "mac-arm64", "pi-gui.app", "Contents", "MacOS")
     : undefined;
+const notificationHelperPath =
+  macExecutablesDir && path.join(macExecutablesDir, "pi-gui-notification-status-helper");
+const processGuardPath = macExecutablesDir && path.join(macExecutablesDir, "pi-gui-process-guard");
 const pnpmBinary = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const piCodingAgentPackageName = "@earendil-works/pi-coding-agent";
 const requiredPiCodingAgentVersion = readLockedPiCodingAgentVersion();
@@ -213,6 +209,10 @@ try {
 
 // Preserve a verification failure if cleanup also failed.
 if (cleanupError) throw cleanupError;
+
+if (processGuardPath && !existsSync(processGuardPath)) {
+  throw new Error(`Packaged app is missing the process guard: ${processGuardPath}`);
+}
 
 console.log(`Verified packaged runtime dependencies in ${asarPath}`);
 

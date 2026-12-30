@@ -218,7 +218,7 @@ The core SHALL hold each value the user picks, per setting, on both surfaces wit
 
 ### Requirement: Moving the action rules changes no behaviour
 
-What the desktop and the phone do and show for these actions SHALL stay as it was before the move, with the differences between them. The phone SHALL get no action that it did not have before. Mark read, fork, remove project, remove worktree and Stop SHALL still show no result before the desktop answers.
+What the desktop and the phone do and show for these actions SHALL stay as it was before the move, with the differences between them. The phone SHALL get no action that it did not have before. Mark read, fork, remove project and remove worktree SHALL still show no result before the desktop answers. Stop SHALL show only that the thread is stopping.
 
 #### Scenario: The existing action tests pass
 
@@ -314,3 +314,24 @@ After a send, the core SHALL NOT adopt a host draft update of the source "persis
 - **GIVEN** the Electron draft spec: typing saves, a held save does not undo a send, thread switches keep drafts, editor text replacements, queued actions
 - **WHEN** it runs with the fix
 - **THEN** every test passes, except the two failed-send tests that already fail on `jk` (tracked in TASK-473.33)
+
+### Requirement: The core holds a stop until its run ends
+
+`pi-client-core` SHALL hold the only copy of this rule, for the phone core and the window core. A stop is held from the press on a thread that can be stopped. While it is held and the thread runs, the thread is stopping and another Stop for it SHALL send nothing. The hold SHALL end when the thread is seen not running, when the stop fails, or 2 seconds after an `ok` answer.
+
+#### Scenario: A stop shows until its run ends, and a failed one gives Stop back
+
+- **WHEN** the shared suite runs on the phone core and on the window core, with a running thread, stops held by the host, and the user presses Stop twice
+- **THEN** right after the first press the thread is stopping, and the host got one stop
+- **WHEN** the user types and sends a message
+- **THEN** the message goes out, and the thread is still stopping
+- **WHEN** the host refuses the stop
+- **THEN** the thread is not stopping and Stop is offered again
+- **WHEN** the user presses Stop again, and the host answers `ok` while the thread still runs
+- **THEN** the thread is still stopping
+- **WHEN** the thread becomes idle and then runs again
+- **THEN** the thread is not stopping and Stop is offered
+- **WHEN** the user presses Stop, the thread becomes idle and runs again before the answer, and then the answer arrives
+- **THEN** the thread is not stopping before or after the answer
+- **WHEN** the user presses Stop, the host answers `ok`, and the thread runs for 2 more seconds
+- **THEN** the thread is not stopping and Stop is offered

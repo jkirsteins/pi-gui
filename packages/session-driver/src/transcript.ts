@@ -166,6 +166,8 @@ export type QuestionRecordQuestion =
       readonly options: readonly string[];
       readonly askUser?: true;
       readonly decisionType?: string;
+      readonly aboutThread?: readonly [workspaceId: string, sessionId: string];
+      readonly passOn?: { readonly card: string; readonly answers: readonly string[] };
     }
   | {
       readonly kind: "confirm";
@@ -175,25 +177,17 @@ export type QuestionRecordQuestion =
       readonly decisionType?: string;
     };
 
-/** The subtask a mirrored question belongs to, shown over its record. */
+/** The subtask a question is about, shown over its record. */
 export interface QuestionRecordSubtask {
   readonly taskId: string;
   readonly title: string;
 }
 
-/** One half of a question's record written into a thread that did not ask it. */
-export type QuestionRecordWrite =
-  | {
-      readonly requestId: string;
-      readonly question: QuestionRecordQuestion;
-      readonly subtask?: QuestionRecordSubtask;
-      /** The label of the worker or helper thread that raised the card. */
-      readonly from?: string;
-    }
-  | { readonly requestId: string; readonly outcome: QuestionRecordOutcome };
-
 export type QuestionRecordOutcome =
-  { readonly type: "picked"; readonly option: string } | { readonly type: "closed" };
+  | { readonly type: "picked"; readonly option: string }
+  /** The user answered in text and picked nothing. */
+  | { readonly type: "replied" }
+  | { readonly type: "closed" };
 
 /** A question card kept in the transcript. It has no outcome while the card is still open. */
 export interface SessionTranscriptQuestion {
@@ -214,6 +208,24 @@ export function decisionTypeOf(value: unknown): { readonly decisionType?: string
   return typeof value === "string" && value !== "" ? { decisionType: value } : {};
 }
 
+/** The link of a card to the card of another thread that it puts to the user, from known fields only. */
+export function cardLinkOf(value: unknown): {
+  readonly aboutThread?: readonly [string, string];
+  readonly passOn?: { readonly card: string; readonly answers: readonly string[] };
+} {
+  const { aboutThread, passOn } = (value ?? {}) as { aboutThread?: unknown; passOn?: unknown };
+  const { card, answers } = (passOn ?? {}) as { card?: unknown; answers?: unknown };
+  const text = (part: unknown): part is string => typeof part === "string" && part !== "";
+  return {
+    ...(Array.isArray(aboutThread) && aboutThread.length === 2 && aboutThread.every(text)
+      ? { aboutThread: [aboutThread[0] as string, aboutThread[1] as string] as const }
+      : {}),
+    ...(text(card) && Array.isArray(answers) && answers.every(text)
+      ? { passOn: { card, answers: [...(answers as string[])] } }
+      : {}),
+  };
+}
+
 /** The only definition of a question card: a request the user answers by picking or confirming. */
 export function questionOf(request: HostUiRequest): QuestionRecordQuestion | undefined {
   switch (request.kind) {
@@ -232,6 +244,7 @@ export function questionOf(request: HostUiRequest): QuestionRecordQuestion | und
         options: [...request.options],
         ...(request.askUser === true ? { askUser: true as const } : {}),
         ...decisionTypeOf(request.decisionType),
+        ...cardLinkOf(request),
       };
     case "input":
     case "editor":

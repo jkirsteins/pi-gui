@@ -178,6 +178,7 @@ export function useThreadActions({
       start((desktopApi) => ({
         key: threadReadKey(target.workspaceId, target.sessionId),
         label: "Marking as read...",
+        quiet: true,
         run: () => desktopApi.markSessionRead(target),
         optimistic: earlyPatch({
           kind: "markRead",

@@ -65,6 +65,8 @@ export interface WorkspaceOwnerHost {
   initialize(): Promise<void>;
   workspaceState(): WorkspaceStateView;
   setActiveSession(sessionRef: SessionRef): void;
+  /** Sets the draft of a thread no window has opened yet. */
+  seedComposerDraft(sessionRef: SessionRef, draft: string): void;
   seedSession(snapshot: SessionSnapshot): void;
   unpinSession(sessionRef: SessionRef): void;
   readonly workspaceIcons: {

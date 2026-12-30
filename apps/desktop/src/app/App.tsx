@@ -584,9 +584,9 @@ export default function App() {
     api,
     onEnableExtension: appActions.enableMentionExtension,
   });
-
   const wsMenu = useWorkspaceMenu({
     api,
+    snapshot,
     runStateAction,
     selectWorkspace: navigation.selectWorkspace,
   });
@@ -1169,6 +1169,7 @@ export default function App() {
                     key={selectedSessionKey}
                     transcript={pins.timeline}
                     running={selectedSessionRunning}
+                    thread={{ workspaceId: selectedWorkspace.id, sessionId: selectedSession.id }}
                     isTranscriptLoading={isTranscriptLoading}
                     transcriptFailed={transcriptFailed}
                     onRetryTranscript={desktop.retry}

@@ -27,3 +27,20 @@ for (const helper of helpers) {
   });
   console.log(`Built native helper at ${helper.outputPath}`);
 }
+
+const processGuardPath = path.join(outputDir, "pi-gui-process-guard");
+await execFileAsync(
+  "xcrun",
+  [
+    "clang",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-mmacosx-version-min=11.0",
+    path.join(desktopDir, "resources", "process-guard.c"),
+    "-o",
+    processGuardPath,
+  ],
+  { cwd: desktopDir },
+).then(({ stderr }) => process.stderr.write(stderr));
+console.log(`Built native helper at ${processGuardPath}`);

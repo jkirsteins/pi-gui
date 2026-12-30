@@ -123,6 +123,7 @@ import {
   type SendChildThreadFollowUpInput,
   type SetChildSupervisionLoopInput,
   type SelectedTranscriptRecord,
+  type SessionExtensionDialogRecord,
   type SessionExtensionNoticeRecord,
   type SessionExtensionUiUpdate,
   type StartThreadInput,
@@ -303,6 +304,8 @@ import {
   createWorkflowOwner,
   type AnswerDecision,
   type AnswerResult,
+  type PutResult,
+  type UserQuestion,
 } from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
 import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
@@ -974,9 +977,9 @@ export class DesktopAppStore {
       closePendingQuestions: (sessionRef) =>
         this.isWorkflowLead(sessionRef)
           ? Promise.resolve()
-          : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+          : this.cancelPendingDialogsForSession(sessionRef, { questions: true, reply: true }),
       closeQuestionsForStop: (sessionRef) =>
-        this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+        this.cancelPendingDialogsForSession(sessionRef, { questions: true, stop: true }),
       picksOf: (sessionRef) =>
         picksOf(this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef))),
       recordPick: (sessionRef, picker, value) => this.recordPick(sessionRef, picker, value),
@@ -1096,6 +1099,9 @@ export class DesktopAppStore {
         childThreadLinks: structuredClone(this.state.childThreadLinks),
         workflows: this.state.workflows,
       }),
+      seedComposerDraft: (sessionRef, draft) => {
+        this.sessionState.composerDraftsBySession.set(sessionKey(sessionRef), draft);
+      },
       setActiveSession: (sessionRef) => {
         this.state = {
           ...this.state,
@@ -1370,10 +1376,6 @@ export class DesktopAppStore {
         await this.ensureSessionReady(ref, { refreshCommands: false });
         return this.driver.appendThreadNoteOnce(ref, id, note);
       },
-      appendQuestionRecord: async (ref, write) => {
-        await this.ensureSessionReady(ref, { refreshCommands: false });
-        await this.driver.appendQuestionRecord(ref, write);
-      },
       respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
         const appFlags = workflowLeadFlag(
@@ -1461,7 +1463,7 @@ export class DesktopAppStore {
         stopRun: async (ref) => {
           // A tool waiting on a question would keep the step alive, so Stop now answers it "no".
           if (!this.isWorkflowLead(ref)) {
-            await this.cancelPendingDialogsForSession(ref, { questions: true });
+            await this.cancelPendingDialogsForSession(ref, { questions: true, stop: true });
           }
           await this.driver.cancelCurrentRun(ref, { keepQueue: true });
         },
@@ -2577,6 +2579,11 @@ export class DesktopAppStore {
   ): Promise<AnswerResult> {
     await this.initialize();
     return this.workflowOwner.answerQuestion(caller, questionId, answer, decision);
+  }
+
+  async putWorkflowQuestion(caller: SessionRef, input: UserQuestion): Promise<PutResult> {
+    await this.initialize();
+    return this.workflowOwner.putQuestion(caller, input);
   }
 
   tickWorkflows(): Promise<void> {
@@ -5266,6 +5273,9 @@ export class DesktopAppStore {
         }
       }),
     );
+    void this.workflowOwner.restoredCardsShown().catch((error: unknown) => {
+      console.error("[app-store] relaying the cards shown again failed", error);
+    });
     void this.orchestrationOwner.reportInterruptedChildRuns(showing).catch((error: unknown) => {
       console.error("[app-store] reporting interrupted child runs failed", error);
     });
@@ -5711,7 +5721,17 @@ export class DesktopAppStore {
 
   async cancelPendingDialogsForSession(
     sessionRef: SessionRef,
-    options: { readonly force?: boolean; readonly questions?: boolean } = {},
+    options: {
+      readonly force?: boolean;
+      readonly questions?: boolean;
+      /** With `questions`: the user's typed reply closes them, which their records say. */
+      readonly reply?: boolean;
+      /**
+       * With `questions`: a stop of the run. A card the thread's agent wrote about a card of a
+       * thread under it belongs to no run, so it stays open.
+       */
+      readonly stop?: boolean;
+    } = {},
   ): Promise<void> {
     if (!options.force && !options.questions && this.shouldKeepSessionDialogs(sessionRef)) {
       return;
@@ -5729,11 +5749,15 @@ export class DesktopAppStore {
     // Leaving a thread closes its text prompts only. Questions wait for an answer; `questions`
     // closes those instead, for a reply typed in the composer.
     const { kept, cancelled } = splitDialogsOnLeave(uiState.pendingDialogs);
-    const pendingDialogs = options.questions ? kept : cancelled;
+    const staysOpen = (dialog: SessionExtensionDialogRecord) =>
+      options.stop === true && dialog.kind === "select" && dialog.passOn !== undefined;
+    const pendingDialogs = options.questions
+      ? kept.filter((dialog) => !staysOpen(dialog))
+      : cancelled;
     if (pendingDialogs.length === 0) {
       return;
     }
-    uiState.pendingDialogs = options.questions ? cancelled : kept;
+    uiState.pendingDialogs = options.questions ? [...cancelled, ...kept.filter(staysOpen)] : kept;
     for (const dialog of pendingDialogs) {
       this.clearExtensionDialogTimeout(sessionRef, dialog.requestId);
     }
@@ -5745,14 +5769,21 @@ export class DesktopAppStore {
       sessionRef,
     );
     this.emit();
+    this.closeStaleUserCardsInBackground();
     await Promise.all(
       pendingDialogs.map((dialog) =>
         this.respondToCard(sessionRef, {
           requestId: dialog.requestId,
           cancelled: true,
+          ...(options.reply ? { replied: true as const } : {}),
         } satisfies HostUiResponse),
       ),
     );
+    // A reply the user typed closed these cards with no pick: a lead is told about its own. The
+    // cards left the state above, so the answer path does not see them.
+    if (options.reply) {
+      for (const dialog of pendingDialogs) this.settlePutCard(sessionRef, dialog, undefined);
+    }
   }
 
   async cancelPendingDialogsWithoutVisibleWindow(
@@ -5787,9 +5818,28 @@ export class DesktopAppStore {
    * The runtime itself sends the answer to a card shown again to its thread.
    */
   private async respondToCard(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
+    const dialog = this.sessionState.extensionUiBySession
+      .get(sessionKey(sessionRef))
+      ?.pendingDialogs.find((entry) => entry.requestId === response.requestId);
     this.removePendingExtensionDialog(sessionRef, response.requestId);
     this.clearExtensionDialogTimeout(sessionRef, response.requestId);
     await this.driver.respondToHostUiRequest(sessionRef, response);
+    this.settlePutCard(sessionRef, dialog, "value" in response ? response.value : undefined);
+  }
+
+  /** A card a lead wrote about a card of a thread under it: its pick goes on to that card. */
+  private settlePutCard(
+    sessionRef: SessionRef,
+    dialog: SessionExtensionDialogRecord | undefined,
+    pick: string | undefined,
+  ): void {
+    if (dialog?.kind !== "select" || !dialog.passOn) return;
+    const { requestId, options, passOn } = dialog;
+    this.workflowOwner
+      .settleUserCard(sessionRef, { requestId, options, passOn }, pick)
+      .catch((error: unknown) => {
+        console.error("[app-store] settling a card put to the user failed", error);
+      });
   }
 
   /**
@@ -6209,9 +6259,6 @@ export class DesktopAppStore {
           this.workflowOwner.relayQuestions().catch((error: unknown) => {
             console.error("[app-store] relayQuestions failed", error);
           });
-          this.workflowOwner.mirrorQuestions().catch((error: unknown) => {
-            console.error("[app-store] mirrorQuestions failed", error);
-          });
         }
         break;
     }
@@ -6264,7 +6311,15 @@ export class DesktopAppStore {
       sessionRef,
     );
     this.emit();
+    this.closeStaleUserCardsInBackground();
     return true;
+  }
+
+  /** A card a lead wrote for the user closes once the card it is about is no longer open. */
+  private closeStaleUserCardsInBackground(): void {
+    this.workflowOwner.closeStaleUserCards().catch((error: unknown) => {
+      console.error("[app-store] closeStaleUserCards failed", error);
+    });
   }
 
   /** Notices share the dialog timer map, so session reset and close clear both. */
@@ -6328,17 +6383,6 @@ export class DesktopAppStore {
       )
     ) {
       this.tickMergeQueueInBackground();
-    }
-    if (
-      event.type === "transcriptItemAppended" &&
-      event.item.kind === "question" &&
-      event.item.outcome
-    ) {
-      this.workflowOwner
-        .mirrorOutcome(event.item.requestId, event.item.outcome)
-        .catch((error: unknown) => {
-          console.error("[app-store] mirrorOutcome failed", error);
-        });
     }
     if (subscriptionKey !== key) {
       this.migrateSessionSubscriptionKey(subscriptionKey, key);
@@ -7587,6 +7631,7 @@ export class DesktopAppStore {
       );
     }
     this.emit();
+    this.closeStaleUserCardsInBackground();
   }
 
   /** The turn a crashed runtime was running is over: the thread is idle, its queue kept. */
@@ -7682,6 +7727,16 @@ export class DesktopAppStore {
     const archive = driver.archiveSession.bind(driver);
     driver.archiveSession = (sessionRef) =>
       sessionRef.sessionId === sessionId ? Promise.reject(new Error(message)) : archive(sessionRef);
+  }
+
+  /** Test mode: the next fork call to the pi driver fails with this message. */
+  failNextForkForTest(message: string): void {
+    const driver = this.driver;
+    const fork = driver.forkSession.bind(driver);
+    driver.forkSession = () => {
+      driver.forkSession = fork;
+      return Promise.reject(new Error(message));
+    };
   }
 
   pendingAutoTitleCountForTest(): number {
