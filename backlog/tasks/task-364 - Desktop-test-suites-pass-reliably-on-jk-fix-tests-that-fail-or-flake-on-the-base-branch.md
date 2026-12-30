@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-30T17:14:42Z'
+updated_date: '2026-12-30T20:21:56Z'
 labels:
   - desktop
   - testing
@@ -196,4 +196,6 @@ Fail in some runs:
 2026-12-30 from TASK-473.39, for two items above:
 - remote-api "a phone archives a thread with the thread it started...": cause found, being fixed in TASK-473.39. Leave it out of this task once TASK-473.39 is merged.
 - archived-schedules-removed:92 "archive_child_threads deletes the archived child's schedules": fails every time on clean jk ee4b4659b. Likely cause (not traced): the test's child has no "Role:" header, so it is archived when its report reaches the parent, before the test adds the schedule (commits f01268d45, 0db25240d). Probable fix: start the child with a role, for example "Role: implementer".
+
+2026-12-30 from TASK-473.7 (PR #322): runtime-process.spec.ts "a family that keeps crashing ..." fails in some runs: 4 of 27 on the PR, 6 of 27 before its review fixes, 5 of 27 on jk without it, on a busy Mac. In all failures but one the crash count is wrong after a message is sent: sometimes one message crashes two processes, sometimes the new process has not crashed after 5 s. The second may be a slow machine. The first MAY BE AN APP FAULT (a message reaching a second process after the first crashed); check that first, it is not proven to be only a test problem.
 <!-- SECTION:NOTES:END -->
