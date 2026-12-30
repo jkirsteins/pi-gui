@@ -51,7 +51,8 @@ const state = {
     "wt:helper": {
       statuses: [],
       widgets: [],
-      pendingDialogs: [{ kind: "select", requestId: "one", title: "Which?", options: ["a", "b"] }],
+      // A text prompt: a choice would go to the lead's agent and show no copy.
+      pendingDialogs: [{ kind: "input", requestId: "one", title: "Which?" }],
     },
   },
 } as unknown as CardState;

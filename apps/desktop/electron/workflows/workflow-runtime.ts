@@ -8,7 +8,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
-import type { AnswerDecision, AnswerResult } from "./app-store-workflows";
+import type { AnswerDecision, AnswerResult, PutResult, UserQuestion } from "./app-store-workflows";
 import {
   decisionEntryMessage,
   type DecisionTexts,
@@ -37,6 +37,7 @@ import {
 export const proposeEpicPlanToolName = "propose_epic_plan";
 export const updateEpicPlanToolName = "update_epic_plan";
 export const answerSubtaskQuestionToolName = "answer_subtask_question";
+export const putSubtaskQuestionToUserToolName = "put_subtask_question_to_user";
 const DEFAULT_CONCURRENCY = 3;
 
 /** What main answers: the caller is the calling thread's ref, `ctx` is the tool's own context. */
@@ -71,6 +72,12 @@ export interface WorkflowRuntimeBridge {
     input: { questionId: string; answer: string; decision?: AnswerDecision },
     ctx: ExtensionContext,
   ) => Promise<AnswerResult>;
+  /** Checks a card the caller wants to put to the user about a card sent to it. */
+  readonly putQuestion: (
+    caller: SessionRef,
+    input: UserQuestion,
+    ctx: ExtensionContext,
+  ) => PutResult | Promise<PutResult>;
   /** Saves the approved workflow; the caller's thread becomes its workflow thread. */
   readonly approve: (
     caller: SessionRef,
@@ -545,7 +552,7 @@ export function createAnswerSubtaskQuestionTool(
     name: answerSubtaskQuestionToolName,
     label: "Answer subtask question",
     description:
-      "Answer an open card that goes to you: a card of a thread under this thread (a subtask lead of the epic workflow this thread runs, a worker or a helper) whose decision type is set to Lead decides for this thread. A card with no type of its own has the type Other questions. pi-gui sends each such card to this thread as a message with its question id. A choice takes one of its options or your own text; a confirmation takes Confirm or Decline. When you decide, give a reason, a cost and an impact. To pass on an answer the user gave you, use decided_by user. Every answer is shown in this thread and in the thread that raised the card, with who decided. Cards of a type the user decides wait for the user, who answers them in this thread; this tool cannot answer them.",
+      "Answer an open card that pi-gui sent to this thread as a message with a question id: a card of a thread under this thread (a subtask lead of the epic workflow this thread runs, a worker or a helper). Use it when the card's decision type is set to Lead decides for this thread: you decide, and you give a reason, a cost and an impact. A card with no type of its own has the type Other questions. A choice takes one of its options or your own text; a confirmation takes Confirm or Decline. When the type is set to Ask me, the user decides: put the question to them with put_subtask_question_to_user. pi-gui passes their pick on by itself. Use decided_by user only to pass on what the user said in text after they closed your card with no pick. Every answer is shown in this thread and in the thread that raised the card, with who decided.",
     promptSnippet:
       "answer_subtask_question: answer a card of a thread under this thread, with who decided, why, the cost and the impact.",
     parameters: {
@@ -632,12 +639,116 @@ export function createAnswerSubtaskQuestionTool(
   };
 }
 
+const USER_QUESTION_CONTEXT = [
+  "Markdown shown under the question. The user knows the goal of the work and has not read the code, the asking thread or its card: this text is all they see.",
+  "Do not copy the card. Say in your own words what is being decided and why it comes up now, in terms of what the user gets.",
+  "Check the question against the task first. When it rests on a wrong reading of the task, or the task already answers it, say so and recommend that answer.",
+  "For each option, say what the user gets, what it costs, and what it risks or leaves out. Then say which one you recommend and why.",
+  "Write in simplified technical English: short sentences, common words. Explain every task id, file or name the user has not seen.",
+].join(" ");
+
+export function createPutSubtaskQuestionToUserTool(
+  deps: WorkflowToolDeps,
+): ToolDefinition<any, object> {
+  return {
+    name: putSubtaskQuestionToUserToolName,
+    label: "Put subtask question to user",
+    description:
+      "Put a card that pi-gui sent to this thread to the user, as your own card in your own words. Use it for every card whose decision type is set to Ask me for this thread: the user decides it and you do not. You are between the user and the thread that asks: the user knows the goal, that thread knows the code. The call returns at once and the card stays open. Do not wait for it: end your turn or go on with other work. When the user picks an option, pi-gui sends that option's answer to the asking thread and records it in this thread. When the user replies in text instead, you get their message: answer what they asked, then pass their decision on with answer_subtask_question, decided_by user, or put the question again.",
+    promptSnippet:
+      "put_subtask_question_to_user: put a card sent to this thread to the user in your own words, with a recommendation.",
+    parameters: {
+      type: "object",
+      properties: {
+        question_id: {
+          type: "string",
+          description: "The question id from the message that sent you the card.",
+        },
+        question: {
+          type: "string",
+          description: "The decision, in one plain sentence of your own. It is the card's heading.",
+        },
+        context: { type: "string", description: USER_QUESTION_CONTEXT },
+        options: {
+          type: "array",
+          minItems: 2,
+          maxItems: 4,
+          description:
+            "The choices, in the user's terms. Put the one you recommend first and end its label with (recommended).",
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string", description: "What the user picks, in a few words." },
+              answer: {
+                type: "string",
+                description:
+                  "What pi-gui sends to the asking thread when the user picks this. For a choice card: one of its options, or your own text that tells the thread what to do. For a confirmation card: Confirm or Decline.",
+              },
+            },
+            required: ["label", "answer"],
+          },
+        },
+        ask_reason: {
+          type: "string",
+          description:
+            "Only when the card's decision type is set to Lead decides for this thread and you ask the user anyway: why the user must answer it themselves, in one sentence. It is shown on the card. Leave it out when the type is set to Ask me.",
+        },
+      },
+      required: ["question_id", "question", "context", "options"],
+    },
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const caller = deps.callerOf(ctx);
+      if (!caller) return refused("This thread cannot put a question to the user.");
+      const input = (params ?? {}) as Record<string, unknown>;
+      const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+      const questionId = text(input.question_id);
+      const options = (Array.isArray(input.options) ? input.options : []).map((option) => {
+        const entry = (option ?? {}) as Record<string, unknown>;
+        return { label: text(entry.label), answer: text(entry.answer) };
+      });
+      if (!questionId) return refused("Give the question id. Nothing was shown.");
+      if (!ctx.hasUI) return refused("This thread cannot show a card. Nothing was shown.");
+      const askReason = text(input.ask_reason);
+      const put = await deps.putQuestion(
+        caller,
+        {
+          questionId,
+          question: text(input.question),
+          context: text(input.context),
+          options,
+          ...(askReason ? { askReason } : {}),
+        },
+        ctx,
+      );
+      if (!put.put) return refused(put.reason);
+      // Not awaited: the card outlives the call, so the thread stays free for other cards. The app
+      // passes the user's pick on by the card's `passOn`, also for a card shown again after a restart.
+      void ctx.ui
+        .select(put.title, [...put.labels], {
+          askUser: true,
+          decisionType: put.decisionType,
+          ...(put.subtask ? { subtask: put.subtask } : {}),
+          ...(put.from ? { from: put.from } : {}),
+          aboutThread: put.aboutThread,
+          passOn: put.passOn,
+        } as ExtensionUIDialogOptions)
+        .catch((error: unknown) =>
+          console.error("[workflows] the card put to the user failed", error),
+        );
+      return reply(
+        `The card is open for the user. It is about ${put.where}. Do not wait for the answer: pi-gui sends the user's pick to that thread by itself and records it here. Go on with other work or end your turn.`,
+      );
+    },
+  };
+}
+
 export function createWorkflowRuntimeExtension(deps: WorkflowToolDeps): ExtensionFactory {
   return (pi: ExtensionAPI) => {
     const record = (message: AnswerMessage) => pi.sendMessage({ ...message, display: true });
     pi.registerTool(createProposeEpicPlanTool(deps));
     pi.registerTool(createUpdateEpicPlanTool(deps));
     pi.registerTool(createAnswerSubtaskQuestionTool(deps, record));
+    pi.registerTool(createPutSubtaskQuestionToUserTool(deps));
     pi.on("before_agent_start", async (event, ctx) => {
       const caller = deps.callerOf(ctx);
       if (!caller) return undefined;

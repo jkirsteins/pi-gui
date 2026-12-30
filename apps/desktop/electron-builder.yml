@@ -59,6 +59,8 @@ mac:
   extraFiles:
     - from: build/native/pi-gui-notification-status-helper
       to: MacOS/pi-gui-notification-status-helper
+    - from: build/native/pi-gui-process-guard
+      to: MacOS/pi-gui-process-guard
 
 linux:
   category: Development

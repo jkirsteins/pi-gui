@@ -16,7 +16,6 @@ A thread SHALL run Lifecycle, the task lifecycle as today, only in a linked work
 - **THEN** in both threads, at both messages, the system prompt has the lines "# Asking the user", "# Backlog" and "# Out-of-scope findings", each as a whole line; has no "# Backlog (not set up in this project)", "# Task lifecycle", "# Your role", "# Primary checkout" or "# Task lifecycle is off" section; and contains none of `set_stage`, `backlog_task` and "OpenSpec change"
 - **AND** no lifecycle message, task state message, status line, card or task state file is made, the `write` and `create_child_thread` calls are not blocked, and `set_stage` answers "The task lifecycle is not active in this folder."
 - **AND** a second task worktree of the same repository without `pi-gui-freeform` that gets the same first message still gets the "# Your role: task lead" section and task state stage discuss
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/freeform.test.ts "a Freeform worktree and the primary checkout run with no lifecycle, also after a restart"`
 
 ### Requirement: New thread always shows Lifecycle and Freeform, and disables Lifecycle where it cannot run
 
@@ -26,19 +25,16 @@ New thread SHALL always show the buttons "Lifecycle" and "Freeform". Lifecycle S
 
 - **WHEN** the rule is asked for: Worktree, a project with OpenSpec, the lifecycle on; the same with no runtime loaded; the same with Local; the same in a project without OpenSpec; and the same with the lifecycle off
 - **THEN** the first two are not blocked, and the others are blocked with "local", "no-openspec" and "off"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/process-choice.spec.ts -g "Lifecycle is blocked for Local, without OpenSpec and with the lifecycle off, and not while the runtime is not loaded"`
 
 #### Scenario: The buttons of a blocked and of a free choice
 
 - **WHEN** the buttons are asked for with Lifecycle not blocked and Lifecycle picked, with Lifecycle not blocked and Freeform picked, and with Lifecycle blocked by each reason while Lifecycle is picked
 - **THEN** a free choice has both buttons enabled, the picked one pressed and no reason; a blocked one has "Lifecycle" disabled and not pressed, "Freeform" enabled and pressed, and the reason text of its block
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/process-choice.spec.ts -g "a blocked Lifecycle is a disabled button next to a pressed Freeform, with the reason"`
 
 #### Scenario: The phone is offered the choice before the desktop has loaded the project's runtime
 
 - **WHEN** the projection is built from a state with no loaded runtime and the projects P1 (git, OpenSpec), P2 (git, no OpenSpec) and P3 (not git)
 - **THEN** only P1 has `offers_process` true
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a project offers Lifecycle before the desktop has loaded its runtime"`
 
 #### Scenario: A Freeform worktree thread changes files with no lifecycle, and the next thread starts on Lifecycle
 
@@ -47,7 +43,6 @@ New thread SHALL always show the buttons "Lifecycle" and "Freeform". Lifecycle S
 - **AND** with Local, and on B, both buttons still show, "Lifecycle" is disabled and not pressed, "Freeform" is enabled and pressed, and the group's tooltip is "Lifecycle runs only in a Worktree thread." with Local and "Lifecycle needs OpenSpec in this project." on B
 - **AND** the started thread belongs to a new worktree of A whose git folder holds `pi-gui-freeform`, the `write` tool result is not an error, `note.txt` in that worktree holds "hi", the transcript has no lifecycle message, and its sidebar row has no stage badge
 - **AND** when the user opens New thread again, "Lifecycle" is pressed, and a second Worktree thread started on A without touching the choice shows a lifecycle message that contains "role Lead", and its worktree's git folder has no `pi-gui-freeform`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-process.spec.ts -g "a Freeform worktree thread changes files with no lifecycle and the next new thread starts on Lifecycle"`
 
 ### Requirement: The app shows Freeform threads and their children as normal threads
 
@@ -58,7 +53,6 @@ The app SHALL treat a thread as part of a lifecycle task only when it runs Lifec
 - **WHEN** workspace records are built for a project P with OpenSpec and three linked worktrees: F, whose git folder holds `pi-gui-freeform`, and L1 and L2 without it; L1 and F each hold a lead thread with two children, one whose prompt starts with `Role: implementer | Effort: medium | Task: Fix it` and one whose prompt is "Look at the logs"; and the records are built once with the lifecycle on and once with it off
 - **THEN** with the lifecycle on, F's record is Freeform and L1's and L2's are not; `readOnlyEntryOf` returns undefined for both children in F and returns L1's lead for both children in L1; the child links in F have no role and the implementer child in L1 has the role `implementer`; `taskThreadsOf` lists no threads for F's lead and lists L1's lead with an "Implementer" entry
 - **AND** with the lifecycle off, the records of F, L1 and L2 are all Freeform, `readOnlyEntryOf` returns undefined for every child, no child link has a role, and `taskThreadsOf` lists no threads for either lead
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/freeform-threads.spec.ts -g "threads of a Freeform worktree, and of every worktree while the lifecycle is off, are normal threads"`
 
 ### Requirement: App-owned flags stay out of the user's flag controls
 
@@ -68,13 +62,11 @@ Extension flags whose names start with `pi-gui-` SHALL reach pi when the app set
 
 - **WHEN** flags are resolved for a new thread with `pi-gui-started-by: "w:s"` and `env: "staging"`, both registered as string flags by an enabled extension
 - **THEN** both are applied, and only `env` is in the remembered choices
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/extension-flags.spec.ts -g "app-owned flags reach pi but are never remembered as workspace defaults"`
 
 #### Scenario: Not shown in the Flags menu or badge
 
 - **WHEN** in the desktop app with the built-in lifecycle, a project extension registers the string flag `env`, and the user opens the Flags menu on the New thread surface, then starts a Worktree thread with "Freeform" pressed and no flag set
 - **THEN** the Flags menu lists `--env` and no flag whose name contains `pi-gui-`, and the started thread shows no flags badge
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-process.spec.ts -g "app-owned lifecycle flags are not shown in the Flags menu or the thread badge"`
 
 ### Requirement: A saved Plan task reads as a normal Lifecycle task
 
@@ -85,7 +77,6 @@ The lifecycle SHALL read a saved task state that has `kind: "plan"` as a normal 
 - **WHEN** a task worktree holds a `state.json` written before this change with `kind: "plan"`, stage `done`, task name "Old plan" and outcome `completed`; `readState` reads it; and a lead thread in that worktree starts a run
 - **THEN** `readState` returns stage `done`, task name "Old plan" and outcome `completed`, and no `kind` field
 - **AND** the run throws no error, and its Task state message names stage done and the task "Old plan", and contains neither "Kind:" nor "Plan file"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "a saved Plan task loads as a normal task"`
 
 ### Requirement: Saved Plan flags are dropped when the app reads its state
 
@@ -95,7 +86,6 @@ When the app reads its saved UI state, it SHALL drop the flag `pi-gui-task-kind`
 
 - **WHEN** a UI state is written whose thread "ws:sess" has the saved flags `pi-gui-task-kind` "plan" and `pi-gui-parent-session` "abc", and whose thread "ws:only" has only `pi-gui-task-kind` "plan", and the state is read back
 - **THEN** "ws:sess" has only `pi-gui-parent-session` "abc", and "ws:only" has no saved flags
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/persisted-data.spec.ts -g "a thread's saved Plan flag is dropped on read"`
 
 ### Requirement: The phone's New thread sheet always shows Where and Process
 
@@ -105,4 +95,3 @@ For a selected project, the phone's New thread sheet SHALL always show the rows 
 
 - **WHEN** in the run of the scenario "The simulator app shows the glass shell of a paired desktop" the user opens the New thread sheet for the desktop's project, which is not a git repository
 - **THEN** the rows "Where" and "Process" both show and are disabled, Local and Freeform are selected, and the lines "This project is not a git repository." and "Lifecycle runs only in a Worktree thread." show
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows the glass shell of a paired desktop"`

@@ -8,6 +8,7 @@ import { nodeExec } from "../src/exec.ts";
 import { recordRun } from "../src/ledger.ts";
 import { formatDuration, progressLine, readProgressFacts } from "../src/progress.ts";
 import type { TaskState } from "../src/state.ts";
+import { splitChecks } from "./support/scenario-checks.ts";
 
 const MIN = 60000;
 const NOW = 1_800_000_000_000;
@@ -32,7 +33,9 @@ function repo(scenarios: string[]) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
   };
-  write("openspec/changes/c/specs/x/spec.md", spec);
+  const split = splitChecks({ x: spec });
+  write("openspec/changes/c/specs/x/spec.md", split.specs.x!);
+  write("openspec/changes/c/tasks.md", split.tasks);
   let n = 0;
   const commit = (rel: string, secondsAgo = 0) => {
     n += 1;

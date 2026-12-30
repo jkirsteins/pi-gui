@@ -19,7 +19,6 @@ The system SHALL offer Anthropic and OpenAI models in the groups `Anthropic - Pl
 - **AND** with an OAuth sign-in on `openai` and no other OpenAI credential, there is no OpenAI group; with an API key on `openai` added, `OpenAI - API key` is the only OpenAI group
 - **AND** with a plan on `anthropic`, the bridge ready and a current model on `claude-bridge`, `Anthropic - Plan` still has two lines, the current model's line uses `claude-bridge` and the other line uses `anthropic`
 - **AND** with a plan on `anthropic` and models enabled only under `claude-bridge`, `Anthropic - Plan` has those models on `anthropic`
-- **Verified by:** `pnpm build:shared && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/model-options.spec.ts -g "the offered groups and their sources follow the credentials"`
 
 ### Requirement: One pick sets the thread's model and billing type
 
@@ -29,14 +28,12 @@ A pick in the model picker SHALL set the model and the billing type together, fo
 
 - **WHEN** the desktop app runs with an `anthropic` plan sign-in in `auth.json`, a saved Anthropic API key and a local fake Anthropic server, and the user picks a model under `Anthropic - API key` on the New thread screen and starts a thread
 - **THEN** the thread's first request carries `x-api-key` with the saved key and no plan token, and the thread's model button reads `Anthropic - Haiku 4.5 (latest) - API key`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/model-picker-billing.spec.ts -g "a thread started on the API key bills to the API key from its first request"`
 
 #### Scenario: A thread switched to the API key stays on it after a restart
 
 - **WHEN** in the same setup the user starts a thread without a pick and sends, then picks the same model under `Anthropic - API key` in the thread and sends, then quits and starts the app again and sends in that thread
 - **THEN** the first request carries the plan token and no `x-api-key`, and the model button reads `Default`
 - **AND** the second and the third request carry `x-api-key` with the saved key and no plan token, and the model button reads `Anthropic - Haiku 4.5 (latest) - API key` before and after the restart
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/model-picker-billing.spec.ts -g "a thread switched to the API key stays on it after a restart"`
 
 ### Requirement: A thread whose credential is gone keeps its choice and says so
 
@@ -47,7 +44,6 @@ When the credential of a thread's billing type is gone and other models are stil
 - **WHEN** in the same setup a thread bills to the API key, the user removes the key in Settings > Providers, goes back to the thread and sends a message
 - **THEN** the model button still reads `Anthropic - Haiku 4.5 (latest) - API key`, and the notice reads `This thread bills to an API key, but no Anthropic API key is set. Add one under Settings > Providers.`
 - **AND** the picker has no `Anthropic - API key` group, and the fake server receives no request for the message
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/model-picker-billing.spec.ts -g "removing the API key leaves an API key thread on its choice with a notice"`
 
 ### Requirement: The desktop names Anthropic and OpenAI models without internal ids
 
@@ -60,7 +56,6 @@ The desktop SHALL name an Anthropic or OpenAI model `<maker> - <model> - <billin
 - **AND** in Settings > Models the default select shows `Anthropic - Haiku 4.5 (latest) - Plan`, and the model's row has the title `Haiku 4.5 (latest)` and the description `Anthropic - Plan, API key`
 - **AND** after the user turns that model off there, the warning in Settings and the notice on the New thread screen name the default `Anthropic - Haiku 4.5 (latest) - Plan`
 - **AND** none of these texts contains `anthropic:`, `anthropic/` or `claude-haiku`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/model-picker-billing.spec.ts -g "the same model name shows on every desktop surface"`
 
 ### Requirement: The phone's model lists use the same names without a billing choice
 
@@ -72,7 +67,6 @@ The model lists the desktop sends to the phone SHALL have one entry per provider
 - **THEN** each list has every `anthropic` model once; the New thread labels end in ` - Plan` and the thread's labels end in ` - API key`
 - **AND** the desktop sets the first picked model with billing `api`
 - **AND** after the key is removed, the thread's labels end in ` - Plan`, and the desktop sets the second picked model with billing `plan`
-- **Verified by:** `pnpm build:shared && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-thread-model.spec.ts -g "the phone gets one named entry per model"`
 
 ### Requirement: A reopened thread keeps its model
 
@@ -82,13 +76,11 @@ When the system reopens a thread, the thread SHALL run on the provider and model
 
 - **WHEN** a project extension registers the provider `ext-id` with the model `model-e` in its `session_start` handler, `auth.json` holds an API key for `anthropic`, a thread is created on `ext-id/model-e` and closed, and a new driver with the same agent folder and catalog opens that thread
 - **THEN** the opened thread's model is `ext-id/model-e`
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a reopened thread keeps its model from a provider an extension registers at session start" packages/pi-sdk-driver/test/session-extension-provider-scope.test.mts`
 
 #### Scenario: A reply from another model came after the choice
 
 - **WHEN** the thread of the scenario above is closed, an assistant reply with provider `anthropic` and model `claude-opus-5-5` is added to its session file after its model change, and a new driver opens the thread
 - **THEN** the opened thread's model is `ext-id/model-e`, and the snapshot of the opened thread reports provider `ext-id` and model `model-e`
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a reopened thread goes back to its chosen model after a reply from another model" packages/pi-sdk-driver/test/session-extension-provider-scope.test.mts`
 
 ### Requirement: The model and effort pickers have a Default line
 
@@ -106,7 +98,6 @@ The model picker and the effort picker SHALL each have a "Default" line at the t
 - **THEN** the model button reads `Default` after the first step and `scripted-test:scripted` after the second
 - **WHEN** the user picks `scripted-test:other` in the model picker, and then chooses Default in both pickers
 - **THEN** both buttons read `Default`, and the Default lines show `scripted-test:scripted` and `medium`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/picker-default.spec.ts -g "the user picks values and goes back to Default"`
 
 #### Scenario: New thread asks for a model when there is no default model
 
@@ -114,7 +105,6 @@ The model picker and the effort picker SHALL each have a "Default" line at the t
 - **THEN** the model button reads `Pick a model` and Start is disabled
 - **WHEN** the user picks GPT-4o
 - **THEN** the model button reads `OpenAI - GPT-4o - API key` and Start is enabled
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-composer.spec.ts -g "new thread hides the onboarding notice after picking a thread model"`
 
 ### Requirement: Every user pick in a running thread counts
 
@@ -124,7 +114,6 @@ The system SHALL record a model or effort the user sets in a running thread as t
 
 - **WHEN** main's conversation owner, with a fake driver, gets for one thread each: a model from the picker, a model from the phone, a typed `/model`, an effort `low` from the picker, an effort `low` from the phone, and a typed `/thinking low`
 - **THEN** each of the first three threads has a recorded model pick and no effort pick, and each of the last three has the recorded effort pick `low` and no model pick
-- **Verified by:** `pnpm build:shared && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-picks.spec.ts -g "each way to pick is recorded"`
 
 ### Requirement: Default gives a running thread the value pi-gui would use now
 
@@ -140,7 +129,6 @@ When the user chooses Default in a running thread, the system SHALL remove that 
 - **THEN** the driver is asked for `openai-codex/gpt-6.2-sol` and then set to `claude-bridge/claude-opus-5-6`, and the thread has no model pick
 - **WHEN** the same is done with a fake driver that refuses both models
 - **THEN** the call fails with the driver's error and the model pick is still recorded
-- **Verified by:** `pnpm build:shared && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-default.spec.ts -g "each kind of thread has its own default"`
 
 ### Requirement: Picks and Default survive a restart
 
@@ -156,10 +144,8 @@ The system SHALL save per thread which of its two pickers hold a user's pick. Af
 - **THEN** the effort button still reads `low` after the lead's run ends
 - **WHEN** the user chooses Default in the effort picker, and quits and starts the app again
 - **THEN** the effort button reads `Default`, its Default line shows `high`, and the model button still names the picked model
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's picks and its Default survive a restart"`
 
 #### Scenario: A thread from before this change keeps only the picks its start flags recorded
 
 - **WHEN** a `ui-state.json` as the version before this change wrote it (version 19, a fixed text in the test) is read with `readPersistedUiState`, and its `extensionFlagsBySession` has one thread with only `some-flag`, one with `pi-gui-model-picked` `true` and `pi-gui-effort-picked` `low`, and no entry for a third thread
 - **THEN** `picksOf` gives no model pick and no effort pick for the first and the third thread, and a model pick and the effort pick `low` for the second
-- **Verified by:** `pnpm build:shared && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-picks.spec.ts -g "a thread from before this change keeps only the picks its start flags recorded"`

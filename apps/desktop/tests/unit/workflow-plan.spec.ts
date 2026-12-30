@@ -358,7 +358,6 @@ function changeSetup(decidesPlan: (caller: SessionRef) => boolean = () => false)
     cardRoute: () => undefined,
     appendNote: async () => undefined,
     appendNoteOnce: (ref, id, note) => appendNoteOnce(ref, id, note),
-    appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
     threadTitle: () => "t",
     startLead: async () => {

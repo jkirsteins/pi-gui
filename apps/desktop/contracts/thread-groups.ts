@@ -25,7 +25,7 @@ import {
   sessionLastInteractedAt,
   type RecencyBucketId,
 } from "./thread-recency";
-import { THREAD_START_TITLE, type ThreadStartRecord } from "./thread-start";
+import { threadStartTitle, type ThreadStartRecord } from "./thread-start";
 import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
 import { isFinishedStage, splitStageTitle } from "./stage-title";
 import { mergeStatusByThread, type MergeQueuePlace } from "./merge-queue";
@@ -294,7 +294,7 @@ function rowActivityAt(row: ScriptRunListEntry | ThreadStartListEntry): string {
 }
 
 function rowTitle(row: ScriptRunListEntry | ThreadStartListEntry): string {
-  return row.kind === "start" ? THREAD_START_TITLE : row.run.scriptName;
+  return row.kind === "start" ? threadStartTitle(row.start) : row.run.scriptName;
 }
 
 export function threadHistoryPreview<T>(
@@ -385,7 +385,7 @@ function listFacts(state: DesktopAppState, nowMs: number): string {
   const titles = ranksOf([
     ...sessions.map((session) => session.title),
     ...runs.map((run) => run.scriptName),
-    THREAD_START_TITLE,
+    ...state.threadStarts.map(threadStartTitle),
   ]);
   const item = (folder: string, at: string, title: string, archived: boolean) => ({
     folder,
@@ -440,7 +440,7 @@ function listFacts(state: DesktopAppState, nowMs: number): string {
       item(run.workspaceId, scriptRunActivityAt(run), run.scriptName, Boolean(run.archivedAt)),
     ),
     starts: state.threadStarts.map((start) =>
-      item(start.rootWorkspaceId, start.createdAt, THREAD_START_TITLE, false),
+      item(start.rootWorkspaceId, start.createdAt, threadStartTitle(start), false),
     ),
     days: localDayStarts(nowMs),
   });

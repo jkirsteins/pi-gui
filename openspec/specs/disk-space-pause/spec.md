@@ -15,7 +15,6 @@ While the disk pause is on, main SHALL read every 5 seconds the free bytes of it
 - **WHEN** the disk pause is on with "Low disk space below" 50 and "Disk almost full below" 10, the monitor reads three folders D, W and P through a fake reader, and the readings in GB of D, W and P are, one sample at a time: (200, 200, 60), (200, 200, 49.9), (200, 200, 51.9), (200, 200, 52), (200, 9.9, 52), (200, 11.9, 52), (200, 12, 52), (200, 9, 52), (200, 200, 200), and then (200, 200, failed)
 - **THEN** the level after each sample is normal, low, low, normal, critical, critical, low, critical, normal and normal, and the free space the monitor reports after each sample is the lowest readable value
 - **AND** after the monitor starts with a fake timer, it reads at once and then every 5 seconds, and after the disk pause is turned off the level is normal and the timer is stopped
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/disk-space.spec.ts -g "readings move the level between normal, low and critical with a 2 GB margin"`
 
 ### Requirement: The turn gate holds starts by the disk level
 
@@ -30,7 +29,6 @@ At the low level the gate SHALL hold, with the reason "disk-low", the starts the
 - **AND** after the level turns critical, a user start for idle thread B, an agent start for lead L2 and a start for thread V2 while V2 is viewed are held with the reason "disk-critical", S and Y have the reason "disk-critical", and a start for thread P in a paused tree has no reason
 - **AND** after "Resume anyway" for B, B is granted while the level is still critical
 - **AND** after the level turns low, L2 and V2 are granted and S and Y are held with the reason "disk-low", and after the level turns normal, S and Y are granted in that order
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/turn-gate.spec.ts -g "the low disk level holds low-priority starts and the critical level holds every start"`
 
 ### Requirement: The critical level stops running turns and keeps them paused until Resume
 
@@ -45,7 +43,6 @@ When the level turns critical, main SHALL pause every running top-level tree tha
 - **AND** after the runs of A, A1, B and Q end and the owner is told the level is low, then normal, the owner continues no thread, and A, B, U and Q are still paused
 - **AND** after Resume for A, the owner continues A and A1, each with the note "Resumed after the disk was almost full: the current step was stopped before it finished.", and A is no longer paused while B is still paused
 - **AND** a new owner that loads the file saved while the level was critical has A and B paused with the cause "disk", and when it is told the level is normal it continues no thread
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "a critical disk level stops every running tree and keeps the trees it paused until Resume"`
 
 ### Requirement: Held and stopped threads show the disk pause and can be resumed
 
@@ -60,7 +57,6 @@ A thread held for the disk SHALL show in its sidebar row (`data-sidebar-indicato
 - **AND** after the test feeds 11 GB, the model gets no request for A or B within 3 seconds
 - **AND** after the test feeds 13 GB, B's requests hold "hello B 2" exactly once, A's sidebar row has `data-sidebar-indicator="user-paused"` and a status mark titled "Paused - disk was almost full", A's header shows "Paused - disk was almost full" and a "Resume" button, and the model gets no request for A within 3 seconds
 - **AND** after the user clicks "Resume" in A's header, A's next request holds "Resumed after the disk was almost full: the current step was stopped before it finished." exactly once, A's requests then hold "queued A 1" exactly once, and A's row has no `data-sidebar-indicator` of `paused` or `user-paused`
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/disk-space.spec.ts -g "a full disk stops a running turn and holds new messages; the messages go on when space returns, the stopped thread on Resume"`
 
 ### Requirement: A new thread waits before its setup while the disk is almost full
 
@@ -71,7 +67,6 @@ A thread start, from the window or the phone, that begins while the level is cri
 - **WHEN** the desktop app runs with a scripted model in a git project, the test feeds a free-space reading of 8 GB, and the user picks Worktree, types "Say hello" and clicks Start thread
 - **THEN** the window shows `[data-testid="thread-start"]` with the text "Say hello", its only step row reads "Waiting for disk space" and has `data-state="running"`, and `git worktree list --porcelain` in the project lists only the project's own checkout
 - **AND** after the test feeds 60 GB, the step row "Waiting for disk space" has `data-state="done"`, the window then shows the conversation, and its transcript has exactly one user message "Say hello" and the scripted reply
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/disk-space.spec.ts -g "a worktree start waits for disk space and goes on when space returns"`
 
 ### Requirement: The desktop shows a disk banner in every view
 
@@ -85,7 +80,6 @@ While the level is low or critical, the window SHALL show a banner (`[data-testi
 - **AND** after the test feeds 8 GB, the banner has `data-level="critical"`, the title "Disk almost full: 8.0 GB free" and the detail "Running threads were stopped. Nothing new starts until 12 GB is free. Free up space on your Mac."
 - **AND** after the user opens Settings, the banner still shows the title "Disk almost full: 8.0 GB free"
 - **AND** after the test feeds 60 GB, the page has no `[data-testid="disk-space-banner"]`, and the scheduled run's thread gets its instruction exactly once and its reply
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/disk-space.spec.ts -g "low disk pauses a scheduled run and the banner shows in every view"`
 
 ### Requirement: The phone gets the disk banner as its first limit line
 
@@ -96,7 +90,6 @@ While the level is low or critical, the desktop SHALL send the banner to the pho
 - **WHEN** a subscribed phone view's state has a refused status for provider `anthropic` and the disk level low at 40 GB, then the level turns critical at 8 GB, then normal
 - **THEN** the snapshot's `limits` holds first the warning line "Low disk space: 40 GB free" / "Scheduled runs, reviewers and babysitters wait until 52 GB is free." and then the "Claude limit reached" line
 - **AND** the phone then gets a change whose first line is the error line "Disk almost full: 8.0 GB free" / "Running threads were stopped. Nothing new starts until 12 GB is free. Free up space on your Mac.", and then a change whose `limits` holds only the "Claude limit reached" line
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "the disk line goes to the phone first and clears"`
 
 ### Requirement: The disk pause is configured in Settings
 
@@ -108,7 +101,6 @@ The "Agent turns" Settings page SHALL show a "Disk space" group with the switch 
 - **THEN** "Pause when disk space is low" is on, "Low disk space below" reads 50 and "Disk almost full below" reads 10
 - **AND** after the user enters 60 in "Disk almost full below", the page shows "Disk almost full below must be lower than Low disk space below", and after the user enters 0 in "Low disk space below", the page shows "Low disk space below must be a whole number of GB from 1 to 10000"
 - **AND** after the user enters 80 in "Low disk space below" and 20 in "Disk almost full below" and turns "Pause when disk space is low" off, and the app restarts with the same profile, the switch is off and the numbers read 80 and 20
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/disk-space.spec.ts -g "the disk settings default, refuse a bad value and survive a restart"`
 
 #### Scenario: Saved turn settings without the disk fields load with the disk pause on
 
@@ -116,4 +108,3 @@ The "Agent turns" Settings page SHALL show a "Disk space" group with the switch 
 - **THEN** the turn settings are the defaults with `cap` 3, `diskPauseEnabled` true, `diskLowGb` 50 and `diskCriticalGb` 10
 - **AND** saved turn settings with `diskPauseEnabled` false, `diskLowGb` 80 and `diskCriticalGb` 20 decode with those values
 - **AND** saved turn settings with `diskLowGb` 0, 10001 or 2.5 are refused, and saved turn settings with `diskLowGb` 50 and `diskCriticalGb` 50 are refused
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/disk-space.spec.ts -g "saved turn settings without the disk fields load with the disk pause on"`

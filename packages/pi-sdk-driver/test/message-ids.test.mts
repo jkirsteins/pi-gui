@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import fsPromises, { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -335,6 +337,108 @@ await test("the id is saved with the message and never reaches the model", async
     assert.ok(!context.includes("clientMessageId"), "the id reached the model");
   }
   await reopened.closeSession(ref);
+});
+
+await test("a fork takes the chosen session id and leaves no other session file", async (t) => {
+  const { cwd, workspace, makeDriver } = await setup(t);
+  const other = join(cwd, "..", "other");
+  await mkdir(other);
+  const driver = makeDriver((model) => reply(model, "ok"));
+  const ref = await create(driver, workspace);
+  for (const text of ["first", "second"]) {
+    const done = completed(driver, ref);
+    await driver.sendUserMessage(ref, { text });
+    await done;
+  }
+  const source = await driver.getTranscript(ref);
+  const [first] = userMessages(source);
+  const reply1 = source.find((item) => item.kind === "message" && item.role === "assistant");
+  assert.ok(reply1?.kind === "message" && first);
+  const agentDir = process.env.PI_CODING_AGENT_DIR!;
+  const sessionFiles = async () =>
+    (await readdir(join(agentDir, "sessions"), { recursive: true }))
+      .filter((file) => file.endsWith(".jsonl"))
+      .sort();
+
+  const cases = [
+    { name: "same folder", target: workspace, at: reply1.sourceMessageId!, position: "after" },
+    {
+      name: "another folder",
+      target: { workspaceId: "other-workspace", path: other },
+      at: reply1.sourceMessageId!,
+      position: "after",
+    },
+    { name: "empty", target: workspace, at: first.sourceMessageId!, position: "before" },
+  ] as const;
+  for (const { name, target, at, position } of cases) {
+    const before = await sessionFiles();
+    const sessionId = randomUUID();
+    const fork = await driver.forkSession(ref, {
+      targetWorkspace: target,
+      sourceMessageId: at,
+      position,
+      sessionId,
+    });
+    assert.equal(fork.snapshot.ref.sessionId, sessionId, name);
+    await driver.closeSession(fork.snapshot.ref);
+    const added = (await sessionFiles()).filter((file) => !before.includes(file));
+    if (name !== "empty") assert.equal(added.length, 1, name);
+    assert.ok(
+      added.every((file) => file.endsWith(`_${sessionId}.jsonl`)),
+      `${name}: ${added.join(", ")}`,
+    );
+    const reopened = makeDriver((model) => reply(model, "ok"));
+    assert.deepEqual(
+      userMessages(await reopened.getTranscript(fork.snapshot.ref)).map((item) => item.text),
+      name === "empty" ? [] : ["first"],
+      name,
+    );
+    await reopened.closeSession(fork.snapshot.ref);
+  }
+  await driver.closeSession(ref);
+});
+
+await test("a fork whose session file cannot be written leaves no session file", async (t) => {
+  const { workspace, makeDriver } = await setup(t);
+  const driver = makeDriver((model) => reply(model, "ok"));
+  const ref = await create(driver, workspace);
+  const done = completed(driver, ref);
+  await driver.sendUserMessage(ref, { text: "first" });
+  await done;
+  const answer = (await driver.getTranscript(ref)).find(
+    (item) => item.kind === "message" && item.role === "assistant",
+  );
+  assert.ok(answer?.kind === "message");
+  const agentDir = process.env.PI_CODING_AGENT_DIR!;
+  const sessionFiles = async () =>
+    (await readdir(join(agentDir, "sessions"), { recursive: true }))
+      .filter((file) => file.endsWith(".jsonl"))
+      .sort();
+
+  const before = await sessionFiles();
+  const sessionId = randomUUID();
+  const write = fsPromises.writeFile;
+  const full = t.mock.method(fsPromises, "writeFile", (async (file, data, options) => {
+    if (!String(file).includes(sessionId)) return write(file, data, options);
+    await write(file, String(data).slice(0, 20), options);
+    throw Object.assign(new Error("file too large"), { code: "EFBIG" });
+  }) as typeof write);
+  syncBuiltinESMExports();
+  t.after(() => {
+    full.mock.restore();
+    syncBuiltinESMExports();
+  });
+  await assert.rejects(
+    driver.forkSession(ref, {
+      targetWorkspace: workspace,
+      sourceMessageId: answer.sourceMessageId!,
+      position: "after",
+      sessionId,
+    }),
+    /file too large/,
+  );
+  assert.deepEqual(await sessionFiles(), before);
+  await driver.closeSession(ref);
 });
 
 await test("a queue change after pi took the message does not send it again", async (t) => {

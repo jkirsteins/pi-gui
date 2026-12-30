@@ -39,23 +39,23 @@ export interface ThreadCard {
   /** The thread whose card it is; answers go to it. */
   readonly owner: ThreadRef;
   readonly dialog: SessionExtensionDialogRecord;
-  /** Set when a card of a thread of a workflow's subtask is drawn in its workflow thread. */
+  /** The subtask a card drawn in a workflow thread is about. */
   readonly subtask?: { readonly taskId: string; readonly title: string };
-  /** The raising thread's label, set for a card of a worker or helper drawn in its entry point. */
+  /** The label of the worker or helper thread a card drawn in an entry point is about. */
   readonly from?: string;
 }
 
 export interface CardRoute {
-  /** The thread that shows the copy, or whose agent answers. */
+  /** The thread that shows the copy, or whose agent gets the card. */
   readonly entry: ThreadRef;
-  /** The entry point's agent answers it; the user sees no copy. */
+  /** The card goes to the entry point's agent as a message; the user sees no copy. */
   readonly toAgent: boolean;
+  /** The entry point's agent decides it; else it puts the card to the user. */
+  readonly agentDecides: boolean;
   /** Set in an epic. */
   readonly subtask?: { readonly taskId: string; readonly title: string };
   /** The raising thread's label. Set for a sub-thread card, not for a subtask lead's card. */
   readonly from?: string;
-  /** The entry point's own ask_user still shows a card: its `question` value is "ask". */
-  readonly entryAsksUser: boolean;
 }
 
 /** The decision type of a card, whatever thread raised it: its own type, else `question`. */
@@ -108,7 +108,7 @@ function dialogsOf(
   );
 }
 
-/** A lead's open cards that wait for the user: every card that does not go to the workflow lead. */
+/** A lead's open cards that the user decides: every card the workflow lead does not decide itself. */
 export function leadCardsForUser(
   state: Pick<CardState, "workflows" | "sessionExtensionUiBySession" | "leadDecisions">,
   lead: ThreadRef,
@@ -171,16 +171,16 @@ export function cardRoute(
   const route = JSON.parse(found) as {
     readonly entry: Ref;
     readonly toAgent: boolean;
+    readonly agentDecides: boolean;
     readonly subtask: Subtask | null;
     readonly from: Source | null;
-    readonly entryAsksUser: boolean;
   };
   return {
     entry: { workspaceId: route.entry[0], sessionId: route.entry[1] },
     toAgent: route.toAgent,
+    agentDecides: route.agentDecides,
     ...(route.subtask ? { subtask: subtaskOf(state, route.subtask) } : {}),
     ...(route.from ? { from: labelOf(treeTitles(cardSource(state)), route.from) } : {}),
-    entryAsksUser: route.entryAsksUser,
   };
 }
 

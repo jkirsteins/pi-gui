@@ -128,6 +128,8 @@ struct TreeInput {
 struct DialogInput {
     kind: String,
     decision_type: String,
+    /// The thread a card of an entry point's agent is about.
+    about_thread: Option<RefInput>,
 }
 
 #[derive(Deserialize, Default)]
@@ -298,6 +300,21 @@ fn cards_input(input: CardsInput) -> (Dialogs, Settings) {
     (dialogs, settings(input.settings))
 }
 
+/// The thread each open card names as the one it is about, by thread key and place.
+fn about_threads(input: &CardsInput) -> HashMap<String, Vec<Option<ThreadRef>>> {
+    input
+        .dialogs
+        .iter()
+        .map(|(key, open)| {
+            let about = open
+                .iter()
+                .map(|dialog| dialog.about_thread.clone().map(thread_ref))
+                .collect();
+            (key.clone(), about)
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------- marks
 
 /// The mark of a row: its number, plus 256 when it comes only from threads under the row.
@@ -448,9 +465,9 @@ fn source(source: &Source) -> SourceOut {
 struct RouteOut<'a> {
     entry: [&'a str; 2],
     to_agent: bool,
+    agent_decides: bool,
     subtask: Option<SubtaskOut>,
     from: Option<SourceOut>,
-    entry_asks_user: bool,
 }
 
 #[derive(Serialize)]
@@ -594,7 +611,9 @@ impl ThreadTree {
 
     /// The cards drawn in a thread's view, as JSON.
     pub fn cards(&self, workspace: &str, session: &str, input: &str) -> Result<String, JsError> {
-        let (dialogs, settings) = cards_input(parse("cards", input)?);
+        let input: CardsInput = parse("cards", input)?;
+        let about = about_threads(&input);
+        let (dialogs, settings) = cards_input(input);
         let routing = Routing {
             tree: &self.tree,
             settings: &settings,
@@ -602,11 +621,21 @@ impl ThreadTree {
         let cards = routing.cards(&ThreadRef::new(workspace, session), &dialogs);
         let cards: Vec<CardOut<'_>> = cards
             .iter()
-            .map(|card| CardOut {
-                owner: pair(&card.owner),
-                dialog: card.dialog,
-                subtask: card.subtask.map(subtask),
-                from: card.from.as_ref().map(source),
+            .map(|card| {
+                // A card with labels is a copy. Any other card may name the thread it is about.
+                let named = about
+                    .get(&card.owner.key())
+                    .and_then(|open| open.get(card.dialog))
+                    .and_then(Option::as_ref)
+                    .filter(|_| card.subtask.is_none() && card.from.is_none())
+                    .map(|thread| routing.labels_about(thread));
+                let (subtask_place, from) = named.unwrap_or((card.subtask, card.from.clone()));
+                CardOut {
+                    owner: pair(&card.owner),
+                    dialog: card.dialog,
+                    subtask: subtask_place.map(subtask),
+                    from: from.as_ref().map(source),
+                }
             })
             .collect();
         Ok(json(&cards))
@@ -631,9 +660,9 @@ impl ThreadTree {
             json(&RouteOut {
                 entry: pair(&route.entry),
                 to_agent: route.to_agent,
+                agent_decides: route.agent_decides,
                 subtask: route.subtask.map(subtask),
                 from: route.from.as_ref().map(source),
-                entry_asks_user: route.entry_asks_user,
             })
         }))
     }

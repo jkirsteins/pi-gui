@@ -24,6 +24,7 @@ import {
   fallbackSelectionAfterWorkspaceRemoval,
   type WorkspaceOwnerHost,
 } from "./app-store-workspace";
+import { runWithoutLease } from "../application/action-queue-lease";
 import { withoutWorkflowLeadFlag } from "../orchestration/child-parent-flag";
 import { withoutPicks } from "../../contracts/extension-flags";
 import {
@@ -110,7 +111,37 @@ interface ThreadSessionInput extends Omit<StartThreadInput, "attachments"> {
   /** The planned worktree; its path is the thread's workspace id. */
   readonly worktreeOptions?: CreateWorktreeOptions;
   /** Runs one named part of the setup. Without it the part just runs. */
-  readonly step?: <T>(id: ThreadStartStepId, work: () => Promise<T>) => Promise<T>;
+  readonly step?: RunStep;
+}
+
+type RunStep = <T>(id: ThreadStartStepId, work: () => Promise<T>) => Promise<T>;
+
+/** Creates a thread's worktree and loads it; a failed load leaves no worktree or branch. */
+async function addWorktree(
+  store: WorkspaceOwnerHost,
+  rootWorkspace: WorkspaceRef,
+  options: CreateWorktreeOptions,
+  step: RunStep,
+  load: { readonly planned: boolean; readonly freeform?: boolean | undefined },
+): Promise<{ readonly workspace: WorkspaceRef; readonly rollback: () => Promise<void> }> {
+  const created = await step("worktree", () =>
+    store.worktreeManager.createWorktree(rootWorkspace, options),
+  );
+  const rollback = () => rollbackCreatedWorktree(store, rootWorkspace, options);
+  try {
+    const workspace = await step("load", async () => {
+      const synced = await store.driver.syncWorkspace(created.path, created.displayName);
+      if (load.planned && synced.workspace.workspaceId !== options.path) {
+        throw new Error("The worktree's path changed while it was created");
+      }
+      if (load.freeform) markFreeform(created.path);
+      return synced.workspace;
+    });
+    return { workspace, rollback };
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
 }
 
 /** Creates the thread's worktree (for the Worktree environment) and its pi session. Selection is untouched. */
@@ -140,23 +171,12 @@ async function createThreadSession(
         ))
       : undefined;
   if (worktreeOptions) {
-    const created = await step("worktree", () =>
-      store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions),
-    );
-    rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
-    try {
-      await step("load", async () => {
-        const synced = await store.driver.syncWorkspace(created.path, created.displayName);
-        if (input.worktreeOptions && synced.workspace.workspaceId !== input.worktreeOptions.path) {
-          throw new Error("The worktree's path changed while it was created");
-        }
-        targetWorkspace = synced.workspace;
-        if (input.freeform) markFreeform(created.path);
-      });
-    } catch (error) {
-      await rollbackWorktree();
-      throw error;
-    }
+    const added = await addWorktree(store, rootWorkspace, worktreeOptions, step, {
+      planned: Boolean(input.worktreeOptions),
+      freeform: input.freeform,
+    });
+    targetWorkspace = added.workspace;
+    rollbackWorktree = added.rollback;
   }
 
   let session: Awaited<ReturnType<typeof store.driver.createSession>>;
@@ -256,30 +276,25 @@ export async function startWorktreeThread(
 }
 
 /**
- * Registers a starting thread and returns at once. Setup runs in `done`, which never rejects:
- * a failure stays in the record.
+ * Lists a starting thread and returns at once. `setup` runs in `done`, which never rejects: a
+ * failure stays in the record. When it ends, the windows that show the record get the thread.
  */
-export async function beginThreadStart(
+function runThreadStart<Created extends { readonly session: { readonly ref: SessionRef } }>(
   store: WorkspaceOwnerHost,
-  input: StartThreadInput & { readonly appFlags?: ExtensionFlagValues },
-): Promise<{ readonly record: ThreadStartRecord; readonly done: Promise<void> }> {
-  await store.initialize();
-  const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
-  if (!rootWorkspace) throw new Error(`Unknown workspace: ${input.rootWorkspaceId}`);
-  const begunAt = performance.now();
-  const sessionId = randomUUID();
-  const worktreeOptions =
-    input.environment === "worktree"
-      ? await planWorktreeOptions(store, rootWorkspace, input.prompt)
-      : undefined;
-  const workspaceId = worktreeOptions?.path ?? rootWorkspace.workspaceId;
+  input: {
+    readonly begunAt: number;
+    readonly record: Omit<ThreadStartRecord, "id" | "createdAt" | "status" | "steps">;
+    readonly setup: (step: RunStep) => Promise<Created>;
+    /** Undoes a setup whose thread could not be published. */
+    readonly discard?: (created: Created) => Promise<void>;
+    /** Runs between publishing and the hand-over. */
+    readonly afterPublish?: (created: Created) => Promise<void>;
+  },
+): { readonly record: ThreadStartRecord; readonly done: Promise<void> } {
+  const { workspaceId, sessionId, environment } = input.record;
   const initial: ThreadStartRecord = {
+    ...input.record,
     id: sessionKey({ workspaceId, sessionId }),
-    workspaceId,
-    sessionId,
-    rootWorkspaceId: input.rootWorkspaceId,
-    environment: input.environment,
-    prompt: input.prompt?.trim() ?? "",
     createdAt: new Date().toISOString(),
     status: "running",
     steps: [],
@@ -291,7 +306,7 @@ export async function beginThreadStart(
   };
   put(record);
 
-  const step = async <T>(id: ThreadStartStepId, work: () => Promise<T>): Promise<T> => {
+  const step: RunStep = async (id, work) => {
     const startedAt = performance.now();
     put({
       ...record,
@@ -321,125 +336,160 @@ export async function beginThreadStart(
       `[thread-start] ${JSON.stringify({
         environment: record.environment,
         outcome,
-        totalMs: Math.ceil(performance.now() - begunAt),
+        totalMs: Math.ceil(performance.now() - input.begunAt),
         steps: record.steps.map((entry) => ({ id: entry.id, ms: entry.durationMs })),
       })}`,
     );
   };
+  const fail = (error: unknown) => {
+    put({
+      ...record,
+      status: "failed",
+      error: error instanceof Error ? error.message : String(error),
+    });
+    logEnd("failed");
+  };
 
   const run = async (): Promise<void> => {
-    let created: Awaited<ReturnType<typeof createThreadSession>>;
+    let created: Created;
     try {
-      if (store.diskLevel() === "critical") await step("disk", () => store.waitForDiskSpace());
-      created = await createThreadSession(store, rootWorkspace, {
-        ...input,
-        sessionId,
-        ...(worktreeOptions ? { worktreeOptions } : {}),
-        step,
-      });
+      created = await input.setup(step);
     } catch (error) {
-      put({
-        ...record,
-        status: "failed",
-        error: error instanceof Error ? error.message : String(error),
-      });
-      logEnd("failed");
+      fail(error);
       return;
     }
-    const { session, targetWorkspace, initialModel, initialThinkingLevel } = created;
-    const prompt = input.prompt?.trim() ?? "";
-    const attachments = input.attachments ?? [];
-    const autoTitleAbortController = new AbortController();
-    const pendingAutoTitle = {
-      requestToken: randomUUID(),
-      cancel: () => autoTitleAbortController.abort(),
-    };
-    store.setPendingAutoTitle(session.ref, pendingAutoTitle);
-
+    const { ref } = created.session;
     try {
       await step("publish", async () => {
-        await store.ensureSessionSubscription(session.ref);
-        await store.refreshState({ refreshWorktrees: input.environment === "worktree" });
+        await store.ensureSessionSubscription(ref);
+        await store.refreshState({ refreshWorktrees: environment === "worktree" });
       });
     } catch (error) {
-      put({
-        ...record,
-        status: "failed",
-        error: error instanceof Error ? error.message : String(error),
-      });
-      store.clearPendingAutoTitle(session.ref);
-      logEnd("failed");
+      store.clearPendingAutoTitle(ref);
+      await input.discard?.(created);
+      fail(error);
       return;
     }
-
-    // Fire message in background: assistantDelta events flow through
-    // handleSessionEvent -> emit() and update React while on the thread view
-    if (prompt || attachments.length > 0) {
-      const reportError = (error: unknown) =>
-        store.withError(error).catch((withErrorError: unknown) => {
-          console.error("[app-store-worktree] withError failed", withErrorError);
-        });
-      if (store.diskLevel() === "critical") {
-        // The disk turned critical during setup: the composer queues the message and the gate holds it.
-        await store
-          .submitComposerToSession(
-            session.ref,
-            prompt,
-            attachments,
-            parseShellCommand(prompt)
-              ? { userSubmit: true, allowCommands: false }
-              : { startedBy: "user", allowCommands: false },
-          )
-          .catch(reportError);
-      } else {
-        await new Promise<void>((dispatched) => {
-          void store
-            .sendMessageToSession(session.ref, prompt, attachments, {
-              rollbackOptimisticMessageOnError: false,
-              onDispatched: dispatched,
-            })
-            .catch((error) => {
-              dispatched();
-              reportError(error).catch(() => undefined);
-            });
-        });
-      }
-    }
-    // A shell command says nothing the model could title the thread from.
-    if (prompt && !parseShellCommand(prompt)) {
-      void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
-        prompt,
-        requestToken: pendingAutoTitle.requestToken,
-        signal: autoTitleAbortController.signal,
-        ...(initialModel ? { model: initialModel } : {}),
-        ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
-      }).catch((error: unknown) => {
-        console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);
-      });
-    } else {
-      store.clearPendingAutoTitle(session.ref);
-    }
-
-    await store.handOverThreadStart(record.id, session.ref).catch((error: unknown) => {
+    await input.afterPublish?.(created);
+    await store.handOverThreadStart(record.id, ref).catch((error: unknown) => {
       console.error("[app-store-worktree] hand-over of a started thread failed", error);
     });
     store.removeThreadStart(record.id);
     logEnd("done");
   };
 
-  const done = run().catch((error: unknown) => {
+  // The action that began this has answered, so nothing here holds its place in the queue.
+  const done = runWithoutLease(run).catch((error: unknown) => {
     console.error("[app-store-worktree] thread start failed unexpectedly", error);
   });
   return { record: initial, done };
 }
 
-/** The worktree's options with its path made canonical, so the path is also the workspace id. */
-async function planWorktreeOptions(
+/** Registers a starting thread and returns at once. */
+export async function beginThreadStart(
   store: WorkspaceOwnerHost,
-  rootWorkspace: WorkspaceRef,
-  prompt: string | undefined,
-): Promise<CreateWorktreeOptions> {
-  const options = buildWorktreeOptions(store, rootWorkspace, undefined, undefined, prompt);
+  input: StartThreadInput & { readonly appFlags?: ExtensionFlagValues },
+): Promise<{ readonly record: ThreadStartRecord; readonly done: Promise<void> }> {
+  await store.initialize();
+  const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
+  if (!rootWorkspace) throw new Error(`Unknown workspace: ${input.rootWorkspaceId}`);
+  const begunAt = performance.now();
+  const sessionId = randomUUID();
+  const worktreeOptions =
+    input.environment === "worktree"
+      ? await canonicalOptions(
+          buildWorktreeOptions(store, rootWorkspace, undefined, undefined, input.prompt),
+        )
+      : undefined;
+  const prompt = input.prompt?.trim() ?? "";
+  const attachments = input.attachments ?? [];
+
+  return runThreadStart(store, {
+    begunAt,
+    record: {
+      workspaceId: worktreeOptions?.path ?? rootWorkspace.workspaceId,
+      sessionId,
+      rootWorkspaceId: input.rootWorkspaceId,
+      environment: input.environment,
+      prompt,
+    },
+    setup: async (step) => {
+      if (store.diskLevel() === "critical") await step("disk", () => store.waitForDiskSpace());
+      const created = await createThreadSession(store, rootWorkspace, {
+        ...input,
+        sessionId,
+        ...(worktreeOptions ? { worktreeOptions } : {}),
+        step,
+      });
+      const autoTitleAbortController = new AbortController();
+      const pendingAutoTitle = {
+        requestToken: randomUUID(),
+        cancel: () => autoTitleAbortController.abort(),
+      };
+      store.setPendingAutoTitle(created.session.ref, pendingAutoTitle);
+      return { ...created, pendingAutoTitle, autoTitleAbortController };
+    },
+    afterPublish: async ({
+      session,
+      targetWorkspace,
+      initialModel,
+      initialThinkingLevel,
+      pendingAutoTitle,
+      autoTitleAbortController,
+    }) => {
+      // Fire message in background: assistantDelta events flow through
+      // handleSessionEvent -> emit() and update React while on the thread view
+      if (prompt || attachments.length > 0) {
+        const reportError = (error: unknown) =>
+          store.withError(error).catch((withErrorError: unknown) => {
+            console.error("[app-store-worktree] withError failed", withErrorError);
+          });
+        if (store.diskLevel() === "critical") {
+          // The disk turned critical during setup: the composer queues the message and the gate holds it.
+          await store
+            .submitComposerToSession(
+              session.ref,
+              prompt,
+              attachments,
+              parseShellCommand(prompt)
+                ? { userSubmit: true, allowCommands: false }
+                : { startedBy: "user", allowCommands: false },
+            )
+            .catch(reportError);
+        } else {
+          await new Promise<void>((dispatched) => {
+            void store
+              .sendMessageToSession(session.ref, prompt, attachments, {
+                rollbackOptimisticMessageOnError: false,
+                onDispatched: dispatched,
+              })
+              .catch((error) => {
+                dispatched();
+                reportError(error).catch(() => undefined);
+              });
+          });
+        }
+      }
+      // A shell command says nothing the model could title the thread from.
+      if (prompt && !parseShellCommand(prompt)) {
+        void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
+          prompt,
+          requestToken: pendingAutoTitle.requestToken,
+          signal: autoTitleAbortController.signal,
+          ...(initialModel ? { model: initialModel } : {}),
+          ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
+        }).catch((error: unknown) => {
+          console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);
+        });
+      } else {
+        store.clearPendingAutoTitle(session.ref);
+      }
+    },
+  });
+}
+
+/** The options with their path made canonical, so the path is also the workspace id. */
+async function canonicalOptions(options: CreateWorktreeOptions): Promise<CreateWorktreeOptions> {
   return { ...options, path: await canonicalPlannedPath(options.path) };
 }
 
@@ -478,6 +528,10 @@ export async function startThreadFromPhone(
   return { workspaceId: record.workspaceId, sessionId: record.sessionId };
 }
 
+/**
+ * Lists the fork as a starting thread and answers at once; its setup runs on the source folder's
+ * slow lane.
+ */
 export async function forkThread(
   store: WorkspaceOwnerHost,
   input: ForkThreadInput,
@@ -489,93 +543,116 @@ export async function forkThread(
   }
 
   return store.withErrorHandling(async () => {
-    const sourceRef = { workspaceId: input.sourceWorkspaceId, sessionId: input.sourceSessionId };
-    const forkOptions = {
-      ...(input.sourceMessageId ? { sourceMessageId: input.sourceMessageId } : {}),
-      ...(input.sourceMessageIndex !== undefined
-        ? { sourceMessageIndex: input.sourceMessageIndex }
-        : {}),
-      ...(input.userMessageIndex !== undefined ? { userMessageIndex: input.userMessageIndex } : {}),
-      ...(input.position ? { position: input.position } : {}),
-    };
-    const rootWorkspaceForWorktree =
+    const rootWorkspace =
       input.environment === "worktree"
         ? store.workspaceRefFromState(input.rootWorkspaceId)
         : undefined;
-    if (input.environment === "worktree" && !rootWorkspaceForWorktree) {
+    if (input.environment === "worktree" && !rootWorkspace) {
       return store.withError(`Unknown workspace: ${input.rootWorkspaceId}`);
     }
-    const forked = await store.runSlowStep(input.sourceWorkspaceId, async () => {
-      await store.driver.validateForkSession(sourceRef, {
-        targetWorkspace: sourceWorkspace,
-        ...forkOptions,
-      });
+    const { record } = await beginForkStart(store, input, sourceWorkspace, rootWorkspace);
+    return store.showThreadStart(record.id);
+  });
+}
 
-      let targetWorkspace = sourceWorkspace;
-      let rollbackWorktree: (() => Promise<void>) | undefined;
-      let tracked: { readonly projectPath: string; readonly branchName: string } | undefined;
-      if (rootWorkspaceForWorktree) {
-        const rootWorkspace = rootWorkspaceForWorktree;
-        const worktreeOptions = buildWorktreeOptions(
-          store,
-          rootWorkspace,
-          input.sourceWorkspaceId,
-          input.sourceSessionId,
+async function beginForkStart(
+  store: WorkspaceOwnerHost,
+  input: ForkThreadInput,
+  sourceWorkspace: WorkspaceRef,
+  rootWorkspace: WorkspaceRef | undefined,
+) {
+  const begunAt = performance.now();
+  const sourceRef = { workspaceId: input.sourceWorkspaceId, sessionId: input.sourceSessionId };
+  const forkOptions = {
+    ...(input.sourceMessageId ? { sourceMessageId: input.sourceMessageId } : {}),
+    ...(input.sourceMessageIndex !== undefined
+      ? { sourceMessageIndex: input.sourceMessageIndex }
+      : {}),
+    ...(input.userMessageIndex !== undefined ? { userMessageIndex: input.userMessageIndex } : {}),
+    ...(input.position ? { position: input.position } : {}),
+  };
+  const sessionId = randomUUID();
+  const worktreeOptions = rootWorkspace
+    ? await canonicalOptions(
+        buildWorktreeOptions(store, rootWorkspace, input.sourceWorkspaceId, input.sourceSessionId),
+      )
+    : undefined;
+  const title = store.sessionFromState(sourceRef)?.title;
+  // A fork that fails after the driver made it leaves no live thread and no worktree.
+  const discard = async ({ session }: { readonly session: { readonly ref: SessionRef } }) => {
+    const log = (error: unknown) =>
+      console.error("[app-store-worktree] discarding a failed fork", error);
+    await store.driver.archiveSession(session.ref).catch(log);
+    await store.driver.closeSession(session.ref).catch(log);
+    // The tracker owns the recorded worktree and removes it.
+    if (worktreeOptions) store.retireOwnedWorktree(session.ref);
+    await store.refreshState({ refreshWorktrees: Boolean(worktreeOptions) }).catch(log);
+  };
+
+  return runThreadStart(store, {
+    begunAt,
+    record: {
+      workspaceId: worktreeOptions?.path ?? sourceWorkspace.workspaceId,
+      sessionId,
+      rootWorkspaceId: input.rootWorkspaceId,
+      environment: input.environment,
+      prompt: "",
+      ...(title ? { title } : {}),
+    },
+    setup: (step) =>
+      store.runSlowStep(input.sourceWorkspaceId, async () => {
+        await step("read", () =>
+          store.driver.validateForkSession(sourceRef, {
+            targetWorkspace: sourceWorkspace,
+            ...forkOptions,
+          }),
         );
-        const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
-        rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
-        tracked = { projectPath: rootWorkspace.path, branchName: worktreeOptions.branchName! };
-        try {
-          const synced = await store.driver.syncWorkspace(created.path, created.displayName);
-          targetWorkspace = synced.workspace;
-        } catch (error) {
-          await rollbackWorktree();
-          throw error;
-        }
-      }
-
-      let session: Awaited<ReturnType<typeof store.driver.forkSession>>["snapshot"];
-      let selectedText: Awaited<ReturnType<typeof store.driver.forkSession>>["selectedText"];
-      // A fork keeps the flags its source thread started with, as terminal pi keeps them for the process.
-      const extensionFlagValues =
-        withoutWorkflowLeadFlag(store.extensionFlagsForSession(sourceRef)) ?? {};
-      try {
-        ({ snapshot: session, selectedText } = await store.driver.forkSession(sourceRef, {
-          targetWorkspace,
-          ...forkOptions,
-          extensionFlagValues: withoutPicks(extensionFlagValues) ?? {},
-        }));
-      } catch (error) {
-        if (rollbackWorktree) {
-          await rollbackWorktree();
-        }
-        throw error;
-      }
-      if (tracked) {
-        await store.recordWorktree({ path: targetWorkspace.path, owner: session.ref, ...tracked });
-      }
-      return { session, selectedText, targetWorkspace, extensionFlagValues };
-    });
-    const { session, selectedText, targetWorkspace, extensionFlagValues } = forked;
-    store.noteSessionCreated(session.ref);
-    store.updateSessionConfig(session.ref, session.config);
-    store.recordExtensionFlags(session.ref, extensionFlagValues);
-
-    // Set selection eagerly so subscription replay events read the new session ID.
-    store.setActiveSession(session.ref);
-
-    // Load the branched history transcript from the driver before publishing state.
-    await store.reloadTranscriptFromDriver(session.ref);
-
-    return store.refreshState({
-      selectedWorkspaceId: session.ref.workspaceId,
-      selectedSessionId: session.ref.sessionId,
-      composerDraft: selectedText ?? "",
-      composerDraftSyncSource: "selection",
-      clearLastError: true,
-      refreshWorktrees: input.environment === "worktree",
-      activeView: "threads",
-    });
+        const added =
+          rootWorkspace && worktreeOptions
+            ? await addWorktree(store, rootWorkspace, worktreeOptions, step, { planned: true })
+            : undefined;
+        const targetWorkspace = added?.workspace ?? sourceWorkspace;
+        // A fork keeps the flags its source thread started with, as terminal pi keeps them for the process.
+        const extensionFlagValues =
+          withoutWorkflowLeadFlag(store.extensionFlagsForSession(sourceRef)) ?? {};
+        return step("session", async () => {
+          let forked: Awaited<ReturnType<typeof store.driver.forkSession>>;
+          try {
+            forked = await store.driver.forkSession(sourceRef, {
+              targetWorkspace,
+              ...forkOptions,
+              sessionId,
+              extensionFlagValues: withoutPicks(extensionFlagValues) ?? {},
+            });
+          } catch (error) {
+            await added?.rollback();
+            throw error;
+          }
+          const { snapshot: session, selectedText } = forked;
+          try {
+            if (rootWorkspace && worktreeOptions) {
+              await store.recordWorktree({
+                path: targetWorkspace.path,
+                branchName: worktreeOptions.branchName!,
+                projectPath: rootWorkspace.path,
+                owner: session.ref,
+              });
+            }
+            store.noteSessionCreated(session.ref);
+            store.updateSessionConfig(session.ref, session.config);
+            store.recordExtensionFlags(session.ref, extensionFlagValues);
+            await store.reloadTranscriptFromDriver(session.ref);
+            if (selectedText !== undefined) {
+              store.seedComposerDraft(session.ref, selectedText);
+            }
+          } catch (error) {
+            await discard({ session });
+            throw error;
+          }
+          return { session };
+        });
+      }),
+    discard,
   });
 }
 

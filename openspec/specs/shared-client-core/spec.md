@@ -16,7 +16,6 @@ The crate `crates/pi-client-core` SHALL hold the client logic that the desktop w
 - **THEN** the first two lists name `pi-client-core`
 - **AND** the list of `pi-client-core` names only `pi-client-core` itself
 - **AND** the `Cargo.toml` files of `pi-client-core` and `pi-client-wasm` both have `[lints]` with `workspace = true`
-- **Verified by:** `node --test --test-name-pattern="the shared core sits under both surfaces" scripts/check-client-core-owner.test.mjs`
 
 ### Requirement: The window runs the core in its sandboxed renderer
 
@@ -29,7 +28,6 @@ The desktop window SHALL run the shared core as a WebAssembly module inside its 
 - **AND** the page made no request for a URL that ends in `.wasm`
 - **AND** `typeof require` and `typeof process` in the page are both `"undefined"`
 - **AND** `Object.keys(window.piApp)` in the page equals the key list of the `piApp` object in `apps/desktop/electron/preload.ts`, which the test reads from the source
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/client-core.spec.ts -g "the window compiles the shared core at start"`
 
 #### Scenario: The shared build and the desktop build make the core module
 
@@ -45,7 +43,6 @@ The desktop window SHALL run the shared core as a WebAssembly module inside its 
 - **AND** the `build` script of `apps/desktop/package.json` runs `build:deps` before `electron-vite build`
 - **AND WHEN** the test runs the build script with `PATH` set to a folder that holds only `node`, and `HOME` set to an empty folder
 - **THEN** the script exits non-zero and prints a message that names `cargo` and `https://rustup.rs`
-- **Verified by:** `node --test scripts/build-client-core.test.mjs`
 
 #### Scenario: The generated binding passes the repository's checks, and the import guard lets in only it
 
@@ -53,7 +50,6 @@ The desktop window SHALL run the shared core as a WebAssembly module inside its 
 - **THEN** the first fixture passes
 - **AND** the second and third fixtures fail with an error that names the import
 - **AND** `pnpm check:architecture`, `pnpm format:check` and `pnpm lint` pass with the generated folder present
-- **Verified by:** `node --test --test-name-pattern="generated core binding" scripts/check-renderer-boundary.test.mjs && pnpm build:client-core && pnpm check:architecture && pnpm format:check && pnpm lint`
 
 ### Requirement: A fake desktop host can delay, hold and fail replies, and one suite runs on both surfaces
 
@@ -67,7 +63,6 @@ The `testing` feature of `pi-client-core` SHALL give a fake desktop host. For ea
 - **THEN** no reply is due after the clock advances by 10000 ms, the request is listed as held, and releasing it makes its answer due
 - **AND WHEN** the test plans a failure with the text "desktop refused" for sends and sends one
 - **THEN** the reply due is a failure with the text "desktop refused"
-- **Verified by:** `cargo test -p pi-client-core --features testing --test fake_host`
 
 #### Scenario: The same suite runs on both surfaces
 
@@ -75,7 +70,6 @@ The `testing` feature of `pi-client-core` SHALL give a fake desktop host. For ea
 - **THEN** both lists have the same names
 - **AND** both lists hold `suite_held_send_stays_pending_until_released`, `suite_delayed_send_ends_pending_after_the_delay`, `suite_failed_send_ends_pending_with_the_surface_outcome`, `suite_transcript_update_replaces_rows_from_the_changed_row`, `suite_transcript_rows_for_another_thread_are_dropped`, `suite_transcript_update_that_does_not_fit_asks_for_a_full_copy` and `suite_held_full_copy_keeps_the_shown_rows_until_it_arrives`
 - **AND** both runs pass
-- **Verified by:** `node scripts/check-client-core-suite.mjs`
 
 ### Requirement: The core merges the open transcript on both surfaces
 
@@ -91,7 +85,6 @@ The core's generic transcript code SHALL merge updates into the open thread's tr
 - **AND** the guard finds that `apps/desktop/src/app/desktop-app-state.ts` declares no `resendRequested`, and that the listener passed to `onSelectedTranscriptChanged` calls `windowCore.transcriptPayload`
 - **AND** a unit test, running in Node through `contracts/client-core.ts`, applies a patch that replaces row 500 of a 1000-row record and finds that every other row of the result is the same object (`toBe`) as in the record, and that row 500 is the same object as the patch's row
 - **AND** a search of the sources under `crates` and `apps/desktop` finds no `ResendTranscript`, no `resend-transcript` and no `fn resend_requested`
-- **Verified by:** `cargo test -p pi-remote-core --test mirror --test items && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/desktop-app-state.spec.ts apps/desktop/tests/unit/client-core-transcript.spec.ts && node scripts/check-client-core-suite.mjs && node scripts/check-client-core-owner.mjs --area transcript && node --test scripts/check-client-core-owner.test.mjs && (git grep --untracked -nE "ResendTranscript|resend-transcript|fn (r#)?resend_requested" -- crates apps/desktop; test $? -eq 1)`
 
 ### Requirement: Outgoing messages and composer state live in the core on both surfaces
 
@@ -103,7 +96,6 @@ The core SHALL hold outgoing messages and composer state on both surfaces: which
 - **THEN** they pass
 - **AND** the guard finds that `use-session-composer.tsx` declares none of `sendSeqRef`, `rollbackRef`, `restoreSentText`, `sendReleases`, `submittedAttachmentIds`, `setSubmittedAttachmentIds`, `windowError` and `setWindowError`, and that it calls `windowCore.sendBegin`, `windowCore.sendSettled`, `windowCore.threadStatus`, `windowCore.hiddenAttachmentIds`, `windowCore.composerSelect`, `windowCore.composerError`, `windowCore.showComposerError` and `windowCore.clearComposerError`
 - **AND** the guard finds that `Model` in `crates/pi-remote-core/src/app.rs` declares no field `composer_error`, `composer_fill` or `fill_counter` and has fields of types `Outgoing` and `Composer`, and that `crates/pi-remote-core/src` calls `.outgoing.begin(`, `.outgoing.settle(`, `.composer.set_error(` and `.composer.fill(`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-submit-dispatch.spec.ts apps/desktop/tests/unit/composer-submit-recovery.spec.ts apps/desktop/tests/unit/composer-action-calls.spec.ts && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-window-errors.spec.ts apps/desktop/tests/core/composer-error-owner.spec.ts apps/desktop/tests/core/composer-attachments-while-running.spec.ts && cargo test -p pi-remote-core --test cards --test queue --test uploads --test thread_model && node scripts/check-client-core-owner.mjs --area outgoing`
 
 ### Requirement: New client features go into the core
 
@@ -116,7 +108,6 @@ New client logic and state SHALL be written in the shared core, never in the win
 - **AND** the run on the real repository passes
 - **AND** `apps/desktop/AGENTS.md` holds the line "Client logic and client state go in the shared Rust core (`crates/pi-client-core`), never in the window's TypeScript."
 - **AND** the root `package.json` `check` script runs `node scripts/check-client-core-owner.mjs`, and the `test:guards` script runs `scripts/check-client-core-owner.test.mjs`
-- **Verified by:** `node --test scripts/check-client-core-owner.test.mjs`
 
 ### Requirement: Drafts per thread live in the core and stay for recently viewed threads
 
@@ -131,7 +122,6 @@ The core SHALL hold per-thread drafts on both surfaces and make every draft deci
 - **AND** the guard finds that `use-composer-draft-sync.ts` declares none of `localEditGenerationRef`, `acknowledgedLocalEditGenerationRef`, `handledComposerSyncNonceRef`, `hydratedComposerSessionKeyRef` and `pendingComposerDraftRef`; that it calls `windowCore.draftSelect`, `windowCore.draftHostSnapshot`, `windowCore.draftEdit`, `windowCore.draftTimerFired`, `windowCore.draftSaveDone`, `windowCore.draftFlush` and `windowCore.draftClearForSubmit`; and that `shouldAdoptComposerSnapshot` only returns a call to an import from `contracts/client-core.ts`
 - **AND** the guard finds that `Model` in `crates/pi-remote-core/src/app.rs` has a field of type `Drafts`, and that `crates/pi-remote-core/src` calls `.drafts.edit(`, `.drafts.clear(` and `.drafts.keep_recent(`
 - **AND** the iOS source test finds, on the SwiftUI `TextField` marked `composer-field` in `apps/ios/Pi/Views/ComposerBar.swift`, an `.onChange(of: text)` whose action calls `core.send(.editDraft(thread: thread, text:` with the new value, and fails on a fixture copy of the file without it
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-draft-snapshot.spec.ts && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/composer-draft-flush.spec.ts apps/desktop/tests/core/model-change-keeps-draft.spec.ts && cargo test -p pi-remote-core --test client_drafts && node --test apps/ios/scripts/composer-draft.test.mjs && node scripts/check-client-core-owner.mjs --area drafts`
 
 ### Requirement: The core makes the id of each sent message
 
@@ -142,7 +132,6 @@ The core SHALL hold per-thread drafts on both surfaces and make every draft deci
 - **WHEN** a `DesktopClient` begins a send with 16 bytes of the value 171 (`ab` in hex), and a new `DesktopClient`, as after a restart, begins its first send with 16 bytes of the value 1
 - **THEN** the `Submit` effects carry the message ids `m-` and 16 times `ab`, and `m-` and 16 times `01`
 - **AND** both effects have the same window send number, 1
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-client-wasm client_core a_window_send_carries_an_id_made_from_the_random_bytes`
 
 ### Requirement: The thread-list, card and workflow-order rules live in the core
 
@@ -153,31 +142,26 @@ The core SHALL hold per-thread drafts on both surfaces and make every draft deci
 - **WHEN** the parity test builds its 200 fixed random states and makes, for each, a digest of the list model, the marks and rolled-up texts of every row, the lookups, cards and card routes of every thread, and the steps, blockers and milestones of every workflow
 - **THEN** each digest equals the one stored from the TypeScript rules before they moved
 - **AND** a second build from an unchanged state returns the same row objects
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-list-parity.spec.ts`
 
 #### Scenario: The existing rule tests pass
 
 - **WHEN** the existing unit tests of the list, cards, workflow order, notifications and phone projection run
 - **THEN** they pass
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts apps/desktop/tests/unit/thread-recency.spec.ts apps/desktop/tests/unit/sub-thread-cards.spec.ts apps/desktop/tests/unit/workflow-cards.spec.ts apps/desktop/tests/unit/workflow-order.spec.ts apps/desktop/tests/unit/workflow-progress.spec.ts apps/desktop/tests/unit/workflow-plan.spec.ts apps/desktop/tests/unit/workflow-questions.spec.ts apps/desktop/tests/unit/workflow-scheduler.spec.ts apps/desktop/tests/unit/phone-projection.spec.ts apps/desktop/tests/unit/thread-notifier.spec.ts apps/desktop/tests/unit/archive-family.spec.ts apps/desktop/tests/unit/lead-decision-settings.spec.ts apps/desktop/tests/unit/stage-title.spec.ts`
 
 #### Scenario: Both surfaces run the same list cases
 
 - **WHEN** the shared suite runs on the phone core and on the window core
 - **THEN** both run and pass `suite_a_row_shows_the_first_mark_that_applies`, `suite_a_task_member_has_no_row_of_its_own` and `suite_waiting_and_running_rows_count_as_active`
-- **Verified by:** `node scripts/check-client-core-suite.mjs`
 
 #### Scenario: The phone shows the same rows, marks and pills as before
 
 - **WHEN** the existing phone core tests for rows and marks, pills, folded projects and archiving run
 - **THEN** they pass
-- **Verified by:** `cargo test --locked -p pi-remote-core --test mirror --test task_threads --test project_header --test archive`
 
 #### Scenario: The real window draws the same rows, cards and pills
 
 - **WHEN** seven existing Core lane tests run in the built app: a capped date section and the folder order, a running child, a waiting child, a merge-ready lead, a workflow row's running subtasks, one row per task, and a worker's card answered from its pill
 - **THEN** they pass
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-recency.spec.ts apps/desktop/tests/core/sidebar-child-activity.spec.ts apps/desktop/tests/core/task-pills.spec.ts -g "caps a long Last 7 Days|parent shows the running spinner|a waiting child marks its parent|a merge-ready lead shows|names its running subtasks|only the lead's row shows|question card is answerable from its pill"`
 
 ### Requirement: The thread list stays cheap on every state push
 
@@ -190,7 +174,6 @@ One build of the list SHALL make at most one list call to the core, and none whe
 - **AND** the second build makes no list call, and only the changed thread's row and the rows above it are new objects
 - **AND** the third build makes one list call
 - **AND** one phone projection of the same state builds at most 4 lookup objects
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-list-cost.spec.ts`
 
 ### Requirement: The guard keeps the moved list rules in the core
 
@@ -201,7 +184,6 @@ The owner guard SHALL cover the TypeScript files that the thread-list, card and 
 - **WHEN** the guard runs on each of these fixtures: `thread-groups.ts` with one more `if`; `threadIndicator` with a body that does not call the core; `mirror.rs` that defines `quiet_indicator` again; and then on the real repository
 - **THEN** each of the three fixtures fails with an error that names the file and says new client logic belongs in the core
 - **AND** the run on the real repository passes
-- **Verified by:** `node --test --test-name-pattern="thread list rules" scripts/check-client-core-owner.test.mjs`
 
 ### Requirement: The core holds picked values until the desktop confirms them
 
@@ -215,7 +197,6 @@ The core SHALL hold each value the user picks, per setting, on both surfaces wit
 - **THEN** "high" is still shown
 - **WHEN** the pick of "high" fails
 - **THEN** "low" is shown
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core client_core suite_newest_pick_shows_until_its_answer && node scripts/check-cargo-test.mjs pi-client-wasm client_core suite_newest_pick_shows_until_its_answer`
 
 ### Requirement: The thread and project action rules live in the core
 
@@ -226,7 +207,6 @@ The core SHALL hold each value the user picks, per setting, on both surfaces wit
 - **WHEN** the parity test takes its 200 fixed random states and makes, for each, a digest of every thread's menu, archive family and next selection, and of the archive, restore, pin, unpin and rename results on the clicked state, on a later state and on a state without the thread
 - **THEN** each digest equals the one stored from the TypeScript rules before they moved
 - **AND** the rows that an action does not touch are the same objects as before the action
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-actions-parity.spec.ts`
 
 #### Scenario: The small rules and texts are fixed
 
@@ -235,35 +215,30 @@ The core SHALL hold each value the user picks, per setting, on both surfaces wit
 - **AND** an empty name or the same name is no change
 - **AND** the four questions have the texts `Archive "<title>"? It is not done.`, `Remove worktree <name>? This removes the git worktree from disk.`, `Remove <name> from the sidebar? This will not delete any files.` and `Remove <name> from the desktop app? This will not delete any files.`
 - **AND** mark read, fork, remove project, remove worktree and Stop give no early result
-- **Verified by:** `cargo test --locked -p pi-client-core --test thread_actions`
 
 ### Requirement: Moving the action rules changes no behaviour
 
-What the desktop and the phone do and show for these actions SHALL stay as it was before the move, with the differences between them. The phone SHALL get no action that it did not have before. Mark read, fork, remove project, remove worktree and Stop SHALL still show no result before the desktop answers.
+What the desktop and the phone do and show for these actions SHALL stay as it was before the move, with the differences between them. The phone SHALL get no action that it did not have before. Mark read, fork, remove project and remove worktree SHALL still show no result before the desktop answers. Stop SHALL show only that the thread is stopping.
 
 #### Scenario: The existing action tests pass
 
 - **WHEN** the existing unit tests of the thread menu, the early results, the archive family, the action calls and the phone's commands run
 - **THEN** they pass
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-actions.spec.ts apps/desktop/tests/unit/state-patches.spec.ts apps/desktop/tests/unit/archive-family.spec.ts apps/desktop/tests/unit/thread-list-parity.spec.ts apps/desktop/tests/unit/remaining-action-calls.spec.ts apps/desktop/tests/unit/composer-action-calls.spec.ts apps/desktop/tests/unit/workflow-archive.spec.ts apps/desktop/tests/unit/phone-commands.spec.ts apps/desktop/tests/unit/phone-projects.spec.ts`
 
 #### Scenario: Both surfaces run the same action cases
 
 - **WHEN** the shared suite runs on the phone core and on the window core
 - **THEN** both run and pass `suite_an_archived_thread_leaves_the_list_and_returns_when_the_host_refuses`, `suite_a_thread_that_is_not_done_asks_before_it_archives`, `suite_an_empty_or_unchanged_project_name_sends_nothing` and `suite_stop_needs_a_running_thread_that_no_other_thread_leads`
-- **Verified by:** `node scripts/check-client-core-suite.mjs`
 
 #### Scenario: The phone's actions behave as before
 
 - **WHEN** the existing phone core tests for archiving, project headers, Stop and task threads run
 - **THEN** they pass
-- **Verified by:** `cargo test --locked -p pi-remote-core --test archive --test project_header --test mirror --test task_threads`
 
 #### Scenario: The real window runs the actions as before
 
 - **WHEN** existing Core lane tests run in the built app: the thread menu's rename, archive, restore and mark read; the archive question; early archive, pin and restore; a failed project rename; project progress; Stop on a sub-thread and on a top-level thread; and a fork
 - **THEN** they pass
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-menu.spec.ts apps/desktop/tests/core/sidebar-archive-confirm.spec.ts apps/desktop/tests/core/responsive-actions.spec.ts apps/desktop/tests/core/thread-stop.spec.ts apps/desktop/tests/core/fork-from-message.spec.ts -g "right-click thread menu supports|asks before archiving|with no dialog|leaves the sidebar at once|moves to Pinned at once|restored thread is listed at once|a renamed project shows|project actions show progress|running sub-thread shows no Stop|stop on a top-level thread|forks a thread from"`
 
 ### Requirement: Pending actions stay cheap on every state push
 
@@ -276,7 +251,6 @@ While an action is pending, each pushed state SHALL cost at most one core call f
 - **AND** the same test with 100 threads and no pinned thread sends calls of the same size
 - **AND** the pinned thread goes first in the pinned order, before the 25 that were pinned
 - **AND** in every result all rows except the archived, pinned and renamed ones are the same objects as in the pushed state
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-actions-cost.spec.ts`
 
 ### Requirement: The guard keeps the moved action rules in the core
 
@@ -287,7 +261,6 @@ The owner guard SHALL cover the files that the action rules came from. It SHALL 
 - **WHEN** the guard runs on each of these fixtures: `state-patches.ts` where `restoreSessionPatch` has a body that does not use the core; `thread-actions.tsx` with one more `if`; `use-session-composer.tsx` without its `canStop` call; `use-workspace-menu.tsx` with the text of the worktree question; `header.rs` that compares the names itself and does not call `name_changes`; `archive.rs` that decides with `finished` itself and does not call `archive_asks`, while `header.rs` still calls it; and then on the real repository
 - **THEN** each of the six fixtures fails with an error that names the file and says new client logic belongs in the core
 - **AND** the run on the real repository passes
-- **Verified by:** `node --test --test-name-pattern="thread action rules" scripts/check-client-core-owner.test.mjs`
 
 ### Requirement: The composer keeps an emoji that arrives in two halves
 
@@ -298,7 +271,6 @@ After an edit, the thread composer of the window SHALL keep the text as it was t
 - **WHEN** the composer of an open thread holds "hi ", and the two UTF-16 halves of the emoji U+1F600 are inserted by two separate insert actions
 - **THEN** the composer shows "hi " and the whole emoji
 - **AND** the draft saved for the thread is "hi " and the whole emoji
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts --grep "an emoji inserted as two halves stays whole"`
 
 ### Requirement: A failed send's text goes back only to its own thread's composer
 
@@ -308,7 +280,6 @@ When a send settles without being taken after the composer has switched to anoth
 
 - **WHEN** the core's composer shows thread E, the user types "unrelated 6" and sends it to E, then the composer switches to thread A with an empty draft, and the send to E then settles as not taken with no state
 - **THEN** the settle shows nothing, A's composer text is empty, and the draft timer then saves nothing for A
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-client-wasm client_core a_send_that_settles_after_a_thread_switch_leaves_the_shown_composer_alone`
 
 ### Requirement: Sent text never comes back into the composer from a late draft update
 
@@ -319,32 +290,48 @@ After a send, the core SHALL NOT adopt a host draft update of the source "persis
 - **GIVEN** the user typed "sent text" and its debounced save reached the host
 - **WHEN** the user sends, and only then the host's update holding "sent text" (new nonce) arrives, before or after the save's reply, followed by an update holding "" with the same nonce
 - **THEN** the composer shows "" after every update, for each of the sources "persist", "state" and "command"
-- **Verified by:** `cargo test -p pi-client-core --test draft_submit -- --exact a_draft_save_from_before_a_send_does_not_bring_the_sent_text_back`
 
 #### Scenario: Typing after a send ends the guard
 
 - **GIVEN** the user sent "sent text"
 - **WHEN** the user types "next", its save is acknowledged, and then the host pushes a new draft "sent text" (new nonce, source "persist"), for example from another window
 - **THEN** the composer shows "sent text"
-- **Verified by:** `cargo test -p pi-client-core --test draft_submit -- --exact typing_after_a_send_lets_host_drafts_in_again`
 
 #### Scenario: The guard does not reach another thread, another source or another text
 
 - **GIVEN** the user sent "sent text" in thread A
 - **WHEN** the composer shows thread B and the host pushes the draft "sent text" for B (new nonce, source "persist"), or, still in thread A, the host pushes "sent text" with the source "extension-editor-text", or, still in thread A, the host pushes "different draft" (new nonce) with the source "persist", "state" or "command"
 - **THEN** the composer shows the pushed text in every case
-- **Verified by:** `cargo test -p pi-client-core --test draft_submit -- --exact the_guard_takes_only_the_sent_text_of_the_sending_thread`
 
 #### Scenario: Existing core draft behaviour still works
 
 - **GIVEN** the core, window and phone core test suites, including drafts: typing saves, thread switch restores, a failed send puts its text back, and a queued message edit
 - **WHEN** they run with the fix
 - **THEN** they all pass
-- **Verified by:** `cargo test -p pi-client-core -p pi-client-wasm -p pi-remote-core --all-features`
 
 #### Scenario: Existing desktop draft flows still work in the real window
 
 - **GIVEN** the Electron draft spec: typing saves, a held save does not undo a send, thread switches keep drafts, editor text replacements, queued actions
 - **WHEN** it runs with the fix
 - **THEN** every test passes, except the two failed-send tests that already fail on `jk` (tracked in TASK-473.33)
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts --grep-invert "failed send|send that fails"`
+
+### Requirement: The core holds a stop until its run ends
+
+`pi-client-core` SHALL hold the only copy of this rule, for the phone core and the window core. A stop is held from the press on a thread that can be stopped. While it is held and the thread runs, the thread is stopping and another Stop for it SHALL send nothing. The hold SHALL end when the thread is seen not running, when the stop fails, or 2 seconds after an `ok` answer.
+
+#### Scenario: A stop shows until its run ends, and a failed one gives Stop back
+
+- **WHEN** the shared suite runs on the phone core and on the window core, with a running thread, stops held by the host, and the user presses Stop twice
+- **THEN** right after the first press the thread is stopping, and the host got one stop
+- **WHEN** the user types and sends a message
+- **THEN** the message goes out, and the thread is still stopping
+- **WHEN** the host refuses the stop
+- **THEN** the thread is not stopping and Stop is offered again
+- **WHEN** the user presses Stop again, and the host answers `ok` while the thread still runs
+- **THEN** the thread is still stopping
+- **WHEN** the thread becomes idle and then runs again
+- **THEN** the thread is not stopping and Stop is offered
+- **WHEN** the user presses Stop, the thread becomes idle and runs again before the answer, and then the answer arrives
+- **THEN** the thread is not stopping before or after the answer
+- **WHEN** the user presses Stop, the host answers `ok`, and the thread runs for 2 more seconds
+- **THEN** the thread is not stopping and Stop is offered

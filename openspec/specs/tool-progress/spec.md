@@ -16,4 +16,3 @@ The driver SHALL forward a `tool_execution_update` whose `partialResult` is an o
 - **THEN** while the command waits for the first file, the bash card shows `step one`
 - **AND** after the first file is created, the card shows `step two` and no longer shows `step one`
 - **AND** after the second file is created and the tool succeeds, the card header shows neither line
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/tool-progress.spec.ts -g "a running bash card shows its latest output line"`

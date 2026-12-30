@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-29T19:50:57Z'
+updated_date: '2026-12-30T02:00:18Z'
 labels:
   - desktop
   - testing
@@ -127,4 +127,65 @@ Seen while building TASK-423.9 (29 Dec 2026). The implementer reports that these
 - new-thread-composer: the slash commands and image previews test failed on base and passed on a later run. The double-Enter test failed once on the TASK-423.9 branch, then passed three times.
 
 2026-12-29 from TASK-473.22: remote-api.spec.ts "a phone archives a thread with the thread it started..." still fails on jk 403739a7c. After the phone archives the thread open on the desktop, the desktop stays on the thread view instead of showing New thread. The other 11 tests in the file pass. It already failed on 2026-12-28 (reported by TASK-473.3), before PR #308 (TASK-473.16) merged, so that PR is not the cause. Decide whether the desktop should leave an archived thread (app bug) or the test is out of date.
+
+2026-12-30 from TASK-473.33 (change seed-usable-test-model): eight more core tests fail on jk (commit 79efa467f), each with and without the test model repair of that task. The workflow lead of TASK-473 chose to record them here. The grouping is a guess from the failure output; nobody has checked it.
+
+Probably tests that are older than the app's current screens:
+
+| File | Test | What it shows |
+| --- | --- | --- |
+| mentions-diff | "shows workspace file mentions from the composer and inserts the selected file" | 10 menu items, 8 expected |
+| mentions-diff | "toggles the diff panel from the keyboard shortcut and renders changed files on the right" | 2 top bar icons, 1 expected |
+| sidebar-nav | "sidebar shows only new thread, scheduled and settings" | "New project" is second in the sidebar |
+
+Could be app faults:
+
+| File | Test | What it shows |
+| --- | --- | --- |
+| new-thread-start | "a held worktree start opens at once with its steps, then the thread opens and gets its reply" | the text "scripted-test:scripted" is missing |
+| real-auth-contract | "default desktop launches keep real-auth mode disabled and seed fake auth in a temp agent dir" | auth.json has no OpenAI key after the start |
+| review-turns | "Last turn captures actual tool edits and a response pins its own saved comparison" | the open thread's row shows "unseen" |
+| sidebar-child-activity | "a parent names its running workers on its backlog line" | "1 helper", expected "Implementer, 2 helpers" |
+| sidebar-model-mark | "a child thread's mark follows a model change" | no "OpenAI - GPT-5 - API key" button after the change |
+
+The "unseen" sign of review-turns is the same as in extension-custom-messages and extension-continuation (both in TASK-533), so one cause is possible.
+
+The new-thread-process failure noted above also still happens: no "Archive task" button.
+
+Method: a slow app quit (TASK-466) makes the test helper throw, and that error hides the test's own result. To see the real results, the designer logged slow quits and did not throw.
+
+2026-12-30 correction from TASK-473.33: the sidebar-model-mark failure in the list above is probably not an app fault. The test replaces the shared model list with its own, which has no GPT-5, so it looks like the same cause as TASK-473.33. TASK-473.33 is checking this now; do not start on it before a new note here.
+
+2026-12-30 from TASK-473.33, final result for the list above:
+- sidebar-model-mark "a child thread's mark follows a model change" is not an app fault and is fixed in TASK-473.33 (same cause: the test's own model list had no GPT-5). Leave it out of this task once TASK-473.33 is merged. Seven tests of that list remain.
+- new-thread-start: probably an out-of-date test. It looks for "scripted-test:scripted"; TASK-423.9 (commit 7ecb9ea47) made the picker button read "Default". Not confirmed on screen.
+- real-auth-contract: probably an out-of-date test. The app moves API keys from auth.json to secure storage at start (moveAuthFileApiKeys, commit 224d57414). Read in the code, no fix tried.
+- task-pills, the four failures noted by TASK-423.9: they fail with and without a GPT-5 entry. "the pills follow the task's live threads": two helper pills missing. "a running worker's pill shows the spinner": Lead reads "unseen" (TASK-505). "a worker and a helper are read-only, and chat with lead returns": helper pill missing. "pills show each thread's vendor mark": the helper's pill mark is missing.
+
+2026-12-30 from TASK-473.33, limit of the lists above: that task did not run every core file. 39 core files that use their own model list or their own agent folder were not run, so nobody knows if they pass on jk today. The lists of failures are therefore not complete.
+
+2026-12-30 from TASK-473.19 (PR #310): new-thread-start "a start that fails after New thread was reopened..." failed on unchanged jk (de7e6a931) and in some runs of the branch, and passed in the last branch run. Cause not found; the machine load was several hundred.
+
+2026-12-30 from TASK-473.33: the 39 core files that the note above calls "not run" were now run on commit 79efa467f with the test model repair (291 tests, 276 passed, 15 failed). This replaces that note. No cause was tested, except that the missing GPT-5 is ruled out for the tests that fail every time.
+
+Fail every time, also alone and also without the repair:
+
+| File and line | Test | What it shows |
+| --- | --- | --- |
+| archived-schedules-removed:92 | "archive_child_threads deletes the archived child's schedules" | "Cannot bind a scheduled task to an archived thread." |
+| babysitter-merge-refresh:28 | "a babysitter wake-up makes the idle lead Ready and offers the merge card" | the title stays "[CI] Ship it" |
+| lag-probe:185 | "a block during startup is attributed to its startup section" | 0 ms, at least 300 expected |
+| question-card-reply:122 | "a reply answers the question when the app shows the thread idle" | no "blue" button |
+| remote-api:465 (already noted above) | "a phone archives a thread with the thread it started and is refused an unknown or archived thread" | the window shows "threads", not "new-thread" |
+| session-lease:46 | "a thread's lease is held by its runtime process and blocks a second pi-gui" | the "open in another pi instance" error is missing |
+| shared-mcp-servers:349 | "a per-project server runs once per project with worktrees included" | no "Continue without the lifecycle" button |
+| shared-mcp-servers:834 | "a thread's backlog tools run the bundled backlog" | no task_list result reaches the model |
+| task-summary:497 | "unknown and none look different" | one task or stage row, none expected |
+
+epic-workflow:1136 (TASK-522) and runtime-process:1294 (noted above) also fail every time.
+
+Fail in some runs:
+- runtime-process:1599 "a thread message held by Stop goes with the next run after a crash": the held message is not in the next request. Failed 2 times, then passed 15 of 15 with the repair; passed 16 of 16 without it.
+- Failed once with 2 parallel workers, passed alone: child-completion-notice:397, disk-space:483, thread-pause:975.
+- tree-command "opens /tree from the composer, navigates branches, and blocks it on the new-thread surface": app fault, TASK-473.35.
 <!-- SECTION:NOTES:END -->

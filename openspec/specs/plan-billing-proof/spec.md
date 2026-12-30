@@ -25,7 +25,6 @@ TBD - created by archiving change prove-plan-sign-in-billing. Update Purpose aft
   10. HTTP 200, unified status `allowed`, claim `unknown_window`
 - **THEN** the billing types are, in order: `plan`, `extra_usage`, `extra_usage`, `refused`, `api_key`, `unknown`, `refused`, `unknown`, `unknown`, `unknown`
 - **AND** case 1 also gives `plan` when every header name is in upper case
-- **Verified by:** `node --test --test-name-pattern "anthropic responses get the right billing type" scripts/plan-billing.test.mjs`
 
 #### Scenario: OpenAI responses get the right billing type
 
@@ -41,7 +40,6 @@ TBD - created by archiving change prove-plan-sign-in-billing. Update Purpose aft
   9. provider `openai-codex`, HTTP 200, the live capture without `x-codex-plan-type`
   10. provider `openai-codex`, HTTP 200, `x-codex-plan-type: prolite`, primary window 10080 minutes at 100 percent, secondary window 0 minutes, `x-codex-credits-has-credits: False`, `x-codex-credits-unlimited: False`
 - **THEN** the billing types are, in order: `plan`, `extra_usage`, `refused`, `api_key`, `unknown`, `refused`, `extra_usage`, `unknown`, `unknown`, `unknown`
-- **Verified by:** `node --test --test-name-pattern "openai responses get the right billing type" scripts/plan-billing.test.mjs`
 
 ### Requirement: The proof command exits by the billing each response reports
 
@@ -53,7 +51,6 @@ TBD - created by archiving change prove-plan-sign-in-billing. Update Purpose aft
 - **THEN** `send` is called exactly twice: for `anthropic` without an API key and for `openai-codex` without an API key
 - **AND** the log has a line that starts with `skipped:` and names `anthropic`, and one that starts with `skipped:` and names `openai`
 - **AND** the exit code is 0
-- **Verified by:** `node --test --test-name-pattern "a missing api key is skipped without failing" scripts/plan-billing.test.mjs`
 
 #### Scenario: Any billing other than the expected one fails the proof
 
@@ -73,14 +70,12 @@ TBD - created by archiving change prove-plan-sign-in-billing. Update Purpose aft
 - **AND** in case 10, `send` is never called for `anthropic` without an API key, the log holds an `anthropic` plan report with `"billing": "refused"`, and the `openai-codex` plan request and the `anthropic` API key request are still sent
 - **AND** in cases 6 and 7, `send` gets the key from `env` for the `anthropic` and `openai` API key requests
 - **AND** in every case, the log contains none of the values of the headers `x-codex-turn-state`, `anthropic-organization-id`, `x-oai-request-id` and `set-cookie`, which the fake responses carry, and neither `fake-key-in-message` nor `req_fake_id`
-- **Verified by:** `node --test --test-name-pattern "any billing other than the expected one fails the proof" scripts/plan-billing.test.mjs`
 
 #### Scenario: The live plan sign-ins bill the plan
 
 - **WHEN** `pnpm proof:plan-billing` runs on a machine where `~/.pi/agent/auth.json` holds the user's Claude Pro/Max sign-in for `anthropic` and ChatGPT Plus/Pro sign-in for `openai-codex`
 - **THEN** it prints a report with `"billing": "plan"` for `anthropic` and for `openai-codex`
 - **AND** it exits 0
-- **Verified by:** `pnpm proof:plan-billing`
 
 ### Requirement: CI runs the offline billing tests
 
@@ -90,7 +85,6 @@ The root script `test:guards` SHALL run `scripts/plan-billing.test.mjs`, so ever
 
 - **WHEN** the `test:guards` script in the root `package.json` is read
 - **THEN** its file list contains `scripts/plan-billing.test.mjs`
-- **Verified by:** `node -e 'const s=require("./package.json").scripts["test:guards"]; process.exit(/(^| )scripts\/plan-billing\.test\.mjs( |$)/.test(s)?0:1)'`
 
 ### Requirement: The parent task records the billing signals
 
@@ -100,4 +94,3 @@ The notes of the epic task TASK-470 SHALL name the billing signals for both make
 
 - **WHEN** the notes section (between `SECTION:NOTES:BEGIN` and `SECTION:NOTES:END`) of TASK-470's task file in the primary checkout's `backlog/tasks/` is read
 - **THEN** it contains `pnpm proof:plan-billing`, the Anthropic plan signal `anthropic-ratelimit-unified-representative-claim`, the Anthropic API key signal `anthropic-ratelimit-requests`, the OpenAI plan signal `x-codex-plan-type` and the OpenAI API key signal `x-ratelimit-`
-- **Verified by:** `sh -c 'n=$(sed -n "/SECTION:NOTES:BEGIN/,/SECTION:NOTES:END/p" "/Users/janis.kirsteins/Projects/pi-gui/backlog/tasks/task-470 - "*.md); for s in "pnpm proof:plan-billing" "anthropic-ratelimit-unified-representative-claim" "anthropic-ratelimit-requests" "x-codex-plan-type" "x-ratelimit-"; do printf "%s" "$n" | grep -qF -- "$s" || exit 1; done'`

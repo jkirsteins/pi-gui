@@ -5,6 +5,7 @@
 import {
   changeOf as coreChangeOf,
   edit as coreEdit,
+  removal as coreRemoval,
   rowButton as coreRowButton,
   selectionAfterArchive as coreSelectionAfterArchive,
   selectionAfterArchiving as coreSelectionAfterArchiving,
@@ -12,7 +13,12 @@ import {
   selectionAfterHeldArchive as coreSelectionAfterHeldArchive,
   threadMenu as coreThreadMenu,
 } from "./client-core";
-import type { AppView, DesktopAppState, WorkspaceSessionTarget } from "./desktop-state";
+import type {
+  AppView,
+  DesktopAppState,
+  SessionRecord,
+  WorkspaceSessionTarget,
+} from "./desktop-state";
 import { ranksOf, refOf, type Ref } from "./thread-list-facts";
 
 /** The names of the menu's entries, as the core gives them. */
@@ -71,7 +77,14 @@ export interface ArchiveSelection {
 }
 
 type Threaded<Kind> = { readonly kind: Kind; readonly thread: Ref };
-type Projected<Kind> = { readonly kind: Kind; readonly project: string };
+type Tasked<Kind> = { readonly kind: Kind; readonly task: string };
+
+/** The workspaces a removal takes out and where the window goes, as the core worked it out. */
+export interface Removal {
+  readonly folders: readonly string[];
+  readonly before: ActionSelection;
+  readonly next: ActionSelection;
+}
 
 export type ListAction =
   | {
@@ -82,12 +95,32 @@ export type ListAction =
     }
   | (Threaded<"pin"> & { readonly pinned: boolean })
   | Threaded<"restore" | "markRead" | "fork" | "renameThread" | "stop">
-  | Projected<"renameProject" | "removeProject" | "removeWorktree">;
+  | { readonly kind: "renameProject"; readonly project: string }
+  | { readonly kind: "removeProject" | "removeWorktree"; readonly removal: Removal }
+  | { readonly kind: "archiveRun"; readonly run: string; readonly archived: boolean }
+  | Tasked<"pauseTask" | "resumeTask" | "deleteTask">;
 
 export interface ThreadChange {
   readonly threads: readonly Ref[];
   readonly project?: string;
-  readonly field: "title" | "projectName" | "pin" | "unpin" | "archivePending" | "notArchived";
+  /** The script run or scheduled task. */
+  readonly item?: string;
+  /** The workspaces a removal takes out. */
+  readonly folders?: readonly string[];
+  readonly field:
+    | "title"
+    | "projectName"
+    | "pin"
+    | "unpin"
+    | "archivePending"
+    | "notArchived"
+    | "read"
+    | "removed"
+    | "runArchived"
+    | "runRestored"
+    | "taskPaused"
+    | "taskResumed"
+    | "taskGone";
   readonly follow?:
     | { readonly kind: "move"; readonly before: ActionSelection; readonly next: ActionSelection }
     | { readonly kind: "open"; readonly thread: Ref };
@@ -106,7 +139,19 @@ export function applyOrderEdit(order: readonly string[], edit: OrderEdit): strin
 }
 
 export interface ThreadEdit {
-  readonly set: "title" | "projectName" | "pin" | "archivePending" | "notArchived";
+  readonly set:
+    | "title"
+    | "projectName"
+    | "pin"
+    | "archivePending"
+    | "notArchived"
+    | "read"
+    | "removed"
+    | "runArchived"
+    | "runRestored"
+    | "taskPaused"
+    | "taskResumed"
+    | "taskGone";
   readonly time?: "keep" | "new" | "clear";
   readonly order?: OrderEdit;
   readonly selection?: ActionSelection;
@@ -138,6 +183,35 @@ export function changeOf(action: ListAction): ThreadChange | null {
   return answered(coreChangeOf(sent(action)));
 }
 
+/** The threads a removal can select, so the call does not grow with the threads. */
+function removalCandidates(sessions: readonly SessionRecord[], selected: string | undefined) {
+  const picked = new Set([
+    sessions[0],
+    sessions.find((session) => !isGone(session)),
+    sessions.find((session) => session.id === selected),
+  ]);
+  return [...picked]
+    .filter((session) => session !== undefined)
+    .map((session) => ({ id: session.id, gone: isGone(session) }));
+}
+
+/** What removing a project or worktree takes out; null when nothing shows early. */
+export function removalOf(
+  state: ArchiveFactsState,
+  remove: "project" | "worktree",
+  folder: string,
+): Removal | null {
+  const folders = state.workspaces.map((workspace) => ({
+    id: workspace.id,
+    worktree: workspace.kind === "worktree",
+    root: workspace.rootWorkspaceId,
+    removed: Boolean(workspace.worktreeRemoved),
+    sessions: removalCandidates(workspace.sessions, state.selectedSessionId),
+  }));
+  const facts = { remove, folder, folders, current: selectionFacts(state) };
+  return answered(coreRemoval(sent(facts)));
+}
+
 /** What a pending change does to a pushed state; null leaves it. The call names one touched thread at most. */
 export function editOf(
   change: ThreadChange,
@@ -162,6 +236,9 @@ export interface ArchiveFactsState extends ActionSelection {
   readonly workspaces: DesktopAppState["workspaces"];
 }
 
+/** Archived, or being archived. */
+const isGone = (session: SessionRecord) => Boolean(session.archivedAt || session.archivePending);
+
 /** The folders of the target's project, with the places of their threads' times and titles. */
 function folderCandidates(state: ArchiveFactsState, target: WorkspaceSessionTarget) {
   const own = state.workspaces.find((workspace) => workspace.id === target.workspaceId);
@@ -178,7 +255,7 @@ function folderCandidates(state: ArchiveFactsState, target: WorkspaceSessionTarg
     root: workspace.rootWorkspaceId,
     sessions: workspace.sessions.map((session) => ({
       id: session.id,
-      gone: Boolean(session.archivedAt || session.archivePending),
+      gone: isGone(session),
       updated: updated(session.updatedAt),
       title: title(session.title),
     })),

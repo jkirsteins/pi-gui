@@ -15,7 +15,6 @@ The system SHALL queue a message the user sends from the composer while pi still
 - **WHEN** a thread's turn runs a tool that waits on a choice shown as a card, the app is then told that the thread is idle while pi still runs the turn, and the user types a reply in the composer and sends it
 - **THEN** no error is shown, the card closes, and the reply shows in the thread at once and not as a queued message
 - **AND** the model's next request holds the tool's result followed by the reply, and the composer and the thread's saved draft are empty
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-reply.spec.ts -g "a reply answers the question when the app shows the thread idle"`
 
 ### Requirement: A failed send keeps its text and its error
 
@@ -26,7 +25,6 @@ When main refuses or fails a message the user sent from the composer, the compos
 - **WHEN** the user types `/name` with no title, waits until main has saved it as the thread's draft, and sends it, and main answers the send one second after it has handled it
 - **THEN** after the answer the composer shows `/name`, the error "Add a thread title after /name." is shown, and main's saved draft is `/name`
 - **AND** the window sent no draft save of an empty composer after the send
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts -g "a slow send that fails keeps its text and its error"`
 
 ### Requirement: A send is pending until main takes the message
 
@@ -34,10 +32,11 @@ A send SHALL count as pending from the click or Enter until main answers it, or,
 
 #### Scenario: A held send shows progress and a second send runs nothing
 
-- **WHEN** main's draft-save handler is held (so main's saved draft for the thread stays empty), main's send handler is held, the user types "first message" and double-clicks "Send message", then types "second message" and presses Enter; then the send handler is released; then the first send's turn ends and main answers that send
-- **THEN** main's send handler has been called exactly once
+- **WHEN** main's draft-save handler is held (so main's saved draft for the thread stays empty), main's send handler is held, the user types "first message" and double-clicks "Send message", then types "second message" and presses Enter; then types "/tree " and presses Enter; then types "/tree" and presses Enter while the slash menu is open; then types "second message" again and the send handler is released; then the first send's turn ends and main answers that send
+- **THEN** before the release, main's send handler has been called exactly once
 - **AND** the "Send message" button is disabled, has `aria-busy="true"` and shows a status whose name starts with "Sending"
-- **AND** the composer still shows "second message"
+- **AND** after each Enter the composer still shows the typed text
+- **AND** the thread tree dialog did not open
 - **AND** after the handler is released the "first message" shows in the thread and no status whose name starts with "Sending" is shown
 - **AND** after main has answered the first send, the composer still shows "second message"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a held send shows progress and a second send runs nothing"`
@@ -54,7 +53,6 @@ The second click of a double click on the Send/Stop button SHALL NOT stop a run,
 - **AND** the follow-up reaches main (a second call of main's send handler) while the first send is still unanswered
 - **AND** after the second click main's stop handler has not been called and the thread still shows as running
 - **AND** after the single click main's stop handler has been called once and the button is "Send message"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a send stops being pending once the thread runs, and a double click does not stop it"`
 
 ### Requirement: A failed send shows its error under the composer
 
@@ -62,11 +60,11 @@ When a send fails, the composer SHALL show the sent text again under the existin
 
 #### Scenario: A rejected send keeps its text and shows the error under the composer
 
-- **WHEN** main's send handler is held and set to fail with "forced send failure", the user types "keep this draft" and sends it, and the handler is released
-- **THEN** the composer shows "keep this draft"
+- **WHEN** an older send, "first attempt", to a thread that shows as running has not been answered yet, main's send handler is held and set to fail with "forced send failure", the user types "second attempt" and sends it, the older send then fails and the composer shows "first attempt", and the held send is released
+- **THEN** the composer shows "second attempt"
 - **AND** the alert area under the composer shows an alert containing "forced send failure" and not containing "Error invoking remote method"
 - **AND** clicking the alert's Dismiss button removes the alert
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a rejected send keeps its text and shows the error under the composer"`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "an older failed send and a newer rejected send"`
 
 #### Scenario: A send that fails after the thread showed running still shows its error
 
@@ -76,25 +74,6 @@ When a send fails, the composer SHALL show the sent text again under the existin
 - **AND** after the failure the composer shows "late failure text"
 - **AND** the alert area under the composer shows an alert containing "forced late send failure"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a send that fails after the thread showed running still shows its error"`
-
-### Requirement: An older failed send never keeps a newer failed send's text out
-
-When a send fails or is rejected, its text SHALL go back into the composer if the composer is empty or holds only text that the rollback of an older send put back. It SHALL NOT replace text the user typed, and it SHALL NOT replace text that the rollback of a newer send put back.
-
-#### Scenario: An older failed send and a newer rejected send
-
-- **WHEN** the controlled test driver keeps a send waiting after the thread shows running, the user sends "first attempt" and the send button turns to "Stop run", main's send handler is then held and set to fail with "forced send failure", the user types "second attempt" and presses Enter, the first send then fails with "forced late send failure" and the composer shows "first attempt", and then the held send is released
-- **THEN** the alert area under the composer shows "forced send failure"
-- **AND** the composer shows "second attempt"
-- **AND** main's saved draft for the thread becomes "second attempt"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "an older failed send and a newer rejected send"`
-
-#### Scenario: A newer rejected send does not replace text the user retyped
-
-- **WHEN** the steps of "An older failed send and a newer rejected send" run up to the composer showing "first attempt", the user then changes the composer text to "editing first attempt" and back to "first attempt", and then the held send is released
-- **THEN** the alert area under the composer shows "forced send failure"
-- **AND** after main's answer has reached the window, the composer still shows "first attempt"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "a newer rejected send does not replace text the user retyped"`
 
 ### Requirement: An edit overtaken by the delivery loses no text
 
@@ -117,7 +96,6 @@ When a queued message or shell command starts while the user edits it, the edit 
 - **THEN** the thread is not renamed, and the draft is "/name New Title", a blank line and "earlier"
 - **WHEN** in a seventh conversation the queued message is the shell command "!echo hi", and it starts
 - **THEN** the draft is "earlier", the attachments are E, and the transcript has no user message for the command
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/overtaken-edit.spec.ts -g "an overtaken edit gives the drafts and attachments back"`
 
 #### Scenario: Text typed just before the delivery stays in the composer
 
@@ -126,7 +104,6 @@ When a queued message or shell command starts while the user edits it, the edit 
 - **AND** the model got "queued" once and nothing with " more"
 - **WHEN** the user presses Enter
 - **THEN** the text in the composer is queued as one new message
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/queued-messages.spec.ts -g "text typed just before the delivery stays in the composer"`
 
 ### Requirement: A message uses the model picked before it
 
@@ -141,4 +118,22 @@ Model and thinking picks of one thread SHALL apply in the order the desktop got 
 - **THEN** the message goes to "slow", and after all three settle the session's model is "fast"
 - **WHEN** the test picks a model whose credentials fail and sends a message without waiting
 - **THEN** the pick rejects, and the message goes to "fast"
-- **Verified by:** `pnpm build:shared && node --test packages/pi-sdk-driver/test/thread-pick-order.test.mts`
+
+### Requirement: A failed send's text replaces only an older failed send's text
+
+When a send fails or is rejected, its text SHALL go back into the composer if the composer is empty or holds only text that the rollback of an older send put back. It SHALL NOT replace text the user typed, and it SHALL NOT replace text that the rollback of a newer send put back.
+
+#### Scenario: An older failed send and a newer rejected send
+
+- **WHEN** the controlled test driver keeps a send waiting after the thread shows running, the user sends "first attempt" and the send button turns to "Stop run", main's send handler is then held and set to fail with "forced send failure", the user types "second attempt" and presses Enter, the first send then fails with "forced late send failure" and the composer shows "first attempt", and then the held send is released
+- **THEN** the alert area under the composer shows "forced send failure"
+- **AND** the composer shows "second attempt"
+- **AND** main's saved draft for the thread becomes "second attempt"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-responsive-actions.spec.ts -g "an older failed send and a newer rejected send"`
+
+#### Scenario: A failed send does not replace text the user typed
+
+- **WHEN** the user sends "one", types "newer" before the answer, and the send then fails with "No API key"
+- **THEN** the composer's text stays "newer"
+- **AND** in a second run where the user types nothing after the send, the composer's text is "one" again
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-client-wasm client_core a_failed_send_is_kept_when_its_text_cannot_go_back`

@@ -1,5 +1,7 @@
-// The stored digests are the results of the TypeScript rules before they moved into the core.
-// A digest that differs is a bug in the port: do not record it again to make it pass.
+// The stored digests are the results of the TypeScript rules before they moved into the core,
+// recorded again only when a rule itself changed (card routing: every choice and confirmation
+// goes to the entry point's agent). A digest that differs with no rule change is a bug: do not
+// record it again to make it pass.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";

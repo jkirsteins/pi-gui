@@ -71,7 +71,8 @@ export interface PhoneCommandHost {
   /** Replaces a queued message's text in place; the desktop composer stays as it is. */
   editQueued(sessionRef: SessionRef, messageId: string, text: string): Promise<unknown>;
   takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
-  stop(sessionRef: SessionRef): Promise<unknown>;
+  /** Stops the thread and the threads below it, inside an action error scope. */
+  stop(sessionRef: SessionRef): Promise<DesktopAppState>;
   /** Archives a thread like the sidebar's Archive, in the window action queue, inside an action error scope. */
   archive(sessionRef: SessionRef): Promise<DesktopAppState>;
   /** Takes the task out of the merge queue, like the desktop's Leave queue. */
@@ -136,15 +137,6 @@ export function commandResult(
           }
         : { id, ok: false, error: cutChars(error, ERROR_MAX_CHARS) },
   };
-}
-
-function run(task: () => Promise<unknown>): void {
-  const failed = (error: unknown) => console.error("[phone] command failed", error);
-  try {
-    task().catch(failed);
-  } catch (error) {
-    failed(error);
-  }
 }
 
 /** The messages still being answered, by thread and message id, so a repeat shares the answer. */
@@ -215,15 +207,15 @@ function actOnCommand(
   if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 
   const { action } = command;
-  if (action.type === "archive") {
-    return host.archive(found.ref).then(
+  const answerWith = (done: Promise<DesktopAppState>, what: "archive" | "stop") =>
+    done.then(
       (state) => commandResult(id, state.actionError),
       (error: unknown) => {
-        console.error("[phone] archive failed", error);
-        return commandResult(id, error instanceof Error ? error.message : "The archive failed.");
+        console.error(`[phone] ${what} failed`, error);
+        return commandResult(id, error instanceof Error ? error.message : `The ${what} failed.`);
       },
     );
-  }
+  if (action.type === "archive") return answerWith(host.archive(found.ref), "archive");
   if (action.type === "leave_merge_queue") {
     const queued = state.mergeQueue.some((lane) =>
       lane.entries.some(
@@ -241,8 +233,7 @@ function actOnCommand(
   if (action.type === "stop") {
     if (host.isSubThread(found.ref))
       return commandResult(id, "Stop works only on a top-level thread.");
-    run(() => host.stop(found.ref));
-    return commandResult(id);
+    return answerWith(host.stop(found.ref), "stop");
   }
   if (action.type === "answer" || action.type === "dismiss") {
     const answer: PhoneCardAnswer =

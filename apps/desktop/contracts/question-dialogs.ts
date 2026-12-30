@@ -22,7 +22,8 @@ export function splitQuestionTitle(title: string): {
 
 /** How a recorded question ended, as the timeline words it. */
 export function questionOutcomeLabel(outcome: QuestionRecordOutcome): string {
-  return outcome.type === "picked" ? outcome.option : "Not answered";
+  if (outcome.type === "picked") return outcome.option;
+  return outcome.type === "replied" ? "Answered in text" : "Not answered";
 }
 
 /** The request ids of the open question cards, which the timeline leaves out of its records. */

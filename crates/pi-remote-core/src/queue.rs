@@ -53,7 +53,11 @@ impl Model {
 
     /// Which of send, steer, queue and stop the composer offers; an edit leaves only Queue and Stop.
     pub(crate) fn composer_allows(&self) -> [bool; 4] {
-        let [send, steer, queue, stop] = self.allowed();
+        let [send, steer, queue, mut stop] = self.allowed();
+        stop &= !self
+            .mirror
+            .open_summary()
+            .is_some_and(|summary| self.stopping(summary));
         if self.open_edit().is_some() {
             [false, false, self.can_change_queue(), stop]
         } else {

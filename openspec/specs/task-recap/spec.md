@@ -18,7 +18,6 @@ TBD - created by archiving change recap-merge-archive-cards. Update Purpose afte
 - **THEN** after the first call the saved task state is stage done, task name "drop it", outcome completed and summary "Found the cause."
 - **AND** the second call's reply contains "Stage is now monitor", and the saved task state is stage monitor, task name "drop it" and summary "new"
 - **AND** the third call's reply contains "Stage is now monitor", and the saved task state is stage monitor, task name "drop it", backlog task TASK-7 and summary "new"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "a summary is stored when entering done and replaced by a later call"`
 
 #### Scenario: A missing, blank or too long summary is refused when entering monitor or done
 
@@ -27,7 +26,6 @@ TBD - created by archiving change recap-merge-archive-cards. Update Purpose afte
 - **THEN** each call is refused, no task-done signal is emitted, and the saved task state is the state written before that call
 - **AND** the replies for no summary, the blank summary and the monitor call contain `needs a "summary"`, and the reply for 801 characters contains "801" and "800"
 - **AND** a final call from the build stage with `stage: "done"`, `outcome: "completed"`, `reason: "why"` and a summary of exactly 800 characters moves the task to done and stores that summary
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "a missing, blank or too long summary is refused when entering monitor or done"`
 
 ### Requirement: The readiness check keeps newer task state
 
@@ -37,7 +35,6 @@ The merge readiness check SHALL read the task state again after `gh` returns and
 
 - **WHEN** `refreshMergeReady` runs for a task in monitor whose saved state has summary "old" and no `mergeReady`, and the fake exec, while it runs, saves the task state with summary "new" and then prints a ready pull request numbered 21
 - **THEN** the saved task state has summary "new" and `mergeReady` true
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "the readiness check keeps a summary written while it runs"`
 
 #### Scenario: The readiness check drops its result when the task left monitor
 
@@ -46,7 +43,6 @@ The merge readiness check SHALL read the task state again after `gh` returns and
 - **THEN** in both, the fake exec was called once and the check returns not ready with no pull request number
 - **AND** the first returns the name "[Merged] renamed task" and the second "[Review] ship it"
 - **AND** in both, the saved task state is exactly the state the fake exec saved, with no `mergeReady`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "the readiness check drops its result when the task left monitor"`
 
 ### Requirement: The merge card and the merged Done card show the pull request and the summary
 
@@ -60,4 +56,3 @@ The plugin SHALL keep the latest `pi-gui:pull-requests` list pushed for its own 
 - **THEN** in the first, `select` was called once, the first line of its title is "PR #21 is ready. Merge it?", the rest of the title, trimmed, is exactly `[#21](https://github.com/o/r/pull/21)`, a blank line and `Ships it.`, and the fake `gh` was called exactly once
 - **AND** in the second, the title is exactly "PR #21 is ready. Merge it?"
 - **AND** in the third, the rest of the title, trimmed, is exactly `Ships it.`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "the merge card shows the pull request link and the summary"`
