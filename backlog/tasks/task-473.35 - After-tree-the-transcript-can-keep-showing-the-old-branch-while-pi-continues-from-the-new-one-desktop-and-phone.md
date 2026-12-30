@@ -3,10 +3,10 @@ id: TASK-473.35
 title: >-
   After /tree, the transcript can keep showing the old branch while pi continues
   from the new one (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-30T01:24:56Z'
-updated_date: '2026-12-30T01:26:09Z'
+updated_date: '2026-12-30T05:54:12Z'
 labels:
   - desktop
   - ios
@@ -43,4 +43,6 @@ Scope: after /tree the transcript on desktop and phone shows the branch pi is on
 - Not tested: which point pi's next message continues from, and whether a reload with an unchanged file shows the right branch.
 - The failing check is tree-command.spec.ts:84, expect(transcript).not.toContainText("Branch beta"). The test's expectation is correct. It needs the test model repair of TASK-473.33 to get that far.
 - The phone was not checked.
+
+2026-12-30: OpenSpec change persist-tree-branch-switch. Cause confirmed with pi's real SessionManager: /tree without a summary moves only pi's in-memory position; a reopened session file is on the old branch. So the next message in the running app should continue from the new branch, but a restart loses the switch. Confirmed fix direction: save the switch as one hidden entry in the session file. Still inferred from code, not observed: pi's own writes make the app re-read the file.
 <!-- SECTION:NOTES:END -->
