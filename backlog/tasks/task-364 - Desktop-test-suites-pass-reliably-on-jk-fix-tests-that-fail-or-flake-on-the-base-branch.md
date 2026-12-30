@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-30T00:28:13Z'
+updated_date: '2026-12-30T00:46:14Z'
 labels:
   - desktop
   - testing
@@ -155,4 +155,10 @@ The new-thread-process failure noted above also still happens: no "Archive task"
 Method: a slow app quit (TASK-466) makes the test helper throw, and that error hides the test's own result. To see the real results, the designer logged slow quits and did not throw.
 
 2026-12-30 correction from TASK-473.33: the sidebar-model-mark failure in the list above is probably not an app fault. The test replaces the shared model list with its own, which has no GPT-5, so it looks like the same cause as TASK-473.33. TASK-473.33 is checking this now; do not start on it before a new note here.
+
+2026-12-30 from TASK-473.33, final result for the list above:
+- sidebar-model-mark "a child thread's mark follows a model change" is not an app fault and is fixed in TASK-473.33 (same cause: the test's own model list had no GPT-5). Leave it out of this task once TASK-473.33 is merged. Seven tests of that list remain.
+- new-thread-start: probably an out-of-date test. It looks for "scripted-test:scripted"; TASK-423.9 (commit 7ecb9ea47) made the picker button read "Default". Not confirmed on screen.
+- real-auth-contract: probably an out-of-date test. The app moves API keys from auth.json to secure storage at start (moveAuthFileApiKeys, commit 224d57414). Read in the code, no fix tried.
+- task-pills, the four failures noted by TASK-423.9: they fail with and without a GPT-5 entry. "the pills follow the task's live threads": two helper pills missing. "a running worker's pill shows the spinner": Lead reads "unseen" (TASK-505). "a worker and a helper are read-only, and chat with lead returns": helper pill missing. "pills show each thread's vendor mark": the helper's pill mark is missing.
 <!-- SECTION:NOTES:END -->
