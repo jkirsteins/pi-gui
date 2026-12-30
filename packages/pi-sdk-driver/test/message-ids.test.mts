@@ -422,6 +422,14 @@ await test("a starting queued message leaves the queue only when it was saved or
     /pi could not save the message\./,
   );
   assert.equal(taken, 0);
+  assert.deepEqual(
+    events.flatMap((event) =>
+      event.type === "runFailed" && event.error.code === "SEND_FAILED"
+        ? [event.unsentMessageId]
+        : [],
+    ),
+    ["id-direct"],
+  );
 
   const earlier = driver.sendUserMessage(ref, { text: "go on" });
   await waitFor(() => calls === 2);

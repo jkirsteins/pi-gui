@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { chmod, readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { desktopIpc } from "../../contracts/ipc";
@@ -298,6 +298,34 @@ test("a failed message survives a restart and is retried or edited", async () =>
     await expect
       .poll(async () => readFile(join(userDataDir, "ui-state.json"), "utf8"))
       .not.toContain('"unsentMessagesBySession"');
+
+    // pi itself cannot take this one, after main handed it on: still only the row says so.
+    // A new app, so main refuses nothing any more.
+    await harness.close();
+    harness = await launchDesktop(userDataDir, options);
+    window = await harness.firstWindow();
+    composer = window.getByTestId("composer");
+    await selectSession(window, "Failed send");
+    await composer.fill("");
+    const sessions = join(agentDir, "sessions");
+    const files = (await readdir(sessions, { recursive: true }))
+      .filter((name) => name.endsWith(".jsonl"))
+      .map((name) => join(sessions, name));
+    for (const file of files) await chmod(file, 0o444);
+    try {
+      await composer.fill("cut by disk");
+      await window.getByTestId("send").click();
+      await expect(userRows(window, "cut by disk").locator("..")).toContainText("Failed to send", {
+        timeout: 30_000,
+      });
+      await expect(userRows(window, "cut by disk").locator("..")).toContainText("EACCES");
+      // The run has ended when the composer offers Send again.
+      await expect(window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+      await expect(window.locator(".timeline-activity--error")).toHaveCount(0);
+      await expect(window.getByTestId("composer-error-banner")).toHaveCount(0);
+    } finally {
+      for (const file of files) await chmod(file, 0o644);
+    }
   } finally {
     await harness.close();
     await model.close();

@@ -323,6 +323,8 @@ export interface ExtensionCompatibilityIssue {
 export interface RunFailedEvent extends SessionEventBase {
   readonly type: "runFailed";
   readonly error: SessionErrorInfo;
+  /** The message pi did not take; whoever keeps it as a failed message shows the error there. */
+  readonly unsentMessageId?: string;
   /** The provider whose refusal ended this run: the run's last provider response was refused. */
   readonly limitProvider?: string;
 }

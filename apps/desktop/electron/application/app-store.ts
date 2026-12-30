@@ -6560,6 +6560,12 @@ export class DesktopAppStore {
         }
       }
 
+      // A message kept as failed shows its own error, so the thread shows none for it.
+      const rowShowsFailure =
+        event.type === "runFailed" &&
+        event.unsentMessageId !== undefined &&
+        findUnsent(this.sessionState.unsentMessagesBySession, key, event.unsentMessageId) !==
+          undefined;
       switch (event.type) {
         case "queuedMessageStarted":
           this.removeDeliveredQueuedMessage(event.sessionRef, event.message.id);
@@ -6623,10 +6629,12 @@ export class DesktopAppStore {
           this.threadActivity.runEnded(key);
           this.providerLimits.handle(event);
           this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
-          this.state = {
-            ...this.state,
-            lastError: event.error.message,
-          };
+          if (!rowShowsFailure) {
+            this.state = {
+              ...this.state,
+              lastError: event.error.message,
+            };
+          }
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "extensionCompatibilityIssue":
@@ -6665,7 +6673,9 @@ export class DesktopAppStore {
       }
 
       if (event.type === "runFailed") {
-        this.sessionState.sessionErrorsBySession.set(key, { message: event.error.message });
+        if (!rowShowsFailure) {
+          this.sessionState.sessionErrorsBySession.set(key, { message: event.error.message });
+        }
       } else if (event.type === "runCompleted" || event.type === "sessionClosed") {
         this.sessionState.sessionErrorsBySession.delete(key);
       }
@@ -6678,6 +6688,7 @@ export class DesktopAppStore {
         pendingAssistantMessageBySession: this.sessionState.pendingAssistantMessageBySession,
         extensionToolLabels: (ref) =>
           extensionToolLabels(this.runtimeByWorkspace.get(ref.workspaceId)),
+        rowShowsFailure,
       });
       const liveStatus = statusOfEvent(event);
       if (liveStatus) this.sessionState.liveStatusBySession.set(key, liveStatus);

@@ -2036,6 +2036,7 @@ export class SessionSupervisor {
       throw await undoRefusedSend(sessionBusyError());
     }
     let refused: Error | undefined;
+    let accepted = false;
 
     try {
       const images = input.attachments?.flatMap(
@@ -2053,6 +2054,7 @@ export class SessionSupervisor {
       const promptText = injectFileAttachmentPreamble(input.text, input.attachments);
       // Over the runtime process the callback returns a promise, which rejects when main is gone.
       const reportAccepted = (): void => {
+        accepted = true;
         Promise.resolve(input.onAccepted?.()).catch(() => undefined);
       };
       const preflightResult = (result?: string): void => {
@@ -2187,6 +2189,7 @@ export class SessionSupervisor {
         sessionRef: record.ref,
         timestamp: nowIso(),
         error: toSessionErrorInfo(error, "SEND_FAILED"),
+        ...(input.messageId && !accepted ? { unsentMessageId: input.messageId } : {}),
         ...(runId ? { runId } : {}),
       });
       await this.emit(record, sessionUpdatedEvent(record));
