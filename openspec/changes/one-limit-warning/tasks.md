@@ -20,8 +20,8 @@
 
 ## 4. Bridge notices (design decision 4)
 
-- [ ] 4.1 Add "every limit notice text of the bridge is taken over" and "threads of different families near the limit give one line and one notification" to `apps/desktop/tests/core/limit-status.spec.ts`. For the second, use a scripted `claude-bridge` provider that calls `options.onResponse` with the unified headers, and a project extension that sends the notices, as in `quiet-notifications.spec.ts`. See them fail.
-- [ ] 4.2 Add `bridge-limit-notice.ts` and call it in `applyHostUiRequest`.
+- [x] 4.1 Add "every limit notice text of the bridge is taken over" and "threads of different families near the limit give one line and one notification" to `apps/desktop/tests/core/limit-status.spec.ts`. For the second, use a scripted `claude-bridge` provider that calls `options.onResponse` with the unified headers, and a project extension that sends the notices, as in `quiet-notifications.spec.ts`. See them fail.
+- [x] 4.2 Add `bridge-limit-notice.ts` and call it in `applyHostUiRequest`.
 
 ## 5. Close
 
