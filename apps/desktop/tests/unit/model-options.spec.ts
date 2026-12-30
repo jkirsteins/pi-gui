@@ -145,14 +145,18 @@ test("the offered groups and their sources follow the credentials", () => {
   });
   expect(Object.keys(all)).toEqual([
     "Anthropic - Plan",
+    "Anthropic - Extra usage",
     "Anthropic - API key",
     "OpenAI - Plan",
+    "OpenAI - Extra usage",
     "OpenAI - API key",
   ]);
   expect(all).toEqual({
     "Anthropic - Plan": both("anthropic"),
+    "Anthropic - Extra usage": both("anthropic"),
     "Anthropic - API key": both("anthropic"),
     "OpenAI - Plan": gptOn("openai-codex"),
+    "OpenAI - Extra usage": gptOn("openai-codex"),
     "OpenAI - API key": gptOn("openai"),
   });
 
@@ -171,9 +175,13 @@ test("the offered groups and their sources follow the credentials", () => {
     ),
   ).toEqual({
     "Anthropic - Plan": ["claude-bridge/claude-opus-5-5", "anthropic/claude-sonnet-5-5"],
+    "Anthropic - Extra usage": both("anthropic"),
   });
 
   expect(
     groups({ anthropic: { plan: true, api: false }, bridge: true, anthropicScope: "off" }),
-  ).toEqual({ "Anthropic - Plan": both("anthropic") });
+  ).toEqual({
+    "Anthropic - Plan": both("anthropic"),
+    "Anthropic - Extra usage": both("anthropic"),
+  });
 });
