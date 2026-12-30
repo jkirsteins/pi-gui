@@ -653,3 +653,108 @@ test("a skip saved during a tick stops that tick from archiving the skipped lead
   expect(archived).toEqual(["TASK-1.1"]);
   expect(fake.state.workflows[0]!.nodes[1]!.leadArchived).toBeUndefined();
 });
+
+test("the workflow thread is told once when no subtask is left to run", async () => {
+  const { project } = makeRepo();
+  const messages: { text: string; sender: Parameters<WorkflowOwnerHost["deliver"]>[2] }[] = [];
+  const deliver: WorkflowOwnerHost["deliver"] = async (to, text, sender) => {
+    if (to.sessionId === "wf") messages.push({ text, sender });
+  };
+  const last = started("TASK-1.5", 4, { stage: "build" });
+  const first = fakeHost(
+    [
+      record([
+        { ...node("TASK-1.2", 1), status: "merged" },
+        { ...node("TASK-1.3", 2), status: "skipped" },
+        { ...node("TASK-1.4", 3), status: "failed" },
+        last,
+      ]),
+    ],
+    project,
+    { deliver, archiveLead: async () => undefined },
+  );
+  const owner = createWorkflowOwner(first.host);
+
+  // One subtask still works: nothing is said.
+  await owner.tick();
+  expect(messages).toEqual([]);
+  expect(first.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+
+  // Its lead ends merged, but one subtask that ended without a merge still waits for a decision.
+  writeFileSync(
+    join(last.lead!.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
+    JSON.stringify({ stage: "done" }),
+  );
+  await owner.tick();
+  expect(first.state.workflows[0]!.nodes.map((entry) => entry.status)).toEqual([
+    "merged",
+    "skipped",
+    "failed",
+    "merged",
+  ]);
+  expect(messages).toEqual([]);
+
+  // The thread skips it: now the thread is told, with what the plan shows and no verdict.
+  await skipNow(owner, first.state.workflows[0]!.nodes, "TASK-1.4");
+  await owner.tick();
+  expect(messages).toHaveLength(1);
+  expect(messages[0]!.text.split("\n")).toEqual([
+    "No subtask of the epic workflow for TASK-1 is left to run: 2 merged, 2 skipped.",
+    "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
+    "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
+  ]);
+  expect(messages[0]!.sender).toEqual({ appSender: { kind: "workflow", parentTask: "TASK-1" } });
+  expect(first.state.workflows[0]!.toldNothingLeft).toBe(true);
+  expect(owner.views()[0]).not.toHaveProperty("toldNothingLeft");
+
+  // Later passes, and a new owner after a restart, say nothing more.
+  await owner.tick();
+  const second = fakeHost(structuredClone(first.state.workflows), project, { deliver });
+  const again = createWorkflowOwner(second.host);
+  await again.tick();
+  expect(messages).toHaveLength(1);
+
+  // A plan change brings a subtask back: the next such moment counts again.
+  const retried = started("TASK-1.4", 3, { stage: "build" });
+  second.state.workflows = second.state.workflows.map((workflow) => ({
+    ...workflow,
+    nodes: workflow.nodes.map((entry) => (entry.taskId === "TASK-1.4" ? retried : entry)),
+  }));
+  await again.tick();
+  expect(second.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+  expect(messages).toHaveLength(1);
+  writeFileSync(
+    join(retried.lead!.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
+    JSON.stringify({ stage: "done" }),
+  );
+  await again.tick();
+  expect(messages).toHaveLength(2);
+  expect(messages[1]!.text).toContain("3 merged, 1 skipped.");
+});
+
+test("an archived or ended workflow thread is not told that nothing is left to run", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  const deliver: WorkflowOwnerHost["deliver"] = async (_to, text) => {
+    messages.push(text);
+  };
+  const finished = () => [record([{ ...node("TASK-1.2", 1), status: "merged" as const }])];
+
+  const archived = fakeHost(finished(), project, { deliver, isArchived: () => true });
+  await createWorkflowOwner(archived.host).tick();
+  expect(archived.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+
+  // The thread already ended its own task: it is marked, so it is not looked at again.
+  const ended = fakeHost(finished(), project, {
+    deliver,
+    workspacePath: () => leadWith({ stage: "done", outcome: "completed" }).path,
+  });
+  await createWorkflowOwner(ended.host).tick();
+  expect(ended.state.workflows[0]!.toldNothingLeft).toBe(true);
+
+  // A workflow with no subtask has nothing to finish.
+  const empty = fakeHost([record([])], project, { deliver });
+  await createWorkflowOwner(empty.host).tick();
+  expect(empty.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+  expect(messages).toEqual([]);
+});

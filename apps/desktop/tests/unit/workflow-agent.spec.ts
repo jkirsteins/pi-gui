@@ -128,6 +128,24 @@ test("the workflow agent is told that it stands between the user and the leads, 
   expect(all).not.toContain("The user decides these types");
 });
 
+test("the workflow agent is told how to finish the epic", () => {
+  const text = workflowAgentInstructions(
+    { parentTask: "TASK-1", parentTitle: "Epic" },
+    resolvedValues(EMPTY_LEAD_DECISION_SETTINGS, { rootWorkspaceId: "project" }),
+    false,
+  );
+  for (const line of [
+    "## Finishing the epic",
+    "- pi-gui tells you when every subtask is merged or skipped, so that none is left to run. It cannot tell whether the epic's goal is met: that is for you to check, against the epic's backlog task, and for the user to confirm.",
+    '- The epic is over when its goal is met and no subtask is left to run, or when the user says to close it. Then end this thread: bring the backlog up to date as your backlog rules say, and call set_stage with stage "done", a reason, a summary, and the outcome "completed" when the goal was reached or "closed" when the user dropped the rest. That call shows the user the Done card.',
+    "- A subtask that is not finished stops the call from being true. First skip each waiting or failed subtask with update_epic_plan, and have each running lead end its task.",
+    "- Never tell the user that the epic is done, closed or finished without that set_stage call. Words alone leave this thread open in Discuss, with its worktree, and the user has to clean up by hand.",
+    "- When the goal is not met, do not end the thread. Tell the user what is missing and which subtasks would close the gap.",
+    "- When set_stage says that the task lifecycle is not active in this folder, this thread has no stage to end. Bring the backlog up to date, tell the user that the epic is finished, and say that they can archive this thread.",
+  ])
+    expect(text.split("\n"), line).toContain(line);
+});
+
 test("the workflow agent is told who decides plan changes", () => {
   const epic = { parentTask: "TASK-1", parentTitle: "Epic" };
   const values = resolvedValues(EMPTY_LEAD_DECISION_SETTINGS, { rootWorkspaceId: "project" });
