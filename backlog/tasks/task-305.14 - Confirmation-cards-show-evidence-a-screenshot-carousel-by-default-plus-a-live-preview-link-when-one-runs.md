@@ -3,9 +3,10 @@ id: TASK-305.14
 title: >-
   Confirmation cards show evidence: a screenshot carousel by default, plus a
   live preview link when one runs
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T12:37:16Z'
+updated_date: '2026-12-30T06:22:17Z'
 labels:
   - lifecycle
   - approval-card
@@ -53,11 +54,15 @@ Related: TASK-142 (merge card, Done), TASK-342 (unified card behavior), TASK-305
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A merge card can carry screenshots, shown as a carousel the user can step through with mouse and keyboard, with each image openable at full size
-- [ ] #2 A merge card can carry a live preview link that opens the running preview; a link to a preview that is not reachable is shown as unavailable rather than broken
-- [ ] #3 When both are present, screenshots show first and the preview link sits next to them
-- [ ] #4 Each piece of evidence shows when it was taken and which commit it shows; evidence from an older commit than the branch head is marked as outdated
-- [ ] #5 The lead attaches screenshots to the merge card for work with a visible result, and attaching evidence is optional for work without one
-- [ ] #6 In a client without rich card rendering, the card still lists the screenshot files and the preview link as text
-- [ ] #7 End-to-end tests on the Electron app cover a merge card with screenshots only, with a preview link only, with both, and with outdated evidence
+- [ ] #1 The lead's instructions say: for work with a visible result, put screenshots of the final code in the merge summary as markdown images, each with a caption that says what it shows, which commit and when it was taken; optional for work without a visible result
+- [ ] #2 The lead's instructions say: when a live preview runs, check that it answers and add its link after the screenshots
+- [ ] #3 The instructions for the worker that takes the screenshots say when to take them, where to keep them and to report their paths to the lead
+- [ ] #4 Embedded images do not count toward the 800 character limit of the set_stage summary; longer text is still refused
+- [ ] #5 The merge card gets the summary with its screenshots and preview link unchanged
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: merge-card-screenshots. On 2026-12-30 the user chose to use the inline images and full-size viewer the app already has, instead of a new evidence carousel. Dropped: a new carousel component, automatic outdated marks, automatic unavailable marks for previews, and new Electron end-to-end tests for them. They come back when an old screenshot misleads someone or dead preview links prove to be a problem.
+<!-- SECTION:NOTES:END -->
