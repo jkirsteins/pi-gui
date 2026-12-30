@@ -97,6 +97,12 @@ const confirm = (requestId: string): SessionExtensionDialogRecord => ({
   title: "Approve design: A",
   message: "Design A is ready.",
 });
+/** A text prompt. Unlike a choice or a confirmation, it shows to the user at its entry point. */
+const prompt = (requestId: string): SessionExtensionDialogRecord => ({
+  kind: "input",
+  requestId,
+  title: "Name it",
+});
 
 function rowOf(entries: readonly ThreadListEntry[], key: string): ThreadListEntry | undefined {
   for (const entry of entries) {
@@ -196,7 +202,7 @@ function fixtureState(): DesktopAppState {
       "p1:asking": dialogs(select("a1")),
       "p1:child": dialogs(select("c1")),
       "p1:done": dialogs(select("d1")),
-      "p1:lead": dialogs(confirm("l1")),
+      "p1:lead": dialogs(confirm("l1"), prompt("l2")),
     },
   } as DesktopAppState;
 }
@@ -582,12 +588,14 @@ test("every message fits the plaintext limit", async () => {
         ],
       },
     ] as WorkflowView[],
+    // The workflow thread's own card about its lead's card, as put_subtask_question_to_user opens it.
     sessionExtensionUiBySession: {
-      "ws:l": dialogs({
+      "ws:w": dialogs({
         kind: "select",
         requestId: "big",
         title: `${long600}\nlater lines`,
         options: Array.from({ length: 100 }, (_, index) => `${index}${long600}`),
+        aboutThread: ["ws", "l"],
       }),
     },
   });
@@ -697,7 +705,8 @@ test("the open thread's card and question records are projected as the window dr
         message: "Design A is ready.",
         tabs,
       }),
-      "ws:l": dialogs(choice("l1", "Lead question")),
+      "ws:l": dialogs(choice("hidden", "The lead's own card")),
+      "ws:w": dialogs(choice("l1", "Lead question", { aboutThread: ["ws", "l"] })),
       "ws:m": dialogs(
         { kind: "input", requestId: "m1", title: "Name?" },
         { kind: "editor", requestId: "m2", title: "Edit" },
@@ -774,7 +783,7 @@ test("the open thread's card and question records are projected as the window dr
   expect(projectCards(state, ref("w"))).toEqual([
     {
       id: "l1",
-      thread: "ws:l",
+      thread: "ws:w",
       subtask: "TASK-9 Lead task",
       heading: "Lead question",
       options: ["Postgres", "SQLite"],
@@ -946,7 +955,7 @@ test("task members name their lead and the lead lists its pills", () => {
       link("d", "L", "D", "task", "designer"),
       link("c", "P", "C", "root"),
     ],
-    sessionExtensionUiBySession: { "task:D": dialogs(select("d1")) },
+    sessionExtensionUiBySession: { "task:D": dialogs(prompt("d1")) },
   } as DesktopAppState;
 
   const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
@@ -1116,7 +1125,7 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
       link("d2", ["wt2", "S2"], ["wt2", "D2"], "designer"),
     ],
     workflows: [workflow],
-    sessionExtensionUiBySession: { "wt2:D2": dialogs(select("d2")) },
+    sessionExtensionUiBySession: { "wt2:D2": dialogs(prompt("d2")) },
   } as DesktopAppState;
 
   const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));

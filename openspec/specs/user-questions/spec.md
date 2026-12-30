@@ -313,12 +313,12 @@ The system SHALL record every confirmation and choice that a thread asks through
 
 ### Requirement: A record says how its question ended
 
-The system SHALL give each closed question one outcome: the option the user picked, or "not answered". For a confirmation the options are "Confirm" and "Cancel", and the Cancel button counts as picking "Cancel". Every other close is "not answered": Dismiss, a typed reply, Stop, an abort by the extension, a timeout, archiving the thread, and a question still open when its session closes.
+The system SHALL give each closed question one outcome: the option the user picked, "answered in text", or "not answered". For a confirmation the options are "Confirm" and "Cancel", and the Cancel button counts as picking "Cancel". A reply the user typed that closes the question with no pick is "answered in text", and its record reads "Answered in text". Every other close is "not answered": Dismiss, Stop, an abort by the extension, a timeout, archiving the thread, and a question still open when its session closes.
 
 #### Scenario: Each way a question ends
 
-- **WHEN** questions are closed by picking an option, by Confirm, by Cancel on a confirmation, by a close without an answer, by the extension aborting its own question, and by a timeout
-- **THEN** their outcomes are, in order: that option, "Confirm", "Cancel", and not answered for the last three; and the extension's confirm call returns false for Cancel
+- **WHEN** questions are closed by picking an option, by Confirm, by Cancel on a confirmation, by a close without an answer, by a reply in text on a card that names a subtask and a thread, by the extension aborting its own question, and by a timeout
+- **THEN** their outcomes are, in order: that option, "Confirm", "Cancel", not answered, answered in text, and not answered for the last two; the record of the card with the reply keeps the subtask and the thread it names, live and after a reload; and the extension's confirm call returns false for Cancel
 
 #### Scenario: Open when the session closes
 
@@ -583,16 +583,6 @@ Sending a card from the message box SHALL deliver its attachments and annotation
 - **AND** for the idle thread main first answers with the value "A" and the note "why", then sends one literal user message with empty text and that file
 - **AND** in both cases the message box's attachments are empty afterwards; and when the queue write is refused for the running thread, the card is not answered and the file stays in the message box
 
-### Requirement: A question can be recorded in another thread
-
-The driver SHALL let pi-gui write a question's record into a thread that did not ask it: first the question with an optional subtask ID and title, then its outcome. The record SHALL be projected and kept on reopen like any other record, with its subtask. Writing it SHALL NOT mark the question open for that thread in the catalog, so the thread is never told to ask it again after a restart.
-
-#### Scenario: A record written for another thread
-
-- **WHEN** after a first user message in a thread, pi-gui writes into it a record for request "q1" with the confirmation "Approve design: A", the message "Design A is ready.", two tabs and the subtask "TASK-1.2" "Second", then the outcome "Confirm" for "q1", and then the session is closed and opened again
-- **THEN** while the session is open and after it is opened again, the transcript holds exactly one question record, for "q1", with the title, the message, tabs equal to the two tabs, the subtask "TASK-1.2" "Second" and the outcome "Confirm"
-- **AND** the catalog never marks "q1" open for the thread, and the model's context holds no text of the question
-
 ### Requirement: The first answer to a card wins
 
 Main SHALL let only the first answer to an open question card act, from a window (Send, a quick answer, Dismiss or Cancel) or from the phone. The first answer SHALL claim the card before anything is delivered. A later answer SHALL change nothing. A window answer that loses SHALL act as an answer to a closed card does today. A phone answer that loses SHALL get `ok` false with a message that names the winner. An answer that leaves the card open SHALL give the claim back.
@@ -607,7 +597,7 @@ Main SHALL let only the first answer to an open question card act, from a window
 - **WHEN** on a new card of an idle thread the window sends "SQLite" while the runtime's response is held, and the phone answers option 0 and then dismisses
 - **THEN** both phone commands get `ok` false with "Answered on the desktop: SQLite", and the host recorded one response, the value "SQLite"
 - **WHEN** on a new card of the running thread the window sends the text "neither" alone while its queue write is held, and the phone answers option 0
-- **THEN** the phone gets `ok` false with "Closed on the desktop without an answer."
+- **THEN** the phone gets `ok` false with "Answered on the desktop in text."
 - **WHEN** on a new card the phone answers option 0 with a text whose queue write the driver refuses with "the driver refused it"
 - **THEN** the phone gets `ok` false with "the driver refused it", the card is still open, and a window send of "SQLite" then answers it
 - **WHEN** a card is closed by Stop and the phone then answers it
@@ -670,3 +660,14 @@ When an extension asks a card with the same kind, title, options, message and ta
 - **AND** the extension then asks "Approve design: R" with the first tabs twice
 - **THEN** the second "Which database?" and the changed "Approve design: R" each emit a host request
 - **AND** the first "Approve design: R" with the first tabs returns true with no host request, is recorded with the outcome "Confirm", and is not marked open; the second emits a host request
+
+### Requirement: A choice card can name the subtask and the thread it is about
+
+The driver SHALL let the sender of a choice card give it a subtask (ID and title) and the label of a thread. The card and its record SHALL carry both, while the card is open, when it closes and after the session is opened again. A card with neither SHALL carry neither.
+
+#### Scenario: A card that names the thread it is about keeps its labels on reopen
+
+- **WHEN** after a first user message in a thread, an extension opens the choice "Approve design: A" with the options "Approve" and "Send back", the subtask "TASK-1.2" "Second" and the label "Reviewer", the user picks "Approve", and then the session is closed and opened again
+- **THEN** while the session is open and after it is opened again, the transcript holds exactly one question record, with that title and those options, the subtask "TASK-1.2" "Second", the label "Reviewer" and the outcome "Approve"
+- **AND** after the answer the catalog marks no question open for the thread
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node --test --test-name-pattern "a card that names the thread it is about keeps its labels on reopen" packages/pi-sdk-driver/test/question-records.test.mts'`

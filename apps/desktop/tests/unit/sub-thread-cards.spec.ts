@@ -8,9 +8,9 @@ import {
 } from "../../contracts/desktop-state";
 import { EMPTY_LEAD_DECISION_SETTINGS, withThreadDecision } from "../../contracts/lead-decisions";
 import { buildThreadSidebarModel, type ThreadListEntry } from "../../contracts/thread-groups";
-import type { HostUiResponse, QuestionRecordWrite, SessionRef } from "@pi-gui/session-driver";
+import type { HostUiResponse, SessionRef } from "@pi-gui/session-driver";
 import type { WorkflowRecord, WorkflowView } from "../../contracts/workflows";
-import { cardDecisionType, threadCards } from "../../contracts/workflow-cards";
+import { cardDecisionType, cardRoute, threadCards } from "../../contracts/workflow-cards";
 import {
   createWorkflowOwner,
   type WorkflowOwnerHost,
@@ -167,13 +167,11 @@ const shown = (state: DesktopAppState, workspaceId: string, sessionId: string) =
     card.subtask ? `${card.subtask.taskId} ${card.subtask.title}` : undefined,
   ]);
 
-test("a sub-thread card shows at its entry point", () => {
+test("a sub-thread's choice or confirmation goes to its entry point's agent, and its text prompt shows there", () => {
   const state = buildState();
   expect(shown(state, TW, "T")).toEqual([
     ["t1", "T", undefined, undefined],
-    ["r1", "R", "Reviewer", undefined],
     ["r2", "R", "Reviewer", undefined],
-    ["h1", "H", "Check the log", undefined],
   ]);
   const entries = buildThreadSidebarModel(state).workspaceGroups.flatMap((group) => group.threads);
   expect(entryOf(entries, "T")?.awaitingAnswer).toBe(true);
@@ -184,29 +182,45 @@ test("a sub-thread card shows at its entry point", () => {
   expect(shown(state, TW, "H")).toEqual([["h1", "H", undefined, undefined]]);
   expect(shown(state, PW, "P")).toEqual([]);
   expect(shown(state, PW, "PC")).toEqual([["p1", "PC", undefined, undefined]]);
-  expect(shown(state, EW, "W")).toEqual([
-    ["l1", "L", undefined, "TASK-1.2 Second"],
-    ["ih1", "IH", "Read the docs", "TASK-1.2 Second"],
-  ]);
+  expect(shown(state, EW, "W")).toEqual([]);
+  expect(entryOf(entries, "W")?.awaitingAnswer).not.toBe(true);
   expect(shown(state, EW, "L")).toEqual([]);
   expect(shown(state, EW, "I")).toEqual([]);
   expect(shown(state, EW, "IH")).toEqual([["ih1", "IH", undefined, undefined]]);
 
-  const pinnedT: DesktopAppState = {
-    ...state,
-    leadDecisions: withThreadDecision(state.leadDecisions, `${TW}:T`, "question", "lead"),
-  };
-  expect(shown(pinnedT, TW, "T").map((card) => card[0])).toEqual(["t1", "r2"]);
-  expect(shown(pinnedT, TW, "R").map((card) => card[0])).toEqual(["r1", "r2"]);
-
-  let pinnedW = withThreadDecision(state.leadDecisions, `${EW}:W`, "question", "lead");
-  pinnedW = withThreadDecision(pinnedW, `${EW}:L`, "question", "ask");
-  const epic: DesktopAppState = { ...state, leadDecisions: pinnedW };
-  expect(shown(epic, EW, "W")).toEqual([]);
-  expect(shown(epic, EW, "IH").map((card) => card[0])).toEqual(["ih1"]);
+  const route = (workspaceId: string, sessionId: string, dialog: SessionExtensionDialogRecord) =>
+    cardRoute(state, ref(workspaceId, sessionId), dialog);
+  const second = { taskId: "TASK-1.2", title: "Second" };
+  expect(route(TW, "T", confirm("t1"))).toBeUndefined();
+  expect(route(PW, "PC", choose("p1"))).toBeUndefined();
+  expect(route(TW, "R", choose("r1"))).toEqual({
+    entry: ref(TW, "T"),
+    toAgent: true,
+    agentDecides: false,
+    from: "Reviewer",
+  });
+  expect(route(TW, "R", text("r2"))).toMatchObject({ entry: ref(TW, "T"), toAgent: false });
+  expect(route(TW, "H", choose("h1"))).toMatchObject({
+    entry: ref(TW, "T"),
+    toAgent: true,
+    from: "Check the log",
+  });
+  expect(route(EW, "L", confirm("l1"))).toEqual({
+    entry: ref(EW, "W"),
+    toAgent: true,
+    agentDecides: false,
+    subtask: second,
+  });
+  expect(route(EW, "IH", choose("ih1"))).toEqual({
+    entry: ref(EW, "W"),
+    toAgent: true,
+    agentDecides: false,
+    subtask: second,
+    from: "Read the docs",
+  });
 });
 
-test("every card follows the row of its own type, whatever thread raised it", () => {
+test("the entry point's row of a card's own type says who decides it, whatever thread raised it", () => {
   const merge = (requestId: string): SessionExtensionDialogRecord => ({
     ...choose(requestId, "Merge the pull request?"),
     decisionType: "merge",
@@ -219,45 +233,48 @@ test("every card follows the row of its own type, whatever thread raised it", ()
   expect(cardDecisionType(text("i"))).toBe("question");
   expect(cardDecisionType({ ...choose("o"), decisionType: "subthread_card" })).toBe("question");
 
-  const base = buildState();
-  const dialogs = (...pendingDialogs: SessionExtensionDialogRecord[]) => ({
-    statuses: [],
-    widgets: [],
-    notices: [],
-    pendingDialogs,
-  });
-  const state: DesktopAppState = {
-    ...base,
-    sessionExtensionUiBySession: {
-      [`${TW}:T`]: dialogs(choose("tg")),
-      [`${TW}:R`]: dialogs(merge("rm"), choose("rg"), confirm("rc"), text("ri")),
-      [`${EW}:L`]: dialogs(merge("lm"), choose("lg"), confirm("lc"), text("li")),
-      [`${EW}:I`]: dialogs(merge("im"), choose("ig")),
-    },
-  };
-  const ids = (settings: DesktopAppState["leadDecisions"], workspaceId: string, id: string) =>
-    shown({ ...state, leadDecisions: settings }, workspaceId, id).map((card) => card[0]);
+  const state = buildState();
+  const cards: [string, string, SessionExtensionDialogRecord][] = [
+    [TW, "R", merge("rm")],
+    [TW, "R", choose("rg")],
+    [TW, "R", confirm("rc")],
+    [EW, "L", merge("lm")],
+    [EW, "L", choose("lg")],
+    [EW, "L", confirm("lc")],
+    [EW, "I", merge("im")],
+    [EW, "I", choose("ig")],
+  ];
+  /** The cards the entry point's agent decides itself. Every card here goes to that agent. */
+  const decided = (settings: DesktopAppState["leadDecisions"]) =>
+    cards.flatMap(([workspaceId, sessionId, dialog]) => {
+      const route = cardRoute(
+        { ...state, leadDecisions: settings },
+        ref(workspaceId, sessionId),
+        dialog,
+      );
+      expect(route?.toAgent, dialog.requestId).toBe(true);
+      return route?.agentDecides ? [dialog.requestId] : [];
+    });
   const none = state.leadDecisions;
   const pin = withThreadDecision;
 
-  expect(ids(none, TW, "T")).toEqual(["tg", "rm", "rg", "rc", "ri"]);
-  expect(ids(pin(none, `${TW}:T`, "merge", "lead"), TW, "T")).toEqual(["tg", "rg", "rc", "ri"]);
-  expect(ids(pin(none, `${TW}:T`, "question", "lead"), TW, "T")).toEqual(["tg", "rm", "ri"]);
-  expect(ids(pin(none, `${TW}:R`, "question", "lead"), TW, "T")).toEqual([
-    "tg",
-    "rm",
-    "rg",
-    "rc",
-    "ri",
-  ]);
-
-  const all = ["lm", "lg", "lc", "li", "im", "ig"];
-  expect(ids(none, EW, "W")).toEqual(all);
-  expect(ids(pin(none, `${EW}:W`, "merge", "lead"), EW, "W")).toEqual(["lg", "lc", "li", "ig"]);
-  expect(ids(pin(none, `${EW}:W`, "question", "lead"), EW, "W")).toEqual(["lm", "li", "im"]);
+  expect(decided(none)).toEqual([]);
+  expect(decided(pin(none, `${TW}:T`, "merge", "lead"))).toEqual(["rm"]);
+  expect(decided(pin(none, `${TW}:T`, "question", "lead"))).toEqual(["rg", "rc"]);
+  expect(decided(pin(none, `${TW}:R`, "question", "lead"))).toEqual([]);
+  expect(decided(pin(none, `${EW}:W`, "merge", "lead"))).toEqual(["lm", "im"]);
+  expect(decided(pin(none, `${EW}:W`, "question", "lead"))).toEqual(["lg", "lc", "ig"]);
   let leadOnly = pin(none, `${EW}:L`, "question", "lead");
   leadOnly = pin(leadOnly, `${EW}:L`, "merge", "lead");
-  expect(ids(leadOnly, EW, "W")).toEqual(all);
+  expect(decided(leadOnly)).toEqual([]);
+
+  // A text prompt goes to no agent, whatever the settings.
+  const prompt = cardRoute(
+    { ...state, leadDecisions: pin(none, `${EW}:W`, "question", "lead") },
+    ref(EW, "L"),
+    text("li"),
+  );
+  expect(prompt).toMatchObject({ toAgent: false, agentDecides: false });
 });
 
 test("sub-thread cards are relayed once and answered only from their entry point", async () => {
@@ -303,7 +320,6 @@ test("sub-thread cards are relayed once and answered only from their entry point
   const delivered: { ref: SessionRef; text: string }[] = [];
   const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
   const notes: { ref: SessionRef; customType: string; text: string }[] = [];
-  const recorded: { ref: SessionRef; write: QuestionRecordWrite }[] = [];
   const host: WorkflowOwnerHost = {
     workflows: () => records,
     saveWorkflows: async () => undefined,
@@ -360,9 +376,6 @@ test("sub-thread cards are relayed once and answered only from their entry point
     appendNote: async (to, note) => {
       notes.push({ ref: to, customType: note.customType, text: note.text });
     },
-    appendQuestionRecord: async (to, write) => {
-      recorded.push({ ref: to, write });
-    },
     respond: async (of, response) => {
       responded.push({ ref: of, response });
     },
@@ -370,8 +383,6 @@ test("sub-thread cards are relayed once and answered only from their entry point
   const owner = createWorkflowOwner(host);
   await owner.relayQuestions();
   await owner.relayQuestions();
-  await owner.mirrorQuestions();
-  await owner.mirrorQuestions();
 
   const to = (workspaceId: string, sessionId: string) =>
     delivered.filter(
@@ -385,38 +396,36 @@ test("sub-thread cards are relayed once and answered only from their entry point
   expect(forC1.text).toContain("Answers: Confirm | Decline");
   expect(to(T, "T")).toHaveLength(1);
   expect(to(T, "T")[0]!.text).toContain("s2");
-  expect(to(T, "T")[0]!.text).toContain("Reviewer");
-  expect(delivered).toHaveLength(3);
-  expect(delivered.some((entry) => ["i1", "s3", "m3"].some((id) => entry.text.includes(id)))).toBe(
-    false,
+  expect(to(T, "T")[0]!.text).toContain("This card is shown by the Reviewer thread of this task.");
+  for (const entry of [...to(E, "W"), ...to(T, "T")])
+    expect(entry.text).toContain(
+      "Other questions is set to Lead decides for this thread, so you decide. Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact.",
+    );
+  expect(forS1.text).toContain(
+    "This card is shown by the Implementer thread of subtask TASK-1.2 (Second) of the epic workflow for TASK-1.",
   );
-  for (const entry of delivered) {
-    expect(entry.text).toContain(
-      "Other questions is set to Lead decides for this thread, so you decide.",
-    );
-    expect(entry.text).toContain(
-      "Only when the answer is the user's own to give, ask them first with ask_user and ask_reason, then pass on their answer with decided_by user.",
-    );
-  }
-
-  expect(recorded.map((entry) => [entry.ref.sessionId, entry.write.requestId])).toEqual([
-    ["U", "s3"],
-    ["U", "m3"],
-  ]);
-  for (const entry of recorded) {
-    expect(entry.write).toMatchObject({ from: "Reviewer" });
-    expect(entry.write).not.toHaveProperty("subtask");
-  }
+  // U decides nothing itself: both of its reviewer's cards go to it for the user.
+  expect(to(U, "U")).toHaveLength(2);
+  const forS3 = to(U, "U").find((entry) => entry.text.includes("Question id: s3"))!;
+  expect(forS3.text).toContain(
+    "Other questions is set to Ask me for this thread, so the user decides and you do not. Put it to the user with put_subtask_question_to_user and this question id.",
+  );
+  const forM3 = to(U, "U").find((entry) => entry.text.includes("Question id: m3"))!;
+  expect(forM3.text).toContain("Merge is set to Ask me for this thread");
+  expect(delivered).toHaveLength(5);
+  expect(delivered.some((entry) => entry.text.includes("i1"))).toBe(false);
 
   const W = { workspaceId: E, sessionId: "W" };
   const Tref = { workspaceId: T, sessionId: "T" };
   const Uref = { workspaceId: U, sessionId: "U" };
   expect((await owner.answerQuestion(W, "s2", "Allow once")).answered).toBe(false);
   expect((await owner.answerQuestion(Tref, "s1", "Allow once")).answered).toBe(false);
-  expect((await owner.answerQuestion(Uref, "s3", "Allow once")).answered).toBe(false);
   expect((await owner.answerQuestion(W, "i1", "x")).answered).toBe(false);
-  expect((await owner.answerQuestion(Uref, "m3", "Allow once")).answered).toBe(false);
   const own = { decidedBy: "workflow" as const, reason: "Needed.", cost: "None." };
+  for (const id of ["s3", "m3"])
+    expect(
+      await owner.answerQuestion(Uref, id, "Allow once", { ...own, impact: "It stages." }),
+    ).toMatchObject({ answered: false, reason: expect.stringContaining("is set to Ask me") });
   expect(
     (await owner.answerQuestion(W, "s1", "Allow once", { ...own, impact: " " })).answered,
   ).toBe(false);
@@ -454,13 +463,49 @@ test("sub-thread cards are relayed once and answered only from their entry point
     response: { requestId: "c1", confirmed: true },
   });
 
+  // The task lead puts its reviewer's card to the user, and the pick goes to the reviewer.
+  const put = owner.putQuestion(Uref, {
+    questionId: "s3",
+    question: "May the reviewer stage a file that git ignores?",
+    context: "The review log is ignored by git. The reviewer wants to commit it.",
+    options: [
+      { label: "Allow it once (recommended)", answer: "Allow once" },
+      { label: "Refuse", answer: "Refuse" },
+    ],
+  });
+  expect(put).toMatchObject({
+    put: true,
+    where: "the Reviewer thread of this task",
+    from: "Reviewer",
+    title: expect.stringContaining(
+      'Asked for the Reviewer thread of this task. Its own question: "Allow a forced git command?"',
+    ),
+  });
+  if (!put.put) throw new Error(put.reason);
+  expect(put.passOn).toEqual({ card: "s3", answers: ["Allow once", "Refuse"] });
+  await owner.settleUserCard(
+    Uref,
+    { requestId: "own-s3", options: [...put.labels], passOn: put.passOn },
+    "Allow it once (recommended)",
+  );
+  expect(responded.at(-1)).toEqual({
+    ref: { workspaceId: U, sessionId: "RU" },
+    response: { requestId: "s3", value: "Allow once" },
+  });
+  expect(notes.slice(-2)).toMatchObject([
+    {
+      ref: { workspaceId: U, sessionId: "RU" },
+      customType: "workflow-answer",
+      text: "Decided by the user, passed on by the task lead: Allow once",
+    },
+    {
+      ref: Uref,
+      customType: "workflow-answer",
+      text: expect.stringContaining("Answered a card from the Reviewer thread: Allow a forced"),
+    },
+  ]);
+
   settings = withThreadDecision(settings, `${U}:U`, "merge", "lead");
-  await owner.relayQuestions();
-  await owner.relayQuestions();
-  expect(delivered).toHaveLength(4);
-  expect(to(U, "U")).toHaveLength(1);
-  expect(to(U, "U")[0]!.text).toContain("m3");
-  expect(to(U, "U")[0]!.text).toContain("Otherwise ask the user with ask_user first");
   const fourth = await owner.answerQuestion(Uref, "m3", "Allow once", full);
   const fourthEntry = fourth.answered ? fourth.entry : undefined;
   expect(fourthEntry?.details).toMatchObject({ type: "merge", label: "Merge", decidedBy: "lead" });

@@ -556,3 +556,58 @@ await test("a queue written with a message before the answer still starts the an
   assert.ok(fresh.at(-1)!.includes("The user answered a card"), fresh.at(-1));
   assert.ok(!fresh.some((entry) => entry.includes("rename the flag")));
 });
+
+await test("a card that passes its pick on is shown again with its link, and its pick sends its thread no message", async (t) => {
+  const f = await fixture(t);
+  const first = await f.open();
+  await first.run("first");
+  const link = {
+    aboutThread: ["ws", "lead"],
+    passOn: { card: "q1", answers: ["Postgres", "SQLite"] },
+  };
+  void first
+    .ui()
+    .select("Which database do we keep?", ["Keep Postgres", "Move to SQLite"], {
+      askUser: true,
+      decisionType: "question",
+      ...link,
+    } as ExtensionUIDialogOptions)
+    .catch(() => {});
+  await first.until("the card", () => first.requests().length === 1);
+  const [card] = first.requests() as [HostUiRequest];
+  assert.deepEqual(stripped(card), {
+    kind: "select",
+    title: "Which database do we keep?",
+    options: ["Keep Postgres", "Move to SQLite"],
+    askUser: true,
+    decisionType: "question",
+    ...link,
+  });
+  await f.untilMarks(first.ref, "a mark", (ids) => ids.length === 1);
+  await first.driver.closeSession(first.ref);
+
+  const second = await f.open(first.ref);
+  const requestsBefore = f.modelRequests();
+  await second.driver.restoreQuestions(second.ref, await f.marks(second.ref));
+  await second.until("the card again", () => second.requests().length === 1);
+  assert.deepEqual(stripped(second.requests()[0]!), {
+    kind: "select",
+    title: "Which database do we keep?",
+    options: ["Keep Postgres", "Move to SQLite"],
+    askUser: true,
+    decisionType: "question",
+    ...link,
+    restored: true,
+  });
+  await second.driver.respondToHostUiRequest(second.ref, {
+    requestId: card.requestId,
+    value: "Move to SQLite",
+  });
+  await f.untilMarks(second.ref, "no mark", (ids) => ids.length === 0);
+  const [record] = await second.questions();
+  assert.deepEqual(record?.outcome, { type: "picked", option: "Move to SQLite" });
+  // The app sends the pick to the card it is about. This thread gets no message and starts no run.
+  await sleep(300);
+  assert.deepEqual(second.queue(), []);
+  assert.equal(f.modelRequests(), requestsBefore);
+});

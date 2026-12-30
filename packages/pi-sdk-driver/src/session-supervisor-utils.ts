@@ -5,6 +5,7 @@ import { confirmTabs } from "./confirm-tabs.js";
 import {
   SENT_FROM_CUSTOM_TYPE,
   DECISION_CUSTOM_TYPE,
+  cardLinkOf,
   decisionTypeOf,
   THREAD_MESSAGE_CUSTOM_TYPE,
   readDecisionDetails,
@@ -434,7 +435,7 @@ export function questionOutcome(response: HostUiResponse): QuestionRecordOutcome
   if ("confirmed" in response) {
     return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
   }
-  return { type: "closed" };
+  return response.replied ? { type: "replied" } : { type: "closed" };
 }
 
 export function isQuestionRecordEntry(entry: { readonly type: string }): entry is CustomEntry {
@@ -456,6 +457,7 @@ export function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuest
           options: [...(options as string[])],
           ...(value.askUser === true ? { askUser: true as const } : {}),
           ...decisionTypeOf(value.decisionType),
+          ...cardLinkOf(value),
         }
       : undefined;
   }
@@ -485,7 +487,7 @@ function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | und
   if (value.type === "picked") {
     return typeof value.option === "string" ? { type: "picked", option: value.option } : undefined;
   }
-  return value.type === "closed" ? { type: "closed" } : undefined;
+  return value.type === "closed" || value.type === "replied" ? { type: value.type } : undefined;
 }
 
 export function transcriptFromMessages(
@@ -1244,8 +1246,17 @@ export function askedQuestionOf(
 function normalQuestion(question: QuestionRecordQuestion): QuestionRecordQuestion | undefined {
   const parsed = parseQuestionRecordQuestion(JSON.parse(JSON.stringify(question)));
   if (!parsed) return undefined;
-  const { decisionType: _type, ...rest } = parsed as QuestionRecordQuestion & { askUser?: true };
-  const { askUser: _ask, ...same } = rest as typeof rest & { askUser?: true };
+  const {
+    decisionType: _type,
+    askUser: _ask,
+    aboutThread: _about,
+    passOn: _pass,
+    ...same
+  } = parsed as QuestionRecordQuestion & {
+    askUser?: true;
+    aboutThread?: unknown;
+    passOn?: unknown;
+  };
   return same as QuestionRecordQuestion;
 }
 

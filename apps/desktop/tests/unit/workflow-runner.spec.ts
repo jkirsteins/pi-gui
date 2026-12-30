@@ -20,7 +20,7 @@ import {
   type WorkflowView,
 } from "../../contracts/workflows";
 import { planShape } from "../../contracts/workflow-order";
-import { notificationTarget, threadCards } from "../../contracts/workflow-cards";
+import { cardRoute, notificationTarget, threadCards } from "../../contracts/workflow-cards";
 import {
   createWorkflowOwner,
   type WorkflowOwnerHost,
@@ -373,8 +373,14 @@ test("a lead belongs to its workflow before its first run", async () => {
     },
   };
   expect(threadCards(state, ref("lead-1"))).toEqual([]);
-  expect(threadCards(state, ref("wf")).map((card) => card.owner)).toEqual([ref("lead-1")]);
-  expect(notificationTarget(state, ref("lead-1"), confirm)).toEqual(ref("wf"));
+  expect(cardRoute(state, ref("lead-1"), confirm)).toMatchObject({
+    entry: ref("wf"),
+    toAgent: true,
+    agentDecides: false,
+    subtask: { taskId: "TASK-1.2" },
+  });
+  expect(threadCards(state, ref("wf"))).toEqual([]);
+  expect(notificationTarget(state, ref("lead-1"), confirm)).toBeUndefined();
 });
 
 test("a hung remote fails the subtask instead of hanging", async () => {

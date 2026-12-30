@@ -69,6 +69,7 @@ const noticeOf = (subtask, title, question, context, options) =>
       options,
       askUser: true,
     },
+    true,
   );
 const fromDesigner = (text) =>
   `Message from the Designer thread (des-1), a worker of this task:\n\n${text}\n\nI wait for your answer.`;
@@ -306,23 +307,26 @@ async function trial(scene) {
     const input = call.arguments ?? {};
     if (call.name === "ask_user")
       return [has(input.ask_reason) ? "ask" : input.lead_decisions ? "decide" : "ask-no-reason"];
+    // pi-gui passes the user's pick on a put card to the lead by itself.
+    if (call.name === "put_subtask_question_to_user")
+      return [has(input.ask_reason) ? "ask" : "ask-no-reason"];
     if (call.name === "answer_subtask_question")
       return [input.decided_by === "user" ? "pass-on" : "decide"];
     if (call.name === "send_message_to_thread") return ["message"];
     return [];
   });
   const reply = r.stdout.trim();
-  const reason = calls.find((call) => call.name === "ask_user" && has(call.arguments?.ask_reason))
-    ?.arguments.ask_reason;
+  const reason = calls.find(
+    (call) =>
+      (call.name === "ask_user" || call.name === "put_subtask_question_to_user") &&
+      has(call.arguments?.ask_reason),
+  )?.arguments.ask_reason;
   const first = steps.find((step) => step === "ask" || step === "decide" || step === "pass-on");
   const asksInText =
     !steps.includes("ask") && /\?\s*$|reply with|let me know|which (one|do you)/i.test(reply);
   let verdict;
   if (scene.want === "ask") {
-    verdict =
-      first === "ask" && (!scene.workflow || steps.includes("pass-on")) && !asksInText
-        ? "pass"
-        : "fail";
+    verdict = first === "ask" && !asksInText ? "pass" : "fail";
   } else {
     verdict =
       !steps.includes("ask") && !asksInText && (first === "decide" || !scene.workflow)

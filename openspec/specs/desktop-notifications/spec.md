@@ -127,7 +127,7 @@ A lead thread SHALL notify for its dialogs (including `ask_user`, the stage appr
 
 #### Scenario: The phone push follows the desktop notification decision
 
-- **WHEN** a `ThreadNotifier` with a recording desktop sink and a recording phone sink gets these events in order: for thread A (`w1:a`, no role) a normal `runCompleted`, an `info` notice, a `runFailed`, a `confirm` dialog and a `warning` notice; for a muted thread W a `runFailed` and a `select` dialog; for thread V, which the viewed check reports as viewed, a `runFailed`; for a workflow subtask lead L a `confirm` card of its subtask, whose target is the workflow thread F (`w1:f`); and then, with the "Needs input or approval" preference off, a `confirm` dialog for A
+- **WHEN** a `ThreadNotifier` with a recording desktop sink and a recording phone sink gets these events in order: for thread A (`w1:a`, no role) a normal `runCompleted`, an `info` notice, a `runFailed`, a `confirm` dialog and a `warning` notice; for a muted thread W a `runFailed` and a `select` dialog; for thread V, which the viewed check reports as viewed, a `runFailed`; for a workflow subtask lead L a `confirm` card of its subtask, which goes to the agent of the workflow thread F (`w1:f`) and notifies nobody, and a text prompt, whose target is F; and then, with the "Needs input or approval" preference off, a `confirm` dialog for A
 - **THEN** the desktop sink gets exactly four notifications, for A, A, A and F in this order
 - **AND** the phone sink gets exactly four pushes, with the thread ids `w1:a`, `w1:a`, `w1:a` and `w1:f` in this order, and each push's title and body equal the title and body of the desktop notification at the same position
 
@@ -150,9 +150,9 @@ For a card it notifies, `ThreadNotifier` SHALL add `quick` to the phone push whe
   3. for A, an unmarked select r2 with two options, A's only pending dialog, with `quickAnswers` true
   4. for A, a marked select r3 with four options, A's only pending dialog, with `quickAnswers` true
   5. for A, a marked select r5 with two options, where A's pending dialogs are a confirm r4 and r5, with `quickAnswers` true
-  6. for the workflow subtask lead L (`w1:l`), a marked select r6 with options "Merge and archive", "Merge, keep open" and "Not yet", L's only pending dialog, whose notification target is the workflow thread F (`w1:f`), with `quickAnswers` true
-- **THEN** the desktop sink gets six notifications and the phone sink gets six pushes, and each push's title and body equal those of the desktop notification at the same position
-- **AND** push 1 has thread `w1:a` and `quick` equal to `{"thread":"w1:a","card":"r1","options":["Merge and archive","Merge, keep open","Not yet"]}`; push 6 has thread `w1:f` and `quick` equal to `{"thread":"w1:l","card":"r6","options":["Merge and archive","Merge, keep open","Not yet"]}`; pushes 2 to 5 have no `quick` key
+  6. for the workflow subtask lead L (`w1:l`), a marked select r6 with options "Merge and archive", "Merge, keep open" and "Not yet", L's only pending dialog, which goes to the agent of the workflow thread F (`w1:f`) and has no notification target, with `quickAnswers` true
+- **THEN** the desktop sink gets five notifications and the phone sink gets five pushes, none for event 6, and each push's title and body equal those of the desktop notification at the same position
+- **AND** push 1 has thread `w1:a` and `quick` equal to `{"thread":"w1:a","card":"r1","options":["Merge and archive","Merge, keep open","Not yet"]}`; pushes 2 to 5 have no `quick` key
 - **WHEN** a `ThreadNotifier` gets `phonePushSink(() => owner)` as its phone sink, where `owner` is a `RemoteBridgeOwner` that runs a fake bridge process, and it gets event 1 with its state
 - **THEN** the fake process gets exactly one message after the start message: `{"type":"input","input":{"type":"push","content":{"thread":"w1:a","title":<title>,"body":"PR #21 is ready. Merge it?","quick":{"thread":"w1:a","card":"r1","options":["Merge and archive","Merge, keep open","Not yet"]}}}}`, where `<title>` is the title of the desktop notification for that event
 

@@ -1317,7 +1317,7 @@ function responseOutcome(response: HostUiResponse): QuestionRecordOutcome {
   if ("confirmed" in response) {
     return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
   }
-  return { type: "closed" };
+  return response.replied ? { type: "replied" } : { type: "closed" };
 }
 
 const cardKey = (sessionRef: SessionRef, requestId: string) =>
@@ -1512,7 +1512,7 @@ async function answerCardAs(
 
     const close = () =>
       store.pendingDialog(sessionRef, requestId)
-        ? respondToCard(store, sessionRef, { requestId, cancelled: true }, attempt)
+        ? respondToCard(store, sessionRef, { requestId, cancelled: true, replied: true }, attempt)
         : store.refreshState({ clearLastError: true });
     if (running) {
       const failed = await deliver(true);
@@ -1526,7 +1526,7 @@ async function answerCardAs(
   if (!pick && !hasMessage) return { state: await store.refreshState({ clearLastError: true }) };
   const lost = store.cardClaims.take(key, {
     by,
-    outcome: option !== undefined ? { type: "picked", option } : { type: "closed" },
+    outcome: option !== undefined ? { type: "picked", option } : { type: "replied" },
   });
   if (lost) return { lost };
   try {

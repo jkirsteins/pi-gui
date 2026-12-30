@@ -116,7 +116,10 @@ test("the phone push follows the desktop notification decision", () => {
   emit(runFailed(W), state);
   emit(hostUi(W, select("s1")), state);
   emit(runFailed(V), state);
+  // A lead's confirmation goes to the workflow thread's agent, so nobody is notified. Its text
+  // prompt is the user's, and names the workflow thread.
   emit(hostUi(L, confirm("c2")), state);
+  emit(hostUi(L, { kind: "input", requestId: "i1", title: "Name it" }), state);
   const off: DesktopAppState = {
     ...state,
     notificationPreferences: { ...state.notificationPreferences, attentionNeeded: false },
@@ -252,16 +255,15 @@ test("the phone push carries the quick answer exactly when the sidebar rule give
   emit(hostUi(L, r6), stateWithDialogs(base, L, [r6], true));
   stop();
 
-  expect(desktop).toHaveLength(6);
-  expect(phone).toHaveLength(6);
+  // r6 is a lead's card: it goes to the workflow thread's agent, so it pushes nothing.
+  expect(desktop).toHaveLength(5);
+  expect(phone).toHaveLength(5);
   expect(phone.map(({ title, body }) => ({ title, body }))).toEqual(
     desktop.map(({ title, body }) => ({ title, body })),
   );
   expect(phone[0]?.thread).toBe("w1:a");
   expect(phone[0]?.quick).toEqual({ thread: "w1:a", card: "r1", options: MERGE_OPTIONS });
-  expect(phone[5]?.thread).toBe("w1:f");
-  expect(phone[5]?.quick).toEqual({ thread: "w1:l", card: "r6", options: MERGE_OPTIONS });
-  for (const push of phone.slice(1, 5)) expect("quick" in push).toBe(false);
+  for (const push of phone.slice(1)) expect("quick" in push).toBe(false);
 
   const posts: unknown[] = [];
   const owner = new RemoteBridgeOwner({
