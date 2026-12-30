@@ -30,7 +30,7 @@ In each group, write the test first and see it fail. The names of the tests are 
 ## 6. The phone's screen (Decisions 6 and 7)
 
 - [x] 6.1 Extend `crates/pi-remote-node/examples/fake_desktop.rs`. Write `testARowPausesAndResumes` and `testPausingAndDiskPausedThreadsShowTheirMarks` in `FakeDesktopTests.swift`. Read the title as `testTheSubtitleShowsTheMark` does. Drag by coordinates for the full swipe, from 10 points inside the row to its other edge.
-- [ ] 6.2 Implement Decision 6. Run both scenarios, all of `FakeDesktopTests`, and `node apps/ios/scripts/ios.mjs lint`. Look at screenshots of the paused, pausing and swiped row in light and dark mode, and at the largest text size.
+- [x] 6.2 Implement Decision 6. Run both scenarios, all of `FakeDesktopTests`, and `node apps/ios/scripts/ios.mjs lint`. Look at screenshots of the paused, pausing and swiped row in light and dark mode, and at the largest text size.
 
 ## 7. Finish
 
