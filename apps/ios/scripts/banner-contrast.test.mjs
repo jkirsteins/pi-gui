@@ -54,9 +54,7 @@ test("the list status colours are readable", () => {
   const mapping = /private var color: Color \{\s*switch banner\.tone \{([^}]*)\}/.exec(source);
   assert.ok(mapping, "ListStatus.swift maps the banner tone to a colour");
   const colors = {};
-  for (const [, tones, name] of mapping[1].matchAll(
-    /case ([.\w, ]+): Theme\.Palette\.(\w+)/g,
-  )) {
+  for (const [, tones, name] of mapping[1].matchAll(/case ([.\w, ]+): Theme\.Palette\.(\w+)/g)) {
     for (const tone of tones.split(",")) colors[tone.trim().slice(1)] = name;
   }
   assert.deepEqual(Object.keys(colors).sort(), ["error", "good", "neutral", "warning"]);
