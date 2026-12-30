@@ -1,0 +1,44 @@
+## 0. Start
+
+- [ ] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once. Read `design.md` and use its names. Open a draft pull request with `--base jk` at the first push. Commit and push after every group.
+
+## 1. The core
+
+- [ ] 1.1 In `crates/pi-remote-core/tests/new_thread.rs`, write `the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order` from its scenario. See it fail.
+- [ ] 1.2 Implement Decisions 1 and 2 in `app.rs`, `header.rs` and `view.rs`. Run `node scripts/check-cargo-test.mjs pi-remote-core new_thread the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order`.
+- [ ] 1.3 Run `node scripts/check-cargo-test.mjs pi-remote-core project_header plus_chooses_its_project_for_the_new_thread_sheet` and `cargo test --locked -p pi-remote-core`. No existing test may need a change.
+
+## 2. The sheet
+
+- [ ] 2.1 Extend `crates/pi-remote-node/examples/fake_desktop.rs` as Decision 4 says. The present `FakeDesktopTests` must pass unchanged.
+- [ ] 2.2 In `apps/ios/PiUITests/FakeDesktopTests.swift`, write `testTheProjectMenuPicksAProjectAndOpensNewProject` and `testTheProjectMenuIsOnePlainListWithThreeProjects` from their scenarios. Find project entries by label. Compare the labels of all buttons and titles in the menu, sorted by vertical position, with the full expected list. See both fail.
+- [ ] 2.3 Implement Decision 3 in `NewThreadSheet.swift` and `Theme.swift`. Keep `Theme.Icon.chosen`; the New project form uses it. Run `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testTheProjectMenuPicksAProjectAndOpensNewProject` and `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testTheProjectMenuIsOnePlainListWithThreeProjects`.
+- [ ] 2.4 Update `apps/ios/scripts/new-project-sheet.test.mjs` to its changed scenario: the entry no longer needs the accent color or a place after a `ForEach`. Run `node apps/ios/scripts/ios.mjs build && node --test --test-name-pattern "new project sheet" apps/ios/scripts/new-project-sheet.test.mjs`.
+- [ ] 2.5 Look at a simulator screenshot of the sheet and of the open menu, in light and dark, and put them in the pull request.
+
+## 3. Finish
+
+- [ ] 3.1 Run every command under Scenario checks, `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`. Review the diff for unused code. Commit and push.
+
+## Scenario checks
+
+### remote-client-core
+
+#### The New thread sheet lists recent projects first
+
+- Recent projects come first and stay still while the sheet is open: `node scripts/check-cargo-test.mjs pi-remote-core new_thread the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order`
+
+#### "+" opens the New thread sheet with its project chosen
+
+- "+" chooses its project for the New thread sheet: `node scripts/check-cargo-test.mjs pi-remote-core project_header plus_chooses_its_project_for_the_new_thread_sheet`
+
+### ios-app
+
+#### The New thread sheet picks the project from a menu
+
+- The user picks a project in the menu and starts a thread in it: `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testTheProjectMenuPicksAProjectAndOpensNewProject`
+- With three projects the menu is one plain list: `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testTheProjectMenuIsOnePlainListWithThreeProjects`
+
+#### The New thread sheet has a New project row that opens the New project form
+
+- The sheet's source has the New project row and the form wired to the core: `node apps/ios/scripts/ios.mjs build && node --test --test-name-pattern "new project sheet" apps/ios/scripts/new-project-sheet.test.mjs`
