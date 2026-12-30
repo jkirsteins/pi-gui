@@ -17,7 +17,7 @@ When any thread nested under a row (at any depth) has a question open for the us
 
 ### Requirement: Status marks follow a fixed priority
 
-A row SHALL show one status mark, first match wins: question ("waiting"), own pause, own run, own gate wait, "[Ready]", nested run, nested gate wait, own CI ("ci"), own sleep ("sleeping"), nested CI, nested sleep, own failure, own unseen, else "none". "[Done]", "[Merged]" and "[Closed]" rows skip "waiting". Nested failed or unseen states SHALL NOT roll up. No other row element SHALL show a status spinner or dot.
+A row SHALL show one status mark, first match wins: question ("waiting"), own pause, own stall ("stalled"), nested stall, own run, own gate wait, "[Ready]", nested run, nested gate wait, own CI ("ci"), own sleep ("sleeping"), nested CI, nested sleep, own failure, own unseen, else "none". "[Done]", "[Merged]" and "[Closed]" rows skip "waiting" and "stalled". Nested failed or unseen states SHALL NOT roll up. No other row element SHALL show a status spinner or dot.
 
 #### Scenario: Priority between own and nested states
 
@@ -39,6 +39,11 @@ A row SHALL show one status mark, first match wins: question ("waiting"), own pa
 - **WHEN** the desktop app shows an idle parent thread with a nested child, the parent's children are collapsed, and the child is running
 - **THEN** the parent row contains exactly one `.session-row__status` element in total
 - **AND** the parent row contains no `.session-row__workers` element
+
+#### Scenario: A stalled task shows above running work
+
+- **WHEN** the status logic is given: a stalled running thread; an idle parent with a stalled child; a running parent with a stalled child; a stalled thread with an open question; a stalled paused thread; a stalled "[Done] Ship it" thread
+- **THEN** their indicators are, in order: "stalled", "stalled", "stalled", "waiting", "user-paused", "none"
 
 ### Requirement: A row's running spinner rolls up from nested threads
 
