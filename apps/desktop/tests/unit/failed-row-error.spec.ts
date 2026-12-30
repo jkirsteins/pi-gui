@@ -10,6 +10,13 @@ const load = <T>(path: string) =>
 
 const ref = { workspaceId: "w", sessionId: "s" };
 
+interface State {
+  unsentMessagesBySession: Map<string, unknown[]>;
+  sessionErrorsBySession: Map<string, { message: string }>;
+  transcriptCache: Map<string, { label?: string }[]>;
+  liveStatusBySession: Map<string, string>;
+}
+
 interface Store {
   state: { lastError?: string };
   handleSessionEvent(event: unknown): Promise<void>;
@@ -20,7 +27,7 @@ async function failRun(unsentMessageId: string | undefined) {
   const { DesktopAppStore } = await load<{ DesktopAppStore: { prototype: object } }>(
     "application/app-store.ts",
   );
-  const { SessionStateMap } = await load<{ SessionStateMap: new () => any }>(
+  const { SessionStateMap } = await load<{ SessionStateMap: new () => State }>(
     "conversation/session-state-map.ts",
   );
   const sessionState = new SessionStateMap();
@@ -65,9 +72,7 @@ async function failRun(unsentMessageId: string | undefined) {
   return {
     lastError: store.state.lastError,
     threadError: sessionState.sessionErrorsBySession.get("w:s")?.message,
-    items: (sessionState.transcriptCache.get("w:s") ?? []).map(
-      (item: { label?: string }) => item.label,
-    ),
+    items: (sessionState.transcriptCache.get("w:s") ?? []).map((item) => item.label),
     status: sessionState.liveStatusBySession.get("w:s"),
     ended,
   };
