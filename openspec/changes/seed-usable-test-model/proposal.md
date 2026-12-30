@@ -7,6 +7,7 @@ The user also wants a lean, high-quality test code base. Five of the send tests 
 ## What Changes
 
 - The shared setup defines the GPT-5 model it names, so a test does not depend on pi's current model list.
+- `sidebar-model-mark` "a child thread's mark follows a model change" brings its own model list and needs GPT-5. It now defines GPT-5 in that list.
 - Five redundant send tests are removed. What only they checked moves into tests that stay:
   - "a held send shows progress and a second send runs nothing" also tries a typed `/tree` command and the slash menu.
   - "an older failed send and a newer rejected send" also checks the error text without Electron's prefix, and the Dismiss button.
@@ -31,4 +32,5 @@ Not in this change: app code, CI workflows, packaged-app tests, and core tests t
 - `apps/desktop/tests/helpers/electron-app.ts`
 - `apps/desktop/tests/core/composer-responsive-actions.spec.ts`
 - `apps/desktop/tests/core/stop-running-prompt.spec.ts`
-- Open pull request #311 (TASK-473.22) also changes `composer-responsive-actions.spec.ts` and `extension-draft-actions.spec.ts`, and calls `seedGpt5Model` itself. That call stays valid.
+- `apps/desktop/tests/core/sidebar-model-mark.spec.ts`
+- Pull request #311 (TASK-473.22) is merged and part of this branch. Its own `seedGpt5Model` calls stay valid.
