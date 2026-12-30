@@ -660,6 +660,8 @@ test("the workflow thread is told once when no subtask is left to run", async ()
   const deliver: WorkflowOwnerHost["deliver"] = async (to, text, sender) => {
     if (to.sessionId === "wf") messages.push({ text, sender });
   };
+  let busy = false;
+  const isRunning: WorkflowOwnerHost["isRunning"] = (ref) => busy && ref.sessionId === "wf";
   const last = started("TASK-1.5", 4, { stage: "build" });
   const first = fakeHost(
     [
@@ -671,7 +673,7 @@ test("the workflow thread is told once when no subtask is left to run", async ()
       ]),
     ],
     project,
-    { deliver, archiveLead: async () => undefined },
+    { deliver, isRunning, archiveLead: async () => undefined },
   );
   const owner = createWorkflowOwner(first.host);
 
@@ -680,7 +682,7 @@ test("the workflow thread is told once when no subtask is left to run", async ()
   expect(messages).toEqual([]);
   expect(first.state.workflows[0]!.toldNothingLeft).toBeUndefined();
 
-  // Its lead ends merged, but one subtask that ended without a merge still waits for a decision.
+  // Its lead ends merged. One subtask ended without a merge, so the first pass only notes it.
   writeFileSync(
     join(last.lead!.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
     JSON.stringify({ stage: "done" }),
@@ -694,12 +696,19 @@ test("the workflow thread is told once when no subtask is left to run", async ()
   ]);
   expect(messages).toEqual([]);
 
-  // The thread skips it: now the thread is told, with what the plan shows and no verdict.
-  await skipNow(owner, first.state.workflows[0]!.nodes, "TASK-1.4");
+  // While the workflow thread runs, nothing is sent and nothing is marked.
+  busy = true;
+  await owner.tick();
+  expect(messages).toEqual([]);
+  expect(first.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+
+  // The thread is idle: it is told, with what the plan shows and no verdict.
+  busy = false;
   await owner.tick();
   expect(messages).toHaveLength(1);
   expect(messages[0]!.text.split("\n")).toEqual([
-    "No subtask of the epic workflow for TASK-1 is left to run: 2 merged, 2 skipped.",
+    "No subtask of the epic workflow for TASK-1 is left to run: 2 merged, 1 skipped, 1 ended without a merge (TASK-1.4).",
+    "A subtask that ended without a merge is still open in the plan. Find out for each one whether its work is still wanted. When the user put it off and did not drop it, ask them. Skip it with update_epic_plan only when its work is not wanted.",
     "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
     "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
   ]);
@@ -707,10 +716,16 @@ test("the workflow thread is told once when no subtask is left to run", async ()
   expect(first.state.workflows[0]!.toldNothingLeft).toBe(true);
   expect(owner.views()[0]).not.toHaveProperty("toldNothingLeft");
 
+  // The thread skips the open subtask: still nothing left to run, so nothing more is said.
+  await skipNow(owner, first.state.workflows[0]!.nodes, "TASK-1.4");
+  await owner.tick();
+  expect(messages).toHaveLength(1);
+
   // Later passes, and a new owner after a restart, say nothing more.
   await owner.tick();
   const second = fakeHost(structuredClone(first.state.workflows), project, { deliver });
   const again = createWorkflowOwner(second.host);
+  await again.tick();
   await again.tick();
   expect(messages).toHaveLength(1);
 
@@ -727,9 +742,14 @@ test("the workflow thread is told once when no subtask is left to run", async ()
     join(retried.lead!.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
     JSON.stringify({ stage: "done" }),
   );
+  // Every subtask is merged or skipped: no pass is waited.
   await again.tick();
   expect(messages).toHaveLength(2);
-  expect(messages[1]!.text).toContain("3 merged, 1 skipped.");
+  expect(messages[1]!.text.split("\n")).toEqual([
+    "No subtask of the epic workflow for TASK-1 is left to run: 3 merged, 1 skipped.",
+    "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
+    "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
+  ]);
 });
 
 test("an archived or ended workflow thread is not told that nothing is left to run", async () => {

@@ -4982,14 +4982,21 @@ export class DesktopAppStore {
         sessionId: this.state.selectedSessionId,
       };
       const catalogRead = ++this.catalogReadCount;
-      const [workspacesSnapshot, sessionsSnapshot] = await Promise.all([
+      const [listedWorkspaces, sessionsSnapshot] = await Promise.all([
         this.driver.listWorkspaces(),
         this.driver.listSessions(),
       ]);
       if (options.startupSelection) await this.holdStartupRefresh?.();
       const worktreeEntries = options.refreshWorktrees
-        ? await this.workspaceOwner.syncAndListWorktrees(workspacesSnapshot.workspaces)
+        ? await this.workspaceOwner.syncAndListWorktrees(listedWorkspaces.workspaces)
         : (await this.catalogStore.worktrees.listWorktrees()).worktrees;
+      const tied = await this.workspaceOwner
+        .tieUnlistedWorktreeEntries(listedWorkspaces.workspaces, worktreeEntries)
+        .catch((error: unknown) => {
+          console.warn("[app-store] tying unlisted worktree entries failed", error);
+          return false;
+        });
+      const workspacesSnapshot = tied ? await this.driver.listWorkspaces() : listedWorkspaces;
 
       await this.pruneStaleSessionSubscriptions(sessionsSnapshot.sessions, catalogRead);
 
