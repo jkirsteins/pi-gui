@@ -22,13 +22,18 @@ const withoutTries = (state: TaskState | undefined) => {
 };
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
-type SelectOptions = { signal?: AbortSignal; quickAnswer?: boolean; onNote?: (n: string) => void };
+type SelectOptions = {
+  signal?: AbortSignal;
+  quickAnswer?: boolean;
+  onNote?: (n: string) => void;
+  onAgentAnswer?: () => void;
+};
 
 interface SelectCall {
   title: string;
   options: string[];
   opts: SelectOptions | undefined;
-  answer: (choice: string | undefined, note?: string) => void;
+  answer: (choice: string | undefined, note?: string, byAgent?: boolean) => void;
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -151,8 +156,9 @@ async function setUp(
             title,
             options: opts,
             opts: dialog,
-            answer: (choice, note) => {
+            answer: (choice, note, byAgent) => {
               if (note) dialog?.onNote?.(note);
+              if (byAgent) dialog?.onAgentAnswer?.();
               resolve(choice);
             },
           };
@@ -380,35 +386,30 @@ test("a merge choice on the merge card approves Done only for its pull request",
   }
 });
 
-test("a workflow lead's automatic merge approves Done and its other endings ask for Mark done", async () => {
+test("a subtask lead's Done follows from the user's merge choice, not from the workflow lead's", async () => {
   const flags = { "pi-gui-workflow-lead": "wf-1" };
-  const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
-  const automatic = await setUp({
-    flags,
-    reply: prJson("OPEN", 21, { statusCheckRollup: [passed] }),
-    reviewLog: "- [x] BLOCKING: fixed\n",
-  });
-  try {
-    await automatic.fire("agent_settled");
-    assert.equal(automatic.sent.length, 1);
-    assert.equal(automatic.sent[0]?.message.customType, "merge-queued");
-    assert.deepEqual(readState(automatic.wt)?.mergeApproval, { pr: 21, archive: false });
-    automatic.setGh(prJson("MERGED", 21));
-    await automatic.call({ stage: "done", summary: "Ships it." });
-    assert.equal(automatic.selects.length, 0);
-    assert.equal(readState(automatic.wt)?.stage, "done");
-    await automatic.fire("agent_settled");
-    assert.equal(automatic.archives().length, 0);
-  } finally {
-    automatic.restore();
+  for (const byAgent of [false, true]) {
+    const t = await setUp({ flags, reply: prJson("OPEN", 21), answerDone: "Mark done" });
+    try {
+      await t.fire("agent_settled");
+      assert.equal(t.selects.length, 1);
+      t.selects[0]?.answer("Merge and archive", undefined, byAgent);
+      await tick();
+      t.setGh(prJson("MERGED", 21));
+      await t.call({ stage: "done", summary: "Ships it." });
+      await t.fire("agent_settled");
+      if (byAgent) {
+        assert.equal(t.selects.length, 2);
+        assert.deepEqual(t.selects[1]?.options, ["Mark done"]);
+      } else assert.equal(t.selects.length, 1, "no card after the merge card");
+      assert.equal(readState(t.wt)?.stage, "done");
+      assert.equal(t.archives().length, 0);
+    } finally {
+      t.restore();
+    }
   }
 
-  const other = await setUp({
-    flags,
-    stage: "build",
-    reply: "none",
-    answerDone: "Mark done",
-  });
+  const other = await setUp({ flags, stage: "build", reply: "none", answerDone: "Mark done" });
   try {
     await other.call({
       stage: "done",
@@ -574,28 +575,35 @@ test("a lead-decided merge puts its merge line in the first Done card", async ()
 });
 
 test("a workflow merge sends one merge notice", async () => {
-  const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
   const t = await setUp({
     flags: { "pi-gui-workflow-lead": "wf-1" },
-    reply: prJson("OPEN", 21, { statusCheckRollup: [passed] }),
-    reviewLog: "- [x] BLOCKING: fixed\n",
+    reply: prJson("OPEN", 21),
+    answerDone: undefined,
   });
   try {
     await t.fire("agent_settled");
-    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
+    t.selects[0]?.answer("Merge, keep open", undefined, true);
+    await tick();
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false, by: "agent" });
     assert.equal(mergeNotices(t).length, 0);
     t.setGh(prJson("MERGED", 21));
     await t.call({ stage: "done", summary: "Ships it." });
-    assert.equal(t.selects.length, 0);
+    assert.equal(mergeNotices(t).length, 1, "before the first Done card is answered");
+    await t.call({ stage: "done", summary: "Ships it." });
     assert.deepEqual(
       mergeNotices(t).map((entry) => entry.data),
       [
         {
           sessionId: "s",
-          body: "PR #21 merged into main on the workflow's standing approval. Ships it.",
+          body: "PR #21 merged into main by the workflow lead's decision. Ships it.",
         },
       ],
     );
+    assert.equal(t.selects.length, 3);
+    for (const card of t.selects.slice(1)) {
+      assert.equal(card.title.split("\n")[0], "PR #21 merged. Mark ship it done?");
+      assert.equal((card.opts as { alwaysNotify?: boolean }).alwaysNotify, undefined);
+    }
   } finally {
     t.restore();
   }

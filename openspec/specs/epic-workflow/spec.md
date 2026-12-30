@@ -58,7 +58,7 @@ The runner SHALL start each subtask as a thread with no parent thread in a new w
 
 ### Requirement: The workflow board shows each subtask's state
 
-The board SHALL show one row per subtask: a status icon, backlog ID, title and status text. The text SHALL be "Done" (merged), "Failed", "Needs you" (its lead has an open card for the user: any open card that does not go to the workflow lead by the workflow thread's saved settings), "Running", "Ready - queued" (not started, every dependency merged), or "Waiting on <IDs>" naming only direct unmerged blockers not named in its step header ("Waiting" when none remain). A subtask not started whose dependencies failed SHALL read "Blocked: <IDs> ended without a merge". Rows and icons SHALL carry the status. Clicking a started subtask's row SHALL open its lead thread.
+The board SHALL show one row per subtask: a status icon, backlog ID, title and status text. The text SHALL be "Done" (merged), "Failed", "Needs you" (its lead has an open card for the user: any open card that does not go to the workflow lead by the workflow thread's saved settings), "Running" (or its lead's progress, below), "Ready - queued" (not started, every dependency merged), or "Waiting on <IDs>" naming only direct unmerged blockers not named in its step header ("Waiting" when none remain). A subtask not started whose dependencies failed SHALL read "Blocked: <IDs> ended without a merge". Rows and icons SHALL carry the status. Clicking a started subtask's row SHALL open its lead thread.
 
 #### Scenario: Board statuses
 
@@ -282,13 +282,13 @@ A workflow lead's thread SHALL show no question card and SHALL have the waiting 
 
 ### Requirement: A workflow lead follows the workflow's rules
 
-pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's other flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and, in Task state, the workflow thread's id: decisions go to `ask_user`; the workflow's answer counts as the user's; its cards are answered in the workflow thread; merges go through the merge queue on a standing approval; blocked merges and ejects go to the workflow.
+pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's other flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and, in Task state, the workflow thread's id. The section SHALL say: decisions go to `ask_user`; all cards, the merge card included, are answered in the workflow thread, and those answers count as the user's; blocked merges and ejects go to the workflow.
 
 #### Scenario: A workflow lead gets the workflow rules, and other leads do not
 
 - **WHEN** the lifecycle plugin runs a lead at stage discuss once with the flag `pi-gui-workflow-lead` set to "wf-1" and once without it, and in each run the lead's run starts and the lead calls `ask_user` with the question "Which way?" and a fake card that answers "Lazy picker"
-- **THEN** with the flag, the system prompt contains the heading "You lead a subtask of an epic workflow", the texts "counts as the user's answer", "standing approval to merge", "merge queue" and "send_message_to_thread", and the Task state message contains the line "- Workflow thread: session id wf-1"; and the `ask_user` reply is `The workflow thread answered "Which way?" with: Lazy picker. For this task this counts as the user's answer.`
-- **AND** with the flag, the system prompt does not contain "merge-approved"
+- **THEN** with the flag, the system prompt contains the heading "You lead a subtask of an epic workflow", the texts "counts as the user's answer", "Your merge card is one of these cards", "merge queue" and "send_message_to_thread", and the Task state message contains the line "- Workflow thread: session id wf-1"; and the `ask_user` reply is `The workflow thread answered "Which way?" with: Lazy picker. For this task this counts as the user's answer.`
+- **AND** with the flag, the system prompt contains neither "merge-approved" nor "standing approval"
 - **AND** without the flag, neither the system prompt nor the Task state message contains "You lead a subtask of an epic workflow" or "Workflow thread: session id", and the reply is `The user answered "Which way?" with: Lazy picker`
 - **AND** in both runs the card's options include `askUser: true`
 
@@ -515,24 +515,6 @@ The archive SHALL NOT change a subtask's status. A closed subtask SHALL stay "Fa
 - **WHEN** the lifecycle prompt `plugins/lifecycle/prompts/workflow-lead.md` is read
 - **THEN** it contains "pi-gui archives this thread and its workers when the task ends, whatever the outcome." and does not contain "ends merged or completed"
 
-### Requirement: A workflow lead's open pull request joins the merge queue without a card
-
-For a lead with the flag `pi-gui-workflow-lead`, starting the workflow SHALL be the standing approval to merge. When its run settles at monitor with a pull request that is open and not a draft and no open blocking finding, whatever its checks say, the plugin SHALL record a merge approval without archive, emit one `pi-gui:merge-queue-join`, send one displayed `merge-queued` message with no turn, and show no card. Otherwise, or after the user removed it from the queue, it SHALL do none of these. Other leads follow the merge card rules.
-
-#### Scenario: A workflow lead's open pull request joins the merge queue with no card, and one with an open blocking finding does not
-
-- **WHEN** the lifecycle plugin runs leads at stage monitor whose fake `gh` reports PR #21: a lead with the flag `pi-gui-workflow-lead`, the pull request open, not a draft, mergeable, with one passed check, and a review log whose only finding is closed, whose run settles twice, and once more after its session is reopened; the same with one failed check; the same with one check still in progress; the same with an open `- [ ] BLOCKING:` finding in the review log; and a lead without the flag with the ready pull request
-- **THEN** the first lead's task state records a merge approval for 21 without archive, `pi-gui:merge-queue-join` was emitted exactly once for it with `pr` 21, it got exactly one `merge-queued` message, displayed, not starting a turn and containing "PR #21", and it got no card and no `merge-approved` message
-- **AND** the leads with the failed check and the check in progress each got exactly one `merge-queued` message, one join and no card
-- **AND** the lead with the open finding got no message, no join and no card
-- **AND** the lead without the flag got the card "PR #21 is ready. Merge it?", no message and no join
-
-#### Scenario: A workflow lead's open pull request joins the merge queue before its checks pass
-
-- **WHEN** a lead with the flag `pi-gui-workflow-lead` settles twice at monitor while its fake `gh` reports PR #21 open, not a draft, with one check in progress; and another such lead settles while its pull request is a draft
-- **THEN** the first emitted `pi-gui:merge-queue-join` exactly once and its task state records a merge approval for 21 without archive
-- **AND** the second emitted no join and records no merge approval
-
 ### Requirement: A lifecycle thread confirms an understanding before the plan card
 
 Where the task lifecycle is active, the lifecycle plugin SHALL block `propose_epic_plan` while the task state has no `understanding`. The reason SHALL say to confirm one first with `set_stage` and `stage: "discuss"`. A blocked call shows no card and stores nothing. Outside the lifecycle, or with an `understanding`, the call SHALL NOT be blocked.
@@ -739,3 +721,98 @@ pi-gui SHALL add a "workflow agent" section to the system prompt of every run of
 - **AND** the second contain "- You decide these types: Other questions. Answer such a card with answer_subtask_question", "pick the narrower option that can be undone, and say so in the cost and the impact.", "Then call put_subtask_question_to_user with ask_reason, one sentence on why the user must answer.", "- The user decides these types: Backlog and out-of-scope findings, Intent and scope," and "- Other questions are yours to decide in this thread: for a question of your own, ask_user shows no card and takes your own decision."; and do not contain "You decide no card yourself."
 - **AND** the third contain "- The user set every type to Lead decides." and not "The user decides these types"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told that it stands between the user and the leads, and which types it decides"`
+
+### Requirement: A subtask lead asks the workflow thread before it merges
+
+A subtask lead at monitor with a ready pull request SHALL offer the same merge card as any other task lead. The card SHALL go to the workflow thread like every other card of a lead. The "Merge" setting of the workflow thread SHALL say who decides: the user on "Ask me", the workflow lead on "Lead decides". Before a Merge answer the task SHALL NOT join the merge queue.
+
+#### Scenario: A subtask lead's merge card goes through the workflow thread, and the answer comes back
+
+- **WHEN** in the desktop app the lead of TASK-1.2 is idle at monitor with a ready PR #21, and "Merge" is "Ask me" for the workflow thread
+- **THEN** the workflow lead gets the card as a message, and the workflow thread shows the workflow lead's own card about "PR #21 is ready. Merge it?"; until the user answers, TASK-1.2 has no merge approval and is not in the merge queue
+- **AND** after the user picks the option whose answer is "Merge, keep open", TASK-1.2's task state records the merge approval `{ pr: 21, archive: false }` and TASK-1.2 is in the merge queue
+- **AND** in a second run with "Merge" on "Lead decides", the user gets no card, the workflow thread shows one decision entry decided by the workflow lead, TASK-1.2's task state records `{ pr: 21, archive: false, by: "agent" }`, and TASK-1.2 is in the merge queue
+
+#### Scenario: The workflow thread's instructions treat a merge card like any other card
+
+- **WHEN** the workflow agent's instructions are built with every decision type on "Ask me", and again with "Merge" on "Lead decides"
+- **THEN** both contain "A lead's merge card follows the Merge setting, like any other card." and "A merge approval puts the pull request in the merge queue, which merges it once every required check passed on a commit that holds the latest base."
+- **AND** both contain "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words."
+- **AND** neither contains "You never approve a merge" or "merges a lead's pull request by itself"
+
+### Requirement: A merge approval says when an agent gave it
+
+A Merge answer that an agent decided SHALL be recorded as an agent's approval, on a live card and on a card shown again after a restart. An answer SHALL count as the user's only when the user picked it on the agent's card about it, or closed that card with no pick and the agent then passes it on as the user's. An answer that is not one of the card's options SHALL approve nothing, and SHALL reach the lead as a message that starts its turn.
+
+#### Scenario: The merge card records an agent's answer, and other text reaches the lead
+
+- **WHEN** the lifecycle plugin runs a lead at monitor with a ready PR #21, and the merge card is answered "Merge, keep open" by an agent; in fresh worktrees the same answer comes from the user, the same answer by an agent comes as the restored answer of a card shown again, and the card is answered "Wait for TASK-1.3 first."
+- **THEN** the first and third record `{ pr: 21, archive: false, by: "agent" }`, emit one join each and send one `merge-queued` message each that contains "The workflow lead approved merging PR #21"
+- **AND** the second records `{ pr: 21, archive: false }`, and its message contains "The user approved merging PR #21"
+- **AND** the fourth records no approval and emits no join, and the lead gets one displayed message that starts a turn and contains "Wait for TASK-1.3 first." and "the merge is not approved"
+
+#### Scenario: An answer counts as the user's only after the user answered or closed a card about it
+
+- **WHEN** "Merge" is "Lead decides" for a workflow thread, and its agent answers three merge cards of its leads with "Merge, keep open" and `decided_by` "user": the first with no card put to the user, the second after the user closed the agent's card about it with no pick, and the third is answered by the user's pick on the agent's card
+- **THEN** the first lead's card gets the answer with `byAgent: true`, and the second and the third get it with no `byAgent`
+- **AND** the message that tells the agent about the closed card contains "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words."
+
+### Requirement: The workflow thread is told when no subtask is left to run
+
+pi-gui SHALL send the workflow thread one message when every subtask of its workflow is merged or skipped. The message SHALL give the two counts, SHALL say that this says nothing about the epic's goal, and SHALL tell the thread to check the epic's backlog task. A subtask that ended without a merge SHALL NOT count as finished. The message SHALL be sent once for the plan as it is, also across a restart; a plan change that brings a subtask back SHALL make the next such moment count again. An archived workflow thread, a thread whose own task is at stage done, and a workflow with no subtask SHALL get no message.
+
+#### Scenario: The workflow thread is told once when no subtask is left to run
+
+- **WHEN** the workflow owner runs over a fake host where the workflow of TASK-1 has TASK-1.2 merged, TASK-1.3 skipped, TASK-1.4 ended without a merge and TASK-1.5 running with its lead in build; then TASK-1.5's lead reaches stage done; then the workflow thread skips TASK-1.4; then the owner runs again, and a new owner runs over a copy of the saved workflows; then TASK-1.4 is brought back as running and its lead reaches stage done
+- **THEN** the workflow thread gets no message while TASK-1.5 runs, and none while TASK-1.4 has ended without a merge
+- **AND** after the skip it gets exactly one message, from the epic workflow TASK-1, whose lines are "No subtask of the epic workflow for TASK-1 is left to run: 2 merged, 2 skipped.", "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged." and "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open."; the saved workflow is marked as told, and the workflow as the window sees it has no such mark
+- **AND** the later runs and the new owner send nothing more
+- **AND** while TASK-1.4 runs again the mark is gone and nothing is sent; after its lead reaches stage done the thread gets a second message that contains "3 merged, 1 skipped."
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "the workflow thread is told once when no subtask is left to run"`
+
+#### Scenario: An archived or ended workflow thread is not told that nothing is left to run
+
+- **WHEN** the workflow owner runs over a fake host with a workflow whose only subtask is merged: once with the workflow thread archived, once with the thread's own task at stage done, and once with a workflow that has no subtask
+- **THEN** no message is sent in any of the three
+- **AND** the archived thread's workflow is not marked as told, the ended thread's workflow is marked as told, and the workflow with no subtask is not marked
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "an archived or ended workflow thread is not told that nothing is left to run"`
+
+#### Scenario: A finished epic ends its own thread on the Done card
+
+- **WHEN** in the desktop app, in a project where `gh` reports no pull request for a branch, the user starts a Worktree thread with the prompt "Run TASK-1 as a workflow", confirms the understanding card and the plan card, TASK-1.2's lead reaches stage done, a workflow tick starts TASK-1.3's lead, that lead reaches stage done, and a workflow tick runs; and the scripted model of the workflow thread answers the message that no subtask is left to run by calling `set_stage` with stage "done", the outcome "completed", a reason and a summary
+- **THEN** after TASK-1.2 merged, no model request holds a message that no subtask is left to run, and the thread shows no question card
+- **AND** after TASK-1.3 merged, the thread shows the card "End The epic as completed?", and after one more tick the model requests hold that message with one text only: "No subtask of the epic workflow for TASK-1 is left to run: 3 merged, 0 skipped." and its two following lines
+- **AND** after the user picks "Done and archive", the workflow thread is archived
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a finished epic ends its own thread on the Done card"`
+
+### Requirement: The workflow agent's instructions say how to finish the epic
+
+The "workflow agent" section SHALL have a part "Finishing the epic". It SHALL say that pi-gui tells the thread when every subtask is merged or skipped and cannot tell whether the goal is met; that the epic is over when its goal is met and no subtask is left to run, or when the user says to close it; that the thread then brings the backlog up to date and calls `set_stage` with stage "done", a reason, a summary and the outcome "completed" or "closed"; that each unfinished subtask is skipped or ended first; that the thread never tells the user that the epic is done without that call; that it leaves the thread open and says what is missing when the goal is not met; and what to do when the task lifecycle is not active in the thread's folder.
+
+#### Scenario: The workflow agent is told how to finish the epic
+
+- **WHEN** the workflow agent's instructions are built for the workflow of TASK-1 with every type at "ask"
+- **THEN** they hold the heading "## Finishing the epic" and, each as a whole line, the bullets that start "- pi-gui tells you when every subtask is merged or skipped, so that none is left to run.", "- The epic is over when its goal is met and no subtask is left to run, or when the user says to close it.", "- A subtask that is not finished stops the call from being true.", "- Never tell the user that the epic is done, closed or finished without that set_stage call.", "- When the goal is not met, do not end the thread." and "- When set_stage says that the task lifecycle is not active in this folder, this thread has no stage to end."
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told how to finish the epic"`
+
+#### Scenario: A thread that runs an epic workflow ends from discuss on the Done card
+
+- **WHEN** a lead whose host says that its thread runs an epic workflow, in a task worktree whose task state is stage discuss with the name "Faster app", with a `gh` that reports no pull request for the branch, calls `set_stage` with stage "done", the outcome "completed", the reason "Every subtask is merged and the goal is met." and the summary "The epic is finished.", and the user approves the card
+- **THEN** one card is shown, titled "End Faster app as completed?", with the options "Done and archive" and "Done, keep open"
+- **AND** the task state is stage done with that outcome, reason and summary, the thread is named "[Done] Faster app", and the plugin signals once that the task is done
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "a thread that runs an epic workflow ends from discuss on the Done card"`
+
+### Requirement: A running subtask's row shows its lead's progress
+
+A running subtask's text SHALL be its lead's short progress form with the stage, with the full progress line as tooltip, ending in an ellipsis instead of wrapping. Without progress, for example in discuss, it SHALL be "Running". While the lead's loop signal is on, its running or needs-you row SHALL show a warning-colored mark whose tooltip is the loop text.
+
+#### Scenario: A running subtask shows its lead's progress and loop mark
+
+- **WHEN** the workflow from "Leads start in their own worktrees and nest under the workflow" is shown, and TASK-1.2's lead worktree gets task state at stage build entered 2 hours 5 minutes ago, a change with one scenario, and a ledger where that scenario's check failed on 3 different trees
+- **AND** the progress tick runs
+- **THEN** TASK-1.2's row has `data-status` "running", its `workflow-status` text matches `^Build 2h 0\dm - not checked yet - commit \d+m ago - quiet \d+m$`, and its `title` starts with `Stage: Build 2h 0` and ends with `Failed on 3 code versions, no pass since: <scenario name>`
+- **AND** the status's height is less than twice its font size
+- **AND** the row has one `workflow-loop` element whose computed `color` equals the theme's `--warning` value and whose `title` is exactly `Failed on 3 code versions, no pass since: <scenario name>`
+- **AND** TASK-1.3 still reads "Waiting on TASK-1.2" and has no `workflow-loop` element
+- **AND** after TASK-1.2's lead gets an open text prompt "Which one?", its status reads "Needs you" and the row still has one `workflow-loop` element
+- **AND** the workflow thread's `workflow-progress` subtitle reads "0 of 4 merged - 1 needs you"

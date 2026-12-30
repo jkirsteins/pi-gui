@@ -1,12 +1,14 @@
 import { expect, test } from "@playwright/test";
 import type { HostUiRequest, SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import { createEmptyDesktopAppState, type DesktopAppState } from "../../contracts/desktop-state";
+import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import type { WorkflowView } from "../../contracts/workflows";
 import type { BridgeProcess } from "../../electron/remote/bridge-process";
 import { phonePushSink, RemoteBridgeOwner } from "../../electron/remote/remote-bridge-owner";
 import {
   ThreadNotifier,
   type PhonePush,
+  type LimitNotification,
   type ThreadNotification,
   type ThreadNotifierOptions,
 } from "../../electron/platform/thread-notifier";
@@ -98,6 +100,7 @@ function recordingNotifier(pushToPhone: (push: PhonePush) => void) {
     showOnDesktop: async (notification) => {
       desktop.push(notification);
     },
+    showLimitOnDesktop: async () => undefined,
     pushToPhone,
   }).start();
   return { emit, desktop, stop };
@@ -317,6 +320,7 @@ test("a merge notice and a marked Done card reach the Mac and the phone the same
     showOnDesktop: async (notification) => {
       desktop.push(notification);
     },
+    showLimitOnDesktop: async () => undefined,
     pushToPhone: (push) => phone.push(push),
   });
   const stop = notifier.start();
@@ -416,4 +420,62 @@ test("a run that starts to wait for an MCP server notifies once and names it", (
       body,
     })),
   );
+});
+
+test("limit notifications reach both devices and follow the settings", () => {
+  const desktop: LimitNotification[] = [];
+  const phone: PhonePush[] = [];
+  const notifier = new ThreadNotifier({
+    store: fakeStore().store,
+    isMuted: () => true,
+    isActivelyViewed: () => true,
+    showOnDesktop: async () => undefined,
+    showLimitOnDesktop: async (notification) => {
+      desktop.push(notification);
+    },
+    pushToPhone: (push) => phone.push(push),
+  });
+  const reset = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  const statuses: ProviderLimitStatus[] = [
+    { provider: "anthropic", kind: "refused", billing: "plan", resetsAt: reset, stoppedThreads: 0 },
+    { provider: "anthropic", kind: "extraUsage", billing: "plan", stoppedThreads: 0 },
+    {
+      provider: "anthropic",
+      kind: "approaching",
+      billing: "plan",
+      resetsAt: reset,
+      windowMinutes: 300,
+      usedPercent: 82,
+      stoppedThreads: 0,
+    },
+  ];
+  const all = (backgroundFailure: boolean, attentionNeeded: boolean) => {
+    const base = createEmptyDesktopAppState();
+    const state = {
+      ...base,
+      notificationPreferences: {
+        ...base.notificationPreferences,
+        backgroundFailure,
+        attentionNeeded,
+      },
+    };
+    for (const status of statuses) notifier.notifyProviderLimit(status, state);
+  };
+
+  all(true, true);
+  all(false, true);
+  all(true, false);
+
+  const reached = "Anthropic plan limit reached";
+  const extra = "Anthropic extra usage is billed";
+  const near = "Anthropic plan: 82% of 5-hour limit used";
+  expect(desktop.map((notification) => notification.title)).toEqual([
+    reached,
+    extra,
+    near,
+    extra,
+    near,
+    reached,
+  ]);
+  expect(phone).toEqual(desktop.map(({ title, body }) => ({ thread: "limits", title, body })));
 });

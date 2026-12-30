@@ -26,10 +26,12 @@ export interface TaskState {
   outcome?: "closed" | "completed";
   /** Why the task ended without a merged pull request; set together with outcome. */
   reason?: string;
-  /** The user removed this pull request from the merge queue: neither the workflow nor Lead decides approves it again. */
+  /** The user removed this pull request from the merge queue: Lead decides does not approve it again, and its merge card says so. */
   mergeDeclined?: number;
-  /** The task is in the merge queue on the user's merge card, the workflow's standing approval or (by `lead`) the lead's own decision; it also counts as approval of Done. */
-  mergeApproval?: { pr: number; archive: boolean; by?: "user" | "lead" };
+  /** How often the task left the merge queue. Never reset: each leave gives its card a new text, so an earlier answer does not fit it. */
+  mergeLeaves?: number;
+  /** The task is in the merge queue on the user's merge card, the workflow lead's answer to it (by `agent`) or the lead's own decision (by `lead`); only the user's also approves Done. */
+  mergeApproval?: { pr: number; archive: boolean; by?: "user" | "lead" | "agent" };
   /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
   backlogOffer?: "declined";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
@@ -105,6 +107,12 @@ export async function findCheckout(cwd: string, exec: Exec): Promise<Checkout | 
   return { root, primary, isTaskWorktree: root !== primary };
 }
 
+export function approvedByUser(
+  approval: TaskState["mergeApproval"],
+): approval is NonNullable<TaskState["mergeApproval"]> {
+  return approval !== undefined && approval.by !== "lead" && approval.by !== "agent";
+}
+
 function isMergeApproval(value: unknown): value is NonNullable<TaskState["mergeApproval"]> {
   const approval = value as { pr?: unknown; archive?: unknown; by?: unknown } | null | undefined;
   return (
@@ -113,7 +121,10 @@ function isMergeApproval(value: unknown): value is NonNullable<TaskState["mergeA
     Number.isInteger(approval.pr) &&
     (approval.pr as number) > 0 &&
     typeof approval.archive === "boolean" &&
-    (approval.by === undefined || approval.by === "user" || approval.by === "lead")
+    (approval.by === undefined ||
+      approval.by === "user" ||
+      approval.by === "lead" ||
+      approval.by === "agent")
   );
 }
 
@@ -148,6 +159,9 @@ export function readState(root: string): TaskState | undefined {
       ...(isMergeApproval(raw.mergeApproval) ? { mergeApproval: raw.mergeApproval } : {}),
       ...(Number.isInteger(raw.mergeDeclined) && (raw.mergeDeclined as number) > 0
         ? { mergeDeclined: raw.mergeDeclined as number }
+        : {}),
+      ...(Number.isInteger(raw.mergeLeaves) && (raw.mergeLeaves as number) > 0
+        ? { mergeLeaves: raw.mergeLeaves as number }
         : {}),
       ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),

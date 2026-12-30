@@ -184,7 +184,7 @@ export interface QuestionRecordSubtask {
 }
 
 export type QuestionRecordOutcome =
-  | { readonly type: "picked"; readonly option: string }
+  | { readonly type: "picked"; readonly option: string; readonly byAgent?: true }
   /** The user answered in text and picked nothing. */
   | { readonly type: "replied" }
   | { readonly type: "closed" };
