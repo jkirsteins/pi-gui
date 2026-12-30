@@ -22,7 +22,7 @@
 
 ## 3. Before review
 
-- [ ] 3.1 Run every scenario check, `pnpm check`, `pnpm check:rust`, `cargo test --locked -p pi-client-core -p pi-client-wasm`, and the Core specs `archive`, `archive-in-progress`, `archive-finished-task`, `responsive-actions` and `worktree-cleanup`.
+- [x] 3.1 Run every scenario check, `pnpm check`, `pnpm check:rust`, `cargo test --locked -p pi-client-core -p pi-client-wasm`, and the Core specs `archive`, `archive-in-progress`, `archive-finished-task`, `responsive-actions` and `worktree-cleanup`.
 
 ## Scenario checks
 
