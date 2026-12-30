@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-29T19:50:57Z'
+updated_date: '2026-12-30T00:27:25Z'
 labels:
   - desktop
   - testing
@@ -127,4 +127,30 @@ Seen while building TASK-423.9 (29 Dec 2026). The implementer reports that these
 - new-thread-composer: the slash commands and image previews test failed on base and passed on a later run. The double-Enter test failed once on the TASK-423.9 branch, then passed three times.
 
 2026-12-29 from TASK-473.22: remote-api.spec.ts "a phone archives a thread with the thread it started..." still fails on jk 403739a7c. After the phone archives the thread open on the desktop, the desktop stays on the thread view instead of showing New thread. The other 11 tests in the file pass. It already failed on 2026-12-28 (reported by TASK-473.3), before PR #308 (TASK-473.16) merged, so that PR is not the cause. Decide whether the desktop should leave an archived thread (app bug) or the test is out of date.
+
+2026-12-30 from TASK-473.33 (change seed-usable-test-model): eight more core tests fail on jk (commit 79efa467f), each with and without the test model repair of that task. The workflow lead of TASK-473 chose to record them here. The grouping is a guess from the failure output; nobody has checked it.
+
+Probably tests that are older than the app's current screens:
+
+| File | Test | What it shows |
+| --- | --- | --- |
+| mentions-diff | "shows workspace file mentions from the composer and inserts the selected file" | 10 menu items, 8 expected |
+| mentions-diff | "toggles the diff panel from the keyboard shortcut and renders changed files on the right" | 2 top bar icons, 1 expected |
+| sidebar-nav | "sidebar shows only new thread, scheduled and settings" | "New project" is second in the sidebar |
+
+Could be app faults:
+
+| File | Test | What it shows |
+| --- | --- | --- |
+| new-thread-start | "a held worktree start opens at once with its steps, then the thread opens and gets its reply" | the text "scripted-test:scripted" is missing |
+| real-auth-contract | "default desktop launches keep real-auth mode disabled and seed fake auth in a temp agent dir" | auth.json has no OpenAI key after the start |
+| review-turns | "Last turn captures actual tool edits and a response pins its own saved comparison" | the open thread's row shows "unseen" |
+| sidebar-child-activity | "a parent names its running workers on its backlog line" | "1 helper", expected "Implementer, 2 helpers" |
+| sidebar-model-mark | "a child thread's mark follows a model change" | no "OpenAI - GPT-5 - API key" button after the change |
+
+The "unseen" sign of review-turns is the same as in extension-custom-messages and extension-continuation (both in TASK-533), so one cause is possible.
+
+The new-thread-process failure noted above also still happens: no "Archive task" button.
+
+Method: a slow app quit (TASK-466) makes the test helper throw, and that error hides the test's own result. To see the real results, the designer logged slow quits and did not throw.
 <!-- SECTION:NOTES:END -->
