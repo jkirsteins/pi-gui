@@ -57,9 +57,9 @@ Its tone SHALL be warning, its title "<maker> plan: <percent>% of <window> limit
 
 #### Scenario: Old and repeated readings do not warn again, and a new period does
 
-- **WHEN** the limit tracker gets `plan` events with the 5-hour window, in order: `claude-bridge` 79% with reset R, a few seconds from now; `claude-bridge` 80% with R; `anthropic` with plan billing 85% with R plus 1 second; `claude-bridge` 81% with R; 90% with a reset one hour ago; 95% with no reset; then, after R has passed, 10% with a reset 5 hours after R; then 83% with that same reset
+- **WHEN** the limit tracker gets `plan` events with the 5-hour window, in order: `claude-bridge` 79% with reset R, a few seconds from now; `claude-bridge` 80% with R; `anthropic` with plan billing 85% with R plus 2 minutes; `claude-bridge` 81% with R; 90% with a reset one hour ago; 95% with no reset; then, just after R has passed, `anthropic` 86% with R plus 2 minutes and `claude-bridge` 97% with no reset; then 10% with a reset 5 hours after R; then 83% with that same reset
 - **AND** a separate tracker gets one `anthropic` event with the 5-hour and the weekly window both at 80%
-- **THEN** the first tracker shows no line, then one approaching line at 80%, 85%, 85%, 85% and 95%, then no line within 3 seconds after R, no line at 10%, and one line at 83%
+- **THEN** the first tracker shows no line, then one approaching line at 80%, 85%, 85%, 85% and 95%, then no line within 3 seconds after R, no line at 86%, 97% and 10%, and one line at 83%
 - **AND** it sends exactly two notifications, at 80% and at 83%
 - **AND** the separate tracker shows two lines and sends two notifications
 

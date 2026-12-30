@@ -27,6 +27,27 @@
 
 - [x] 5.1 Run every scenario check, `pnpm --dir apps/desktop run typecheck`, all of `limit-status.spec.ts`, `quiet-notifications.spec.ts`, `context-meter-plan-limits.spec.ts`, `phone-view.spec.ts` and `session-usage.test.mts`, and the baseline checks in `docs/ci-baseline.md`.
 
+## Review fix round 1
+
+Reviewed at `8d2abe6d0`. Findings 1, 2, 3, 5, 6 and 7 are accepted. Finding 4 is refuted. All fixes were run in a copy: each named test fails on `8d2abe6d0` and passes with the fix. The full diff, with the tests, is `designer-r1/fix-round-1.diff` in the task's scratch folder. Write each test first and see it fail.
+
+- [x] R1.1 (finding 1: a late reading just after the reset warns again) In `provider-limits.ts`, add `expired: boolean` to `PlanWindow`. The window's timer sets it instead of deleting the window. `statuses()` skips expired windows. `readWindow` changes no percentage of an expired window. In the refused case, keep a notified reset until it is past by `RESET_TOLERANCE_MS`. Tests in `provider-limits.spec.ts`: the two late readings of R1.6, and a new "a late refusal of a period that ended does not notify again". Give `tracked()` an optional `now`.
+- [ ] R1.2 (finding 2: a delayed or different refusal takes over the line in silence) In the refused case of `applyState`: ignore a refusal whose reset has passed. While refused, ignore a reset that is earlier than the shown one by more than the tolerance. Take over a later reset, re-arm the timer, and run the same notified-resets check as a first refusal. A refusal that only adds a reset to a line without one does not notify. New test: "only a refusal with a new and later reset replaces the reached line and notifies".
+- [ ] R1.3 (finding 3: a provider with the id `anthropic-plan` shares the plan's account) Delete `ANTHROPIC_PLAN`. `accountKey` returns `claude-bridge` for `anthropic` unless billing is `apiKey`, else the provider id. New test: "a provider named like the old plan key is its own account".
+- [ ] R1.4 (finding 5: one model's weekly limit becomes the plan's weekly window) In `session-usage.ts`, give `parsePlanLimitHeaders` a third parameter `modelWeekAsWeekly = true` and pass it to `claimWindowMinutes`. With `false`, only the exact claim `seven_day` is the weekly window. `createPlanLimitsExtension` uses `false` for the event's `limits` only. The meter keeps the default, so its text does not change. New test in `session-usage.test.mts`: "a model's weekly limit is not reported as the plan's weekly window". It checks the event (85%) and the meter (still 100%).
+- [ ] R1.5 (finding 6: a limit push is lost while the phone bridge starts) Export `LIMIT_PUSH_THREAD`. In `RemoteBridgeOwner`, keep `relayReady`, which is true after the status `connected` or `outdated` and false after any other status and in `clearPhones`. While it is false and phone access is on, `pushToPhone` holds a `limits` push with its time. When it becomes true, send the held pushes that are at most 5 minutes old and drop the others. Waiting for the process alone is not enough, because the Rust bridge drops a push before the relay's `ready`. New test in `remote-bridge-owner.spec.ts`: "a limit push waits for the relay connection, for at most five minutes".
+- [x] R1.6 (finding 7: the check passes with a one-second tolerance) In "old and repeated readings do not warn again and a new period does", use R plus 2 minutes for the 85% reading, and add the 86% and 97% readings just after R. Mutation check: set `RESET_TOLERANCE_MS` to 1000, see the test fail, and undo it.
+- [ ] R1.7 Run all scenario checks, `provider-limits.spec.ts`, `remote-bridge-owner.spec.ts`, `thread-notifier.spec.ts`, `phone-badge.spec.ts`, `phone-view.spec.ts`, all of `limit-status.spec.ts`, `context-meter-plan-limits.spec.ts`, `pnpm --filter @pi-gui/pi-sdk-driver test`, and the desktop typecheck. Commit the spec, design and tasks edits of this round with the fixes.
+
+Finding 4 is refuted. It needs a rejected reply with `isUsingOverage: true` and no `overageStatus`. Claude Code computes `isUsingOverage` as `status === "rejected" && (overageStatus === "allowed" || overageStatus === "allowed_warning")` and copies both fields into the event, so the bridge never gets that input. The header is there and the app reads `extraUsage`. The repro built the input by hand.
+
+Four reviewer repros still fail after the fixes, for known reasons: the two for finding 4; "a model-specific rejection", which calls `parsePlanLimitHeaders` without the new parameter; and the one for finding 6, whose fake bridge never reports `connected`.
+
+### Contract changes in this round
+
+- Reworded: the `provider-limit-status` scenario "Old and repeated readings do not warn again, and a new period does". The second reset is R plus 2 minutes, not 1 second, and two late readings come just after R. Its name and check command are unchanged.
+- Added and removed: none. The other findings get regression tests only.
+
 ## Scenario checks
 
 ### provider-limit-status

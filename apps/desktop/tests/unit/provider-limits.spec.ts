@@ -7,11 +7,12 @@ const HOUR = 3_600_000;
 const sessionRef = { workspaceId: "w", sessionId: "s" };
 const iso = (ms: number) => new Date(ms).toISOString();
 
-function tracked() {
+function tracked(now: () => number = Date.now) {
   const started: ProviderLimitStatus[] = [];
   const tracker = new ProviderLimitTracker({
     changed: () => undefined,
     started: (status) => started.push(status),
+    now,
   });
   const send = (
     provider: string,
@@ -88,7 +89,7 @@ test("old and repeated readings do not warn again and a new period does", async 
   expect(titles()).toEqual([]);
   read("claude-bridge", fiveHour(80, reset));
   expect(titles()).toEqual([approaching(80)]);
-  read("anthropic", fiveHour(85, reset + 1_000));
+  read("anthropic", fiveHour(85, reset + 120_000));
   expect(titles()).toEqual([approaching(85)]);
   read("claude-bridge", fiveHour(81, reset));
   expect(titles()).toEqual([approaching(85)]);
@@ -98,6 +99,9 @@ test("old and repeated readings do not warn again and a new period does", async 
   expect(titles()).toEqual([approaching(95)]);
 
   await expect.poll(titles, { timeout: reset - Date.now() + 3_000 }).toEqual([]);
+  read("anthropic", fiveHour(86, reset + 120_000));
+  read("claude-bridge", fiveHour(97));
+  expect(titles()).toEqual([]);
   read("claude-bridge", fiveHour(10, reset + 5 * HOUR));
   expect(titles()).toEqual([]);
   read("claude-bridge", fiveHour(83, reset + 5 * HOUR));
@@ -152,5 +156,17 @@ test("a limit that other threads clear and reach again notifies once", () => {
     "refused:",
     "extraUsage:",
   ]);
+  tracker.dispose();
+});
+
+test("a late refusal of a period that ended does not notify again", () => {
+  let now = Date.now();
+  const { tracker, started, send } = tracked(() => now);
+  const reset = now + HOUR;
+  send("claude-bridge", "refused", { billing: "plan", resetsAt: iso(reset) });
+  send("claude-bridge", "plan");
+  now = reset + 1_000;
+  send("claude-bridge", "refused", { billing: "plan", resetsAt: iso(reset + 60_000) });
+  expect(started).toHaveLength(1);
   tracker.dispose();
 });

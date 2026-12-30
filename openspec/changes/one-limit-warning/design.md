@@ -20,17 +20,18 @@ The same responses also reach the app as headers. `createPlanLimitsExtension` (`
 | The desktop accepts a phone that subscribes to an unknown thread | Read `PhoneView.receive` | It sets no open thread and sends the snapshot. |
 | The reset time of one period varies | Read 46 real Codex readings in `~/.codex/sessions` | One period had resets 1797654496 and 1797654497, one second apart. The next period's reset was 2.8 days later, although the window is 7 days. So "half a window" is too wide a tolerance. |
 | Real Anthropic resets vary in the same way | Searched `~/.pi/agent/sessions` (about 1,500 recent files) and the bridge's log | No real header values are stored. Not proven. The 5-minute tolerance covers a small variation. |
+| A rejected reply that is billed to Extra Usage always has `overage-status` | Read the event code in the Claude Code binary that both bridge versions bundle (0.13.2 bundles 2.1.321) | Yes. Claude Code sets `isUsingOverage` only when the status is `rejected` and the overage status is `allowed` or `allowed_warning`, and it copies both fields into the event. |
 | The headers carry everything the notices say | Compared `rateLimitResponse` with the notify calls | No, in two cases. See decision 4. |
 
 ## Decisions
 
 ### 1. The limit event carries the plan windows
 
-Add `readonly limits?: readonly SessionPlanLimit[]` to `ProviderLimitEvent` and `ProviderLimitReport`. In `createPlanLimitsExtension`, call `parsePlanLimitHeaders` before `onProviderLimit` and add `limits` when the list is not empty. One event keeps the state and the windows of a response together, so the app never sees "100% used" apart from "refused".
+Add `readonly limits?: readonly SessionPlanLimit[]` to `ProviderLimitEvent` and `ProviderLimitReport`. In `createPlanLimitsExtension`, call `parsePlanLimitHeaders` before `onProviderLimit` and add `limits` when the list is not empty. A claim for one model or for included extra use (`seven_day_opus`, `seven_day_overage_included`) is not the plan's weekly window, so the event leaves it out. The context meter keeps showing it as before. One event keeps the state and the windows of a response together, so the app never sees "100% used" apart from "refused".
 
 ### 2. The tracker works per account
 
-The key is `anthropic-plan` for `claude-bridge`, and for `anthropic` unless its event has billing `apiKey`. Every other provider keeps its own id. A published status keeps the provider id of the event that started it. `runFailed` has no billing, so `limitProvider` `anthropic` looks for a refused `anthropic-plan` entry first, then a refused `anthropic` entry.
+The key is `claude-bridge` for `anthropic`, unless its event has billing `apiKey`. Every other provider, also `claude-bridge`, has its own id as key, so no provider id can collide with an internal name. A published status keeps the provider id of the event that started it. `runFailed` has no billing, so `limitProvider` `anthropic` looks for a refused `claude-bridge` entry first, then a refused `anthropic` entry.
 
 This assumes that both sign-ins are the same Anthropic account. With two accounts, the app would follow the one whose window resets later.
 
@@ -44,13 +45,13 @@ For each account and `windowMinutes` the tracker keeps `{ usedPercent, resetsAt,
 4. Later than that: a new period. Replace the entry, with `notified` false.
 5. Earlier than that: an old reading. Ignore it.
 
-The entry is removed at its reset by a timer, with the logic that `armTimer` has now.
+At its reset a timer marks the window `expired`, with the logic that `armTimer` has now. An expired window shows no line and takes no reading of its own period. It stays until a new period replaces it, so a late reading with a reset a little after the first one does not warn again.
 
 An event is handled in this order: windows, then the state, then approaching. A window is published as `kind: "approaching"` when it is at least 80% used and is not hidden. It is hidden while its account is refused with a reset within the tolerance of the window's reset, or while its account has a refused or extra-usage status and the window is at 100% or more. A window at 80% or more is marked `notified` when it is first published or hidden. Only a published one calls `started`. So a window that goes straight to reached never sends "approaching" later.
 
 `started` for the other two kinds:
 
-- Refused with a reset: the account keeps the resets it has notified. A reset within the tolerance of one of them calls no `started`. Resets that have passed are dropped.
+- Refused with a reset: the account keeps the resets it has notified. A reset within the tolerance of one of them calls no `started`. A reset is dropped when it is past by more than the tolerance. While the account is refused, a refusal with a later reset takes over the line and notifies. One with an earlier reset changes nothing. A refusal whose reset has passed is ignored.
 - Extra usage: when it notifies, the account keeps the earliest reset of its known windows that has not passed. Until then, a new start calls no `started`.
 - With no known reset, each start notifies, as today.
 
@@ -77,6 +78,8 @@ What the user no longer sees: a warning that only one model's weekly limit (for 
 Settings: approaching follows "Needs input or approval". Extra usage uses that switch, and today's bridge warnings do too. Reached stays on "Background failures".
 
 A thread key always contains `:`, so `limits` matches no thread.
+
+The bridge process drops a push while its relay connection is not ready, and a limit warns only once. So `RemoteBridgeOwner` holds a `limits` push until the bridge reports `connected` or `outdated`, for at most 5 minutes. An older one is dropped, because it may no longer be true. Pushes for threads are sent as before.
 
 ### 6. No phone change
 

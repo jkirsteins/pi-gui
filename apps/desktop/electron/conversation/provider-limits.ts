@@ -26,6 +26,8 @@ interface PlanWindow extends Timed {
   resetsAt: string;
   usedPercent: number;
   notified: boolean;
+  /** Past its reset. Kept, so that a late reading of the same period is known. */
+  expired: boolean;
 }
 
 interface Account {
@@ -76,7 +78,7 @@ export class ProviderLimitTracker {
     return [...this.accounts.values()].flatMap((account) => [
       ...(account.entry ? [entryStatus(account.entry)] : []),
       ...[...account.windows.values()]
-        .filter((window) => window.usedPercent >= APPROACHING_PERCENT)
+        .filter((window) => !window.expired && window.usedPercent >= APPROACHING_PERCENT)
         .filter((window) => !hidden(account, window))
         .map(windowStatus),
     ]);
@@ -123,7 +125,7 @@ export class ProviderLimitTracker {
     const { windowMinutes, usedPercent, resetsAt } = limit;
     const known = account.windows.get(windowMinutes);
     if (!resetsAt) {
-      if (known) known.usedPercent = Math.max(known.usedPercent, usedPercent);
+      if (known && !known.expired) known.usedPercent = Math.max(known.usedPercent, usedPercent);
       return;
     }
     const resetMs = Date.parse(resetsAt);
@@ -131,7 +133,7 @@ export class ProviderLimitTracker {
     if (known) {
       const knownMs = Date.parse(known.resetsAt);
       if (samePeriod(resetMs, knownMs)) {
-        known.usedPercent = Math.max(known.usedPercent, usedPercent);
+        if (!known.expired) known.usedPercent = Math.max(known.usedPercent, usedPercent);
         return;
       }
       if (resetMs < knownMs) return;
@@ -144,9 +146,10 @@ export class ProviderLimitTracker {
       resetsAt,
       usedPercent,
       notified: false,
+      expired: false,
     };
     account.windows.set(windowMinutes, window);
-    this.armTimer(window, () => account.windows.delete(windowMinutes));
+    this.armTimer(window, () => (window.expired = true));
   }
 
   /** The refused or extra-usage status of the event. Returns it when it is one to notify about. */
@@ -165,7 +168,9 @@ export class ProviderLimitTracker {
         const next = this.replaceEntry(account, event, "refused");
         if (!event.resetsAt) return next;
         const resetMs = Date.parse(event.resetsAt);
-        account.reachedResets = account.reachedResets.filter((reset) => reset > this.now());
+        account.reachedResets = account.reachedResets.filter(
+          (reset) => reset + RESET_TOLERANCE_MS > this.now(),
+        );
         if (account.reachedResets.some((reset) => samePeriod(reset, resetMs))) return undefined;
         account.reachedResets.push(resetMs);
         return next;
