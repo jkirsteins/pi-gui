@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { missingCredentialMessage } from "@pi-gui/session-driver/billing";
 import { access, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -377,39 +379,110 @@ interface BillingHolder {
   stoppingReply?: boolean;
 }
 
-/** Stops a run on a reply billed in another way than the thread's billing type. */
+/** One provider request while pi prepares it. */
+interface BilledRequest {
+  readonly provider: string;
+  /** The type its credential was read for; until that read, the thread's type. */
+  billing: BillingType;
+  picks: number | undefined;
+  read?: boolean;
+}
+
+const preparing = new AsyncLocalStorage<BilledRequest>();
+
+/** The thread's type for a credential read, noted on the request that sends the credential. */
+function billingForRead(
+  holder: BillingHolder,
+  provider: string,
+  defaultOf: (provider: string) => BillingType,
+): BillingType | undefined {
+  const billing = holder.billing?.billing;
+  const request = preparing.getStore();
+  if (request?.provider === provider && !request.read) {
+    request.read = true;
+    request.billing = billing ?? defaultOf(provider);
+    request.picks = holder.picks;
+  }
+  return billing;
+}
+
+interface PreparedRequest {
+  readonly options: SimpleStreamOptions;
+}
+type PrepareRequest = (
+  model: Model<Api>,
+  options: SimpleStreamOptions | undefined,
+) => Promise<PreparedRequest>;
+
+/**
+ * Stops a run on a reply billed in another way than the thread's billing type.
+ *
+ * pi's private `prepareRequest` is the one step every request passes exactly once, with the model
+ * that is really called; a virtual model passes `streamSimple` twice.
+ */
 function stopOnBilling(
   runtime: ModelRuntime,
   holder: BillingHolder,
   defaultOf: (provider: string) => BillingType,
 ): ModelRuntime {
-  const streamSimple = runtime.streamSimple.bind(runtime);
-  runtime.streamSimple = (model, context, options) => {
-    // Before the provider check: an extension can move a stopped thread to any provider.
-    const stopped = holder.stop ?? (holder.active?.() ? undefined : holder.warmingStop);
-    if (stopped) throw new Error(stopped);
-    if (!BILLING_PROVIDER_IDS.has(model.provider)) return streamSimple(model, context, options);
-    const { picks } = holder;
-    // The type the credentials follow, for any provider. Never stored here: only a send or a pick
-    // sets the thread's choice.
-    const billing = holder.billing?.billing ?? defaultOf(model.provider);
-    return streamSimple(model, context, {
-      ...options,
-      // Codex repeats a request whose response callback threw.
-      ...(model.provider === "openai-codex" ? { maxRetries: 0 } : {}),
-      onResponse: async (response, responseModel) => {
-        const text = billingStopMessage(model.provider, billing, response.status, response.headers);
-        if (!text) return options?.onResponse?.(response, responseModel);
-        if (holder.picks === picks) holder.onStop?.(text);
-        holder.stoppingReply = response.status < 400;
-        try {
-          await options?.onResponse?.(response, responseModel);
-        } finally {
-          holder.stoppingReply = false;
-        }
-        throw new Error(text);
+  const inner = runtime as unknown as { prepareRequest: PrepareRequest };
+  const prepare = inner.prepareRequest.bind(runtime);
+  const stopText = () => holder.stop ?? (holder.active?.() ? undefined : holder.warmingStop);
+  const refuseStopped = () => {
+    const text = stopText();
+    if (text) throw new Error(text);
+  };
+  inner.prepareRequest = async (model, options) => {
+    refuseStopped();
+    const { provider } = model;
+    const request: BilledRequest = {
+      provider,
+      billing: holder.billing?.billing ?? defaultOf(provider),
+      picks: holder.picks,
+    };
+    const prepared = await preparing.run(request, () => prepare(model, options));
+    refuseStopped();
+    const { onPayload, onResponse, fetch } = prepared.options;
+    let refused: string | undefined;
+    return {
+      ...prepared,
+      options: {
+        ...prepared.options,
+        // Codex repeats a request whose response callback threw, and reports no headers over WebSocket.
+        ...(provider === "openai-codex" ? { maxRetries: 0, transport: "sse" as const } : {}),
+        onPayload: async (payload, payloadModel) => {
+          const next = await onPayload?.(payload, payloadModel);
+          refuseStopped();
+          return next;
+        },
+        // Each attempt, right before it is sent. A thrown error would be retried and lose its text.
+        ...(model.api === "bedrock-converse-stream"
+          ? {}
+          : {
+              fetch: async (...args: Parameters<typeof globalThis.fetch>) => {
+                refused = stopText();
+                return refused
+                  ? Response.json({ error: { message: refused } }, { status: 400 })
+                  : (fetch ?? globalThis.fetch)(...args);
+              },
+            }),
+        onResponse: async (response, responseModel) => {
+          if (refused) throw new Error(refused);
+          const text = BILLING_PROVIDER_IDS.has(provider)
+            ? billingStopMessage(provider, request.billing, response.status, response.headers)
+            : undefined;
+          if (!text) return onResponse?.(response, responseModel);
+          if (holder.picks === request.picks) holder.onStop?.(text);
+          holder.stoppingReply = response.status < 400;
+          try {
+            await onResponse?.(response, responseModel);
+          } finally {
+            holder.stoppingReply = false;
+          }
+          throw new Error(text);
+        },
       },
-    });
+    };
   };
   return runtime;
 }
@@ -759,15 +832,16 @@ export class SessionSupervisor {
   /** A new runtime for each session keeps it cwd-bound; only its credential view is ours. */
   private async sessionModelRuntime(holder: BillingHolder): Promise<ModelRuntime> {
     const agentDir = this.agentDir ?? getAgentDir();
+    const defaultOf = (provider: string) => defaultBilling(provider, this.authPath);
     const runtime = await ModelRuntime.create({
       credentials: createBillingCredentials(
         await createPiAuthStorage(this.authPath),
         this.providerApiKey,
-        () => holder.billing?.billing,
+        (provider) => billingForRead(holder, provider, defaultOf),
       ),
       modelsPath: join(agentDir, "models.json"),
     });
-    return stopOnBilling(runtime, holder, (provider) => defaultBilling(provider, this.authPath));
+    return stopOnBilling(runtime, holder, defaultOf);
   }
 
   private storeBilling(record: ManagedSessionRecord, billing: ThreadBilling): void {

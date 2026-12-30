@@ -4,6 +4,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import { access, mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 
@@ -354,10 +355,7 @@ await test("only a proven plan limit gives the plan limit message", async () => 
 });
 
 interface LiveSession {
-  readonly modelRuntime: {
-    getModel(provider: string, id: string): unknown;
-    completeSimple(model: unknown, context: unknown): Promise<unknown>;
-  };
+  readonly modelRuntime: ModelRuntime;
   setModel(model: unknown): Promise<void>;
   sendCustomMessage(
     message: { customType: string; content: string; display: boolean },
@@ -686,6 +684,189 @@ await test("an extension's turn on another provider follows the thread's billing
     await startExtensionTurn(env, ref);
     assert.equal(await ended, mismatch("Plan", "OpenAI", "Extra usage"));
     assert.equal(env.requests.length, 1);
+  } finally {
+    await env.close();
+  }
+});
+
+type SideOptions = Parameters<ModelRuntime["completeSimple"]>[2];
+
+/** What an extension does to ask a model something beside the run. */
+function sideRequest(env: Env, ref: SessionRef, maker: Maker, options?: SideOptions) {
+  const { modelRuntime } = liveSession(env, ref);
+  const model = modelRuntime.getModel(MODELS[maker].provider, MODELS[maker].modelId);
+  assert.ok(model);
+  return modelRuntime.completeSimple(
+    model,
+    { messages: [{ role: "user", content: "side", timestamp: 0 }] },
+    options,
+  );
+}
+
+/** A point where a test holds a request. */
+function gate() {
+  let release!: () => void;
+  const released = new Promise<void>((done) => (release = done));
+  const state = {
+    reached: false,
+    release,
+    hold: async () => {
+      state.reached = true;
+      await released;
+    },
+  };
+  return state;
+}
+
+await test("a stop blocks a request that is still on its way", async () => {
+  const points: Record<string, (hold: () => Promise<void>) => SideOptions> = {
+    headers: (hold) => ({
+      transformHeaders: async (headers) => {
+        await hold();
+        return headers;
+      },
+    }),
+    payload: (hold) => ({
+      onPayload: async () => {
+        await hold();
+        return undefined;
+      },
+    }),
+    // The first attempt is refused with a 503; the stop is saved before the next attempt.
+    retry: () => ({ maxRetries: 2 }),
+  };
+  for (const maker of ["anthropic", "openai", "codex"] as const) {
+    for (const [point, optionsAt] of Object.entries(points)) {
+      // A Codex request is never repeated.
+      if (maker === "codex" && point === "retry") continue;
+      const label = `${maker} ${point}`;
+      const env = await setup();
+      const main = gate();
+      const side = gate();
+      try {
+        // Codex needs the plan sign-in and OpenAI an API key.
+        const billing = maker === "openai" ? "api" : "plan";
+        const { ref } = await env.create("anthropic", billing);
+        env.answer = async (body) => {
+          if (body.includes('"side"')) {
+            side.reached = true;
+            return { status: 503, headers: { "retry-after-ms": "1500" } };
+          }
+          await main.hold();
+          return { status: 200, headers: ANTHROPIC.extraUsage };
+        };
+        const run = send(env, ref);
+        await until(() => main.reached, `${label}: the run's request is out`);
+        const reply = sideRequest(env, ref, maker, optionsAt(side.hold));
+        await until(() => side.reached, `${label}: the side request is held`);
+        const sent = env.requests.length;
+        main.release();
+        const text = mismatch(billing === "api" ? "API key" : "Plan", "Anthropic", "Extra usage");
+        assert.equal(await run, text, label);
+        side.release();
+        const { stopReason, errorMessage } = await reply;
+        assert.equal(stopReason, "error", label);
+        assert.ok(errorMessage?.includes(text), `${label}: ${errorMessage}`);
+        assert.equal(env.requests.length, sent, label);
+      } finally {
+        main.release();
+        side.release();
+        await env.close();
+      }
+    }
+  }
+});
+
+await test("a reply is checked with the type its credential was read for", async () => {
+  const env = await setup();
+  const auth = gate();
+  const headers = gate();
+  try {
+    const { ref } = await env.create("anthropic", "plan");
+    const { modelRuntime } = liveSession(env, ref);
+
+    // Picked before the read: the new key is sent, and its reply counts.
+    const getAuth = modelRuntime.getAuth.bind(modelRuntime);
+    modelRuntime.getAuth = (async (...args: Parameters<typeof getAuth>) => {
+      await auth.hold();
+      return getAuth(...args);
+    }) as typeof getAuth;
+    env.answer = async () => ({ status: 200, headers: ANTHROPIC.api });
+    const before = sideRequest(env, ref, "anthropic");
+    await until(() => auth.reached, "held before the credential is read");
+    await env.driver.setSessionModel(ref, { ...MODELS.anthropic, billing: "api" });
+    auth.release();
+    assert.equal((await before).stopReason, "stop");
+    modelRuntime.getAuth = getAuth;
+
+    // Picked after the read: the old key is sent, and its reply counts too.
+    const after = sideRequest(env, ref, "anthropic", {
+      transformHeaders: async (value) => {
+        await headers.hold();
+        return value;
+      },
+    });
+    await until(() => headers.reached, "held after the credential is read");
+    await env.driver.setSessionModel(ref, { ...MODELS.anthropic, billing: "plan" });
+    headers.release();
+    assert.equal((await after).stopReason, "stop");
+    assert.equal(env.requests.length, 2);
+  } finally {
+    auth.release();
+    headers.release();
+    await env.close();
+  }
+});
+
+await test("a request behind a virtual model is checked once, for the provider that sends it", async () => {
+  const env = await setup();
+  try {
+    const { ref } = await env.driver.createSession(env.workspace, {
+      initialModel: MODELS.anthropic,
+    });
+    const { modelRuntime } = liveSession(env, ref);
+    const target = modelRuntime.getModel(MODELS.codex.provider, MODELS.codex.modelId);
+    assert.ok(target);
+    modelRuntime.registerVirtualModel({
+      provider: "openai",
+      id: "router",
+      name: "Router",
+      route: () => ({ model: target, thinkingLevel: "off" }),
+    });
+    const router = modelRuntime.getModel("openai", "router");
+    assert.ok(router);
+    const ask = () =>
+      modelRuntime.completeSimple(router, {
+        messages: [{ role: "user", content: "side", timestamp: 0 }],
+      });
+    env.answer = async () => ({ status: 200, headers: codex("10", "false") });
+    assert.equal((await ask()).stopReason, "stop");
+    env.answer = async () => ({ status: 200, headers: codex("100", "true") });
+    assert.equal((await ask()).errorMessage, mismatch("Plan", "OpenAI", "Extra usage"));
+    assert.equal(env.requests.length, 2);
+  } finally {
+    await env.close();
+  }
+});
+
+await test("a side request is checked however the extension sends it", async () => {
+  const env = await setup();
+  try {
+    const { ref } = await env.create("codex", "plan");
+    const { modelRuntime } = liveSession(env, ref);
+    const model = modelRuntime.getModel(MODELS.codex.provider, MODELS.codex.modelId);
+    assert.ok(model);
+    env.answer = async () => ({ status: 200, headers: codex("100", "true") });
+    const text = mismatch("Plan", "OpenAI", "Extra usage");
+    // Codex reports its billing only over SSE.
+    const simple = await sideRequest(env, ref, "codex", { transport: "auto" });
+    assert.equal(simple.errorMessage, text);
+    const other = await env.create("codex", "plan");
+    const full = await liveSession(env, other.ref).modelRuntime.complete(model, {
+      messages: [{ role: "user", content: "side", timestamp: 0 }],
+    });
+    assert.equal(full.errorMessage, text);
+    assert.equal(env.requests.length, 2);
   } finally {
     await env.close();
   }
