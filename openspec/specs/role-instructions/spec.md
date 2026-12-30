@@ -608,11 +608,11 @@ The lead's Merge instructions SHALL say to merge only after a pi-gui message say
 - **AND** its merge steps contain `git ls-remote origin refs/heads/` before `gh pr merge <number> --merge --match-head-commit <sha>`, and say not to merge when the base tip differs from the one in the message
 - **AND** it says that after pi-gui ejects the task from the head, the task stays approved, the PR Babysitter (or the implementer for a behaviour fix) fixes the cause, or re-runs the check when its cause is outside the code, the lead does not merge and does not ask the user to approve again, and pi-gui puts the task back in the queue by itself when the pull request is ready
 - **AND** it says that after a `merge-queue-left` message the lead does not merge, and that a user who wants to stop a queued merge uses "Leave queue"
-- **AND** `workflow-lead.md` says that pi-gui puts the task in the merge queue on the standing approval, that the lead merges with the Merge section's steps when the queue says so, and that the lead reports an eject to the workflow thread with `send_message_to_thread`, and it does not contain "merge-approved"
+- **AND** `workflow-lead.md` says that the merge card is answered in the workflow thread and that only a Merge option on it approves the merge, that the lead merges with the Merge section's steps when the queue says so, and that the lead reports an eject to the workflow thread with `send_message_to_thread`, and it contains neither "merge-approved" nor "standing approval"
 
 ### Requirement: The babysitter merges the base only for the merge queue's update
 
-The PR Babysitter's instructions SHALL say to merge the base branch into the branch only when the lead passes on the merge queue's update, to resolve the conflicts and push, and to run no local checks for that update. They SHALL say never to merge the base at any other time, also not for conflicts. The rules to never rebase and never force-push SHALL stay. The lead's and the workflow lead's instructions SHALL say the same about the update, and that an approved merge joins the queue as soon as the pull request is open.
+The PR Babysitter's instructions SHALL say to merge the base branch into the branch only when the lead passes on the merge queue's update, to resolve the conflicts and push, and to run no local checks for that update. They SHALL say never to merge the base at any other time, also not for conflicts. The rules to never rebase and never force-push SHALL stay. The lead's instructions SHALL say the same about the update, and that a merge the lead decides joins the queue as soon as the pull request is open.
 
 #### Scenario: Babysitter branch step
 
@@ -629,7 +629,8 @@ The PR Babysitter's instructions SHALL say to merge the base branch into the bra
 #### Scenario: A workflow lead is told when its task joins the merge queue
 
 - **WHEN** `plugins/lifecycle/prompts/workflow-lead.md` is read
-- **THEN** it says "As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue" and "The queue merges it only when every required check passed on a commit that holds the latest base", and does not say "has no conflicts"
+- **THEN** it says that the task joins the merge queue only after a Merge option on its merge card, and that the queue merges it only when every required check passed on a commit that holds the latest base
+- **AND** it does not contain "As soon as the pull request is open"
 
 ### Requirement: The lead confirms an epic's understanding before the workflow plan
 
@@ -655,7 +656,6 @@ The Discuss instructions SHALL tell the lead to separate the need from the solut
 - When the cheaper one meets the need, make the choice between the two your first `ask_user` question, with your recommendation. It is a question of scope, not of how to build it. Never skip this question or make the choice only in the summary. A question you ask in discuss follows the Intent and scope setting. When Intent and scope is yours to decide, call `ask_user` the same way and pass your decision in `lead_decisions.understanding`. When you or the workflow lead made this choice, the summary says so, because the user has not seen the question. When there is no real alternative, or the request is so small that the other choice saves little work, such as a small bug fix or one new option, ask nothing extra: say it in the summary.
 - Judge an alternative only against the need. Never reject it because the user asked for the named solution, because it lacks a feature of that solution, or because of an existing scaffold or an earlier plan. This also holds when the user raises an alternative later: compare it again, do not defend the plan. Once the user picks on a card, gives a reason or repeats the choice, accept it and move on.
 ```
-
 
 ### Requirement: The babysitter recovers from a check that needs only a new run
 
@@ -716,7 +716,6 @@ The instructions SHALL treat a backlog task, an epic's subtask and a brief from 
 - When discuss drops or changes an acceptance criterion of the source task, change the task with `task_edit` to match the confirmed understanding, and add a note that says what was dropped and why. A dropped piece becomes its own task only if the user agrees.
 ```
 
-
 ### Requirement: A side remark of the user gets no contract of its own
 
 The instructions SHALL tell the lead to do a side remark of the user the cheapest way, with one line under MVP scope and no requirement, scenario or check unless the user asks to protect it. They SHALL tell the designer to make such a remark a task, with no requirement, scenario or check.
@@ -735,7 +734,6 @@ The instructions SHALL tell the lead to do a side remark of the user the cheapes
 ```
 - A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.
 ```
-
 
 ### Requirement: The instructions know one kind of task
 

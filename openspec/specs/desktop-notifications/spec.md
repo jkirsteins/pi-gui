@@ -170,7 +170,7 @@ For a card it notifies, `ThreadNotifier` SHALL add `quick` to the phone push whe
 
 ### Requirement: A merge the user did not approve is announced once
 
-When `set_stage` to done finds the pull request merged, and the saved approval for it is marked as made by the lead or the thread is a workflow subtask lead with a saved approval for it, the lifecycle plugin SHALL announce the merge once per pull request, also after a restart. When a Done card follows, it SHALL put the merge line in that card's heading and mark the card `alwaysNotify`. Otherwise it SHALL emit `pi-gui:merge-notice` with the merge line. Other merges SHALL not be announced.
+When `set_stage` to done finds the pull request merged, and the saved approval for it is marked as made by the lead or by another agent, the lifecycle plugin SHALL announce the merge once per pull request, also after a restart. For the lead's own approval, when a Done card follows, it SHALL put the merge line in that card's heading and mark the card `alwaysNotify`. Otherwise it SHALL emit `pi-gui:merge-notice` with the merge line. Other merges SHALL not be announced.
 
 #### Scenario: A lead-decided merge puts its merge line in the first Done card
 
@@ -188,8 +188,9 @@ When `set_stage` to done finds the pull request merged, and the saved approval f
 
 #### Scenario: A workflow merge sends one merge notice
 
-- **WHEN** a workflow subtask lead settles in monitor while PR #21 is open, ready and has no open blocking finding, then `gh` reports PR #21 merged and the lead calls `set_stage` to done with the summary "Ships it."
-- **THEN** no `pi-gui:merge-notice` event is emitted after the settle, no card is shown, and exactly one is emitted after `set_stage`, with `{ "sessionId": "s", "body": "PR #21 merged into main on the workflow's standing approval. Ships it." }`
+- **WHEN** a subtask lead's merge card for PR #21 is answered "Merge, keep open" by an agent, then `gh` reports PR #21 merged, the lead calls `set_stage` to done with the summary "Ships it.", the Done card is closed with no answer, and the lead calls `set_stage` to done again
+- **THEN** exactly one `pi-gui:merge-notice` event is emitted, before the first Done card, with `{ "sessionId": "s", "body": "PR #21 merged into main by the workflow lead's decision. Ships it." }`
+- **AND** both Done cards' titles start with the line "PR #21 merged. Mark ship it done?" and their dialog options hold no `alwaysNotify`
 
 #### Scenario: A merge the user approved is not announced
 
