@@ -33,7 +33,10 @@ export function formatDuration(ms: number): string {
 /** Trees never change, so whether two of them differ only under openspec/ is cached. */
 const sameCodeCache = new Map<string, boolean>();
 
+const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
 async function sameCode(root: string, a: string, b: string, exec: Exec): Promise<boolean> {
+  if (!OBJECT_ID.test(a) || !OBJECT_ID.test(b)) return false;
   if (a === b) return true;
   const key = `${a}:${b}`;
   const cached = sameCodeCache.get(key);
@@ -122,6 +125,38 @@ export async function readProgressFacts(
   return facts;
 }
 
+function quietAt(facts: ProgressFacts): number | undefined {
+  return max([facts.stageEnteredAt, max(facts.gateTries), facts.newestRunAt, facts.lastCommitAt]);
+}
+
+export function loopText(facts: ProgressFacts): string | undefined {
+  const [first, ...others] = facts.repeatFailures;
+  if (!first) return undefined;
+  return `Failed on ${first.trees} code versions, no pass since: ${first.name}${others.length > 0 ? ` (+${others.length} more)` : ""}`;
+}
+
+/** Pure: the short form for the sidebar (no stage) or the epic panel (with stage). */
+export function progressShort(
+  state: TaskState,
+  facts: ProgressFacts,
+  now: number,
+  withStage: boolean,
+): string {
+  const age = (at: number) => formatDuration(now - at);
+  const parts: string[] = [];
+  const inStage = facts.stageEnteredAt !== undefined ? age(facts.stageEnteredAt) : undefined;
+  if (withStage)
+    parts.push(inStage ? `${stageLabel(state.stage)} ${inStage}` : stageLabel(state.stage));
+  else if (inStage) parts.push(inStage);
+  const s = facts.scenarios;
+  if (s && STAGES.indexOf(state.stage) >= STAGES.indexOf("build"))
+    parts.push(s.known ? `${s.passing}/${s.total} pass` : "not checked yet");
+  if (facts.lastCommitAt !== undefined) parts.push(`commit ${age(facts.lastCommitAt)} ago`);
+  const newest = quietAt(facts);
+  if (newest !== undefined) parts.push(`quiet ${age(newest)}`);
+  return parts.join(" - ");
+}
+
 /** Pure: one line from the facts. Quiet time is a plain fact, never a warning. */
 export function progressLine(state: TaskState, facts: ProgressFacts, now: number): string {
   const age = (at: number) => formatDuration(now - at);
@@ -140,17 +175,9 @@ export function progressLine(state: TaskState, facts: ProgressFacts, now: number
   }
   if (facts.lastCommitAt !== undefined) parts.push(`Last commit ${age(facts.lastCommitAt)} ago`);
   parts.push(`Gate tries ${facts.gateTries.length}`);
-  const newest = max([
-    facts.stageEnteredAt,
-    max(facts.gateTries),
-    facts.newestRunAt,
-    facts.lastCommitAt,
-  ]);
+  const newest = quietAt(facts);
   if (newest !== undefined) parts.push(`Quiet ${age(newest)}`);
-  const [first, ...others] = facts.repeatFailures;
-  if (first)
-    parts.push(
-      `Failed on ${first.trees} code versions, no pass since: ${first.name}${others.length > 0 ? ` (+${others.length} more)` : ""}`,
-    );
+  const loop = loopText(facts);
+  if (loop) parts.push(loop);
   return parts.join(" | ");
 }

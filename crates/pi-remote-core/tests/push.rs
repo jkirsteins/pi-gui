@@ -223,3 +223,26 @@ fn a_sealed_notice_matches_the_phone_fixture() {
     assert_eq!(cut.title, format!("{}...", "é".repeat(77)));
     assert_eq!(cut.body, format!("{}...", "a".repeat(237)));
 }
+
+#[test]
+fn a_tap_on_a_limit_push_opens_the_thread_list() {
+    let (stored, mut desktop) = stored_pairing();
+    let mut shell = Shell::with_store(Some(stored));
+    let tap = || Event::NotificationOpened {
+        thread: "limits".into(),
+    };
+    shell.send(tap());
+    shell.send(Event::Start);
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(false));
+    shell.deliver(&mut desktop, &two_threads());
+    assert_eq!(shell.view().screen, ScreenView::Threads);
+    assert!(shell.view().thread.is_none());
+
+    shell.send(Event::OpenThread {
+        thread: "w1:s1".into(),
+    });
+    assert_eq!(shell.view().thread.map(|t| t.id), Some("w1:s1".into()));
+    shell.send(tap());
+    assert_eq!(shell.view().screen, ScreenView::Threads);
+    assert!(shell.view().thread.is_none());
+}

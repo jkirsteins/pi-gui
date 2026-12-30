@@ -1215,6 +1215,9 @@ app
           options: PickWorkspaceIconOptions,
         ) => Promise<string | null | undefined>)
       | undefined;
+    let summarizeThreadActivityOverride:
+      | ((input: { title: string; excerpt: string }) => Promise<string | null | undefined>)
+      | undefined;
     const workspaceIconScans: string[] = [];
     let deferredThreadTitle:
       | {
@@ -1410,6 +1413,7 @@ app
         generateThreadTitleOverride?.(workspace, options),
       pickWorkspaceIconOverride: async (workspace, options) =>
         pickWorkspaceIconOverride?.(workspace, options),
+      summarizeThreadActivityOverride: async (input) => summarizeThreadActivityOverride?.(input),
       ...(appTestMode
         ? { onWorkspaceIconScan: (projectPath: string) => workspaceIconScans.push(projectPath) }
         : {}),
@@ -1798,6 +1802,7 @@ app
           runScheduledTaskRuntimeTool: (input: ScheduledTaskRuntimeToolTestInput) =>
             runScheduledTaskRuntimeToolForTest(scheduledTaskRuntimeBridge, input),
           tickWorkflows: () => store.tickWorkflows(),
+          tickTaskProgress: () => store.tickTaskProgress(),
           tickMergeQueue: () => store.tickMergeQueue(),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
@@ -1807,6 +1812,10 @@ app
                 deferredThreadTitle = { resolve, reject };
               });
           },
+          setThreadActivitySummary: (answer: string | null) => {
+            summarizeThreadActivityOverride = async () => answer;
+          },
+          tickThreadActivity: () => store.tickThreadActivity(),
           setWorkspaceIconPick: (answer: string | null) => {
             pickWorkspaceIconOverride = async () => answer;
           },
@@ -1862,15 +1871,21 @@ app
         return !!window && !window.isDestroyed() && isSessionActivelyViewed(state, target, window);
       },
       showOnDesktop: (notification) => manager.showThreadNotification(notification),
+      showLimitOnDesktop: (notification) => manager.showLimitNotification(notification),
       pushToPhone: phonePushSink(() => remoteBridgeOwner),
     });
-    const stopThreadNotifier = threadNotifier.start();
+    const notifier = threadNotifier;
+    const stopThreadNotifier = notifier.start();
+    const stopLimitNotices = store.subscribeToProviderLimitStarts((status, state) => {
+      notifier.notifyProviderLimit(status, state);
+    });
     const stopPhoneBadge = watchPhoneBadge(
       store,
       phoneBadgeSink(() => remoteBridgeOwner),
     );
     stopNotifications = () => {
       stopPhoneBadge();
+      stopLimitNotices();
       stopThreadNotifier();
       threadNotifier = undefined;
       stopManager();

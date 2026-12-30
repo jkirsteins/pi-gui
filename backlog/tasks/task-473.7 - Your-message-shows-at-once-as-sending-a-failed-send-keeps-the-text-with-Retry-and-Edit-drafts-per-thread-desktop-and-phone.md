@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-30T05:53:48Z'
+updated_date: '2026-12-30T07:13:10Z'
 labels:
   - desktop
   - ux
@@ -51,4 +51,6 @@ Scope: on Enter the renderer adds an optimistic user row keyed by the client id,
 2026-12-29 from TASK-473.31 (one simulator recording on a busy Mac, cause not confirmed): on the iPhone a sent message only fades in at its final place; no frame shows the slide from the bottom that the code intends. Likely cause: the slide transition in apps/ios/Pi/Views/MessageView.swift is set on a part inside the message row, not on the row itself. Since this task rebuilds how a sent message appears, confirm and fix it here, or remove the dead slide code.
 
 2026-12-30 OpenSpec change: optimistic-sent-messages. Confirmed understanding: a failed send stays in the transcript with Retry and Edit on both surfaces (text not put back into the composer), failed messages survive an app restart, queued messages show in the transcript with their actions instead of the separate list, and a message lost in a crash right after pi took it becomes a failed one. Dropped criterion "A draft typed in one thread does not show in another": it already works and is tested on both surfaces. Slash and shell commands keep today's behaviour.
+
+2026-12-30 workflow decision: split by message state. This task delivers the sending and failed rows (with Retry and Edit). Queued messages in the transcript moved to TASK-473.23; criterion #5's queued part is done there, and the queued list above the input box stays until then.
 <!-- SECTION:NOTES:END -->

@@ -231,6 +231,8 @@ async function setup(
     readonly agentIgnoresCards?: boolean;
     /** TASK-1.2's lead is at monitor with a ready PR #21; the agent may answer its merge card. */
     readonly readyPr?: boolean;
+    /** `gh` answers that a branch has no pull request, as GitHub does for an epic's own branch. */
+    readonly noPullRequests?: boolean;
   } = {},
 ) {
   const fixture = await createBacklogFixture();
@@ -469,6 +471,20 @@ async function setup(
         args: { parent_task: "TASK-1", concurrency: 2, edges, milestones },
       };
     }
+    // Told that no subtask is left to run, the workflow agent ends the epic's own thread.
+    if (
+      last?.role === "user" &&
+      last.content.includes("No subtask of the epic workflow for TASK-1 is left to run")
+    )
+      return {
+        tool: "set_stage",
+        args: {
+          stage: "done",
+          outcome: "completed",
+          reason: "Every subtask is merged and the goal is met.",
+          summary: "The epic is finished: TASK-1.2 and TASK-1.3 are merged.",
+        },
+      };
     if (last?.role === "user" && last.content.includes("Skip TASK-1.2"))
       return { tool: "update_epic_plan", args: { skip: ["TASK-1.2"] } };
     if (last?.role === "user" && last.content.includes("Add TASK-1.4"))
@@ -515,6 +531,12 @@ async function setup(
     options.defaultThinkingLevel,
   );
   await makeBacklogMcpHealthy(fixture.fakeBinDir);
+  if (options.noPullRequests)
+    await writeFile(
+      join(fixture.fakeBinDir, "gh"),
+      "#!/bin/sh\necho 'no pull requests found for branch' >&2\nexit 1\n",
+      { mode: 0o755 },
+    );
   const launched = await launchBacklogFixture(fixture, {
     repositories: [project],
     notificationLogPath: options.notificationLogPath,
@@ -1303,6 +1325,100 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
     expect(lead.rootWorkspaceId).toBe(project.id);
     expect(dirname(lead.path)).toBe(dirname(caller.path));
     expect(await git(lead.path, "rev-parse", "HEAD")).toBe(s.originHead);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a finished epic ends its own thread on the Done card", async () => {
+  test.setTimeout(240_000);
+  const s = await setup({ noPullRequests: true });
+  try {
+    await startThreadFromSurface(s.window, {
+      environment: "worktree",
+      prompt: "Run TASK-1 as a workflow",
+    });
+    const epic = await getDesktopState(s.window);
+    const epicRef = {
+      workspaceId: epic.selectedWorkspaceId!,
+      sessionId: epic.selectedSessionId!,
+    };
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toContainText("Does this capture what you want?", { timeout: 60_000 });
+    await answerCard(s.window, "Yes, that's right", undefined, card);
+    await expect(card).toContainText("Run TASK-1 as a workflow?", { timeout: 60_000 });
+    await answerCard(s.window, "Confirm", undefined, card);
+    const finished = () =>
+      s.server.requests
+        .flatMap((request) => request.messages)
+        .filter(
+          (message) =>
+            message.role === "user" &&
+            message.content.includes("No subtask of the epic workflow for TASK-1 is left to run"),
+        );
+
+    // The first subtask merges: one is still to run, so the thread is told nothing.
+    await expect
+      .poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2"), { timeout: 60_000 })
+      .toBeTruthy();
+    await finishLead(s, "TASK-1.2");
+    await expect
+      .poll(
+        async () => {
+          await tickWorkflows(s.harness);
+          return leadOf(await getDesktopState(s.window), "TASK-1.3");
+        },
+        { timeout: 60_000 },
+      )
+      .toBeTruthy();
+    expect(finished()).toEqual([]);
+    await expect(card).toHaveCount(0);
+
+    // The last subtask merges: the thread is told once, and its agent shows the Done card.
+    await finishLead(s, "TASK-1.3");
+    await tickWorkflows(s.harness);
+    await expect(card).toContainText("End The epic as completed?", { timeout: 60_000 });
+    await tickWorkflows(s.harness);
+    expect(new Set(finished().map((message) => message.content))).toEqual(
+      new Set([
+        [
+          "No subtask of the epic workflow for TASK-1 is left to run: 3 merged, 0 skipped.",
+          "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
+          "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
+        ].join("\n"),
+      ]),
+    );
+    const row = s.window.locator(`.session-row[data-session-id="${epicRef.sessionId}"]`);
+    await expect(row).toContainText("The epic");
+
+    await answerCard(s.window, "Done and archive", undefined, card);
+    await expect
+      .poll(
+        async () => {
+          const state = await getDesktopState(s.window);
+          return (
+            state.workspaces
+              .flatMap((workspace) => workspace.sessions)
+              .find((session) => session.id === epicRef.sessionId)?.archivedAt !== undefined
+          );
+        },
+        { timeout: 90_000 },
+      )
+      .toBe(true);
+    const stage = JSON.parse(
+      await readFile(
+        join(
+          epic.workspaces.find((workspace) => workspace.id === epicRef.workspaceId)!.path,
+          ".pi-gui",
+          "bundled-plugins",
+          "lifecycle",
+          "state.json",
+        ),
+        "utf8",
+      ).catch(() => '{"stage":"removed with the worktree"}'),
+    ) as { stage: string };
+    expect(["done", "removed with the worktree"]).toContain(stage.stage);
   } finally {
     await s.harness.close();
     await s.server.close();
@@ -2941,6 +3057,106 @@ test("the phone gets the workflow lead's card about a subtask card raised after 
   } finally {
     await phone?.close();
     await harness.close().catch(() => undefined);
+    await s.server.close();
+  }
+});
+
+const tickTaskProgress = (harness: DesktopHarness) =>
+  harness.electronApp.evaluate(async () => {
+    const hooks = (
+      globalThis as { __PI_APP_TEST_HOOKS?: { tickTaskProgress?: () => Promise<void> } }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.tickTaskProgress) throw new Error("tickTaskProgress hook is unavailable");
+    await hooks.tickTaskProgress();
+  });
+
+test("a running subtask shows its lead's progress and loop mark", async () => {
+  test.setTimeout(180_000);
+  const s = await setup();
+  const w = s.window;
+  try {
+    await approveWorkflow(w);
+    await expect.poll(async () => leadOf(await getDesktopState(w), "TASK-1.2")).toBeTruthy();
+    await expect(row(w, "TASK-1.2")).toContainText("Running");
+    const state = await getDesktopState(w);
+    const root = leadPath(state, "TASK-1.2");
+    const taskDir = join(root, ".pi-gui", "bundled-plugins", "lifecycle");
+    const now = Date.now();
+    await mkdir(join(root, "openspec", "changes", "roll-up", "specs", "x"), { recursive: true });
+    await writeFile(
+      join(root, "openspec", "changes", "roll-up", "specs", "x", "spec.md"),
+      "## ADDED Requirements\n\n### Requirement: R\n\n#### Scenario: Third scenario\n\n- **WHEN** a\n- **THEN** b\n",
+    );
+    await writeFile(
+      join(root, "openspec", "changes", "roll-up", "tasks.md"),
+      "## Scenario checks\n\n### x\n\n#### R\n\n- Third scenario: `check-C`\n",
+    );
+    await mkdir(taskDir, { recursive: true });
+    await writeFile(
+      join(taskDir, "state.json"),
+      JSON.stringify({ stage: "build", change: "roll-up", stageEnteredAt: now - 125 * 60_000 }),
+    );
+    await writeFile(
+      join(taskDir, "checks.json"),
+      JSON.stringify({
+        runs: [1, 2, 3].map((n) => ({
+          command: "check-C",
+          exitCode: 1,
+          tree: `tree-${n}`,
+          at: now - (40 - n * 10) * 60_000,
+        })),
+      }),
+    );
+    await tickTaskProgress(s.harness);
+
+    const loop = "Failed on 3 code versions, no pass since: Third scenario";
+    const status = rowStatus(w, "TASK-1.2");
+    await expect(row(w, "TASK-1.2")).toHaveAttribute("data-status", "running");
+    await expect(status).toHaveText(
+      /^Build 2h 0\dm - not checked yet - commit \d+m ago - quiet \d+m$/,
+    );
+    const title = await status.getAttribute("title");
+    expect(title).toMatch(/^Stage: Build 2h 0/);
+    expect(title!.endsWith(loop)).toBe(true);
+    const metrics = await status.evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      fontSize: parseFloat(getComputedStyle(el).fontSize),
+    }));
+    expect(metrics.height).toBeLessThan(2 * metrics.fontSize);
+
+    const mark = row(w, "TASK-1.2").getByTestId("workflow-loop");
+    await expect(mark).toHaveCount(1);
+    await expect(mark).toHaveAttribute("title", loop);
+    const warning = await w.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--warning)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    expect(await mark.evaluate((el) => getComputedStyle(el).color)).toBe(warning);
+    await expect(row(w, "TASK-1.3")).toContainText("Waiting on TASK-1.2");
+    await expect(row(w, "TASK-1.3").getByTestId("workflow-loop")).toHaveCount(0);
+
+    const lead = leadOf(state, "TASK-1.2")!;
+    await emitTestSessionEvent(s.harness, {
+      type: "hostUiRequest",
+      sessionRef: lead,
+      timestamp: new Date().toISOString(),
+      request: { kind: "input", requestId: "q1", title: "Which one?" },
+    });
+    await expect(status).toHaveText("Needs you");
+    await expect(row(w, "TASK-1.2").getByTestId("workflow-loop")).toHaveCount(1);
+    await expect(epicRow(w).getByTestId("workflow-progress")).toHaveText(
+      "1 of 3 merged - 1 needs you",
+    );
+    const dialog = w.getByRole("dialog", { name: "Which one?" });
+    await dialog.getByRole("textbox").fill("The first");
+    await dialog.getByTestId("extension-dialog-submit").click();
+    await expect(status).not.toHaveText("Needs you");
+  } finally {
+    await s.harness.close();
     await s.server.close();
   }
 });

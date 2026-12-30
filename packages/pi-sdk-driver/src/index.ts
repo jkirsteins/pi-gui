@@ -80,6 +80,7 @@ export type {
 } from "./process/runtime-view-host.js";
 export type { PromptRefineQuestion, PromptRefineResult } from "./prompt-refiner.js";
 export { refinePrompt } from "./prompt-refiner.js";
+export { summarizeThreadActivity } from "./thread-activity-summarizer.js";
 export type { BillingType, ProviderApiKeyLookup, ThreadBilling } from "./billing-credentials.js";
 export {
   BILLING_PROVIDER_IDS,

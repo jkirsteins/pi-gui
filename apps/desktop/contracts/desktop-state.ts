@@ -192,6 +192,22 @@ export interface QueuedComposerMessage {
   readonly updatedAt: string;
 }
 
+export interface TaskProgressView {
+  /** The full line, as in the task thread's status line. */
+  readonly line: string;
+  /** Short form without the stage, for the sidebar row. */
+  readonly short: string;
+  /** Short form with the stage, for the epic panel row. */
+  readonly stageShort: string;
+  /** The loop text; set only while the loop signal is on. */
+  readonly loop?: string;
+}
+
+export interface ThreadActivity {
+  readonly text: string;
+  readonly source: "output" | "summary";
+}
+
 export interface SessionRecord {
   readonly id: string;
   readonly title: string;
@@ -215,6 +231,10 @@ export interface SessionRecord {
   readonly runtimeStatus?: RuntimeStatus;
   /** Set while an agent start for this thread waits at the turn gate. */
   readonly turnWait?: "slot" | "load" | "disk-low" | "disk-critical";
+  /** Set on a lead thread whose task has facts to show. */
+  readonly taskProgress?: TaskProgressView;
+  /** One-line "what the agent is doing" text for the sidebar; not saved. */
+  readonly activity?: ThreadActivity;
   /** Set on a thread of a pausing or paused tree; `root` names the top-level thread, on any other. */
   readonly pause?: {
     readonly state: "pausing" | "paused";

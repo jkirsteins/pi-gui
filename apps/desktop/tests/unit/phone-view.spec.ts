@@ -8,6 +8,7 @@ import {
   type SessionRecord,
 } from "../../contracts/desktop-state";
 import type { WorkflowView } from "../../contracts/workflows";
+import { ProviderLimitTracker } from "../../electron/conversation/provider-limits";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { designTabs } from "../../../../plugins/lifecycle/src/ask";
@@ -433,6 +434,56 @@ test("limit lines are projected and kept current", () => {
   time.advanceTo(200_000);
   expect(fake.sent).toHaveLength(count);
   view.dispose();
+});
+
+test("the approaching line reaches the phone updates and clears at the reset", async () => {
+  const time = fakeClock();
+  const sessions = [idle("A", "a", 13)];
+  const fake = fakeHost(stateOf(sessions, { revision: 1 }), time.at);
+  const view = new PhoneView(fake.host, { ...time.clock, wallNow: Date.now });
+  view.receive({ type: "subscribe", content: {} });
+  let revision = 1;
+  const tracker = new ProviderLimitTracker({
+    changed: (providerLimits) => {
+      revision += 1;
+      fake.setState(stateOf(sessions, { revision, providerLimits }));
+    },
+    started: () => undefined,
+  });
+  const reset = Date.now() + 4_000;
+  const read = (usedPercent: number) => {
+    tracker.handle({
+      type: "providerLimit",
+      sessionRef: { workspaceId: "ws", sessionId: "a" },
+      timestamp: new Date().toISOString(),
+      provider: "claude-bridge",
+      model: "m",
+      modelName: "M",
+      billing: "plan",
+      state: "plan",
+      limits: [{ windowMinutes: 300, usedPercent, resetsAt: new Date(reset).toISOString() }],
+    });
+    time.advanceTo(time.at() + 50);
+  };
+  const lastLimits = () => {
+    const message = fake.sent.at(-1)!.message;
+    if (message.type !== "state_change") throw new Error("expected a change");
+    return message.content.limits?.map(({ tone, title }) => ({ tone, title }));
+  };
+  const line = (percent: number) => ({
+    tone: "warning",
+    title: `Anthropic plan: ${percent}% of 5-hour limit used`,
+  });
+
+  read(82);
+  expect(lastLimits()).toEqual([line(82)]);
+  read(90);
+  expect(lastLimits()).toEqual([line(90)]);
+  await expect.poll(() => revision, { timeout: reset - Date.now() + 3_000 }).toBe(4);
+  time.advanceTo(time.at() + 50);
+  expect(lastLimits()).toEqual([]);
+  view.dispose();
+  tracker.dispose();
 });
 
 test("the disk line goes to the phone first and clears", () => {

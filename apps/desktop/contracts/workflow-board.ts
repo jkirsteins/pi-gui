@@ -1,6 +1,7 @@
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../plugins/lifecycle/src/approval-title";
-import type { SessionExtensionDialogRecord } from "./desktop-state";
+import type { SessionExtensionDialogRecord, TaskProgressView } from "./desktop-state";
 import type { LeadDecisionSettings } from "./lead-decisions";
+import { PROGRESS_STATUS_CLASS } from "./task-progress";
 import { leadCardsForUser } from "./workflow-cards";
 import { directBlockers, milestoneName, sharedBlockers, workflowSteps } from "./workflow-order";
 import {
@@ -27,6 +28,8 @@ export interface DesignApproval {
 export interface NodeState {
   readonly kind: WorkflowNodeKind;
   readonly label: string;
+  readonly detail?: string;
+  readonly loop?: string;
 }
 
 export function nodeState(
@@ -35,13 +38,23 @@ export function nodeState(
   ui: UiBySession,
   leadDecisions: LeadDecisionSettings | undefined,
   hidden: readonly string[],
+  progress?: TaskProgressView,
 ): NodeState {
   const kind = workflowNodeKind(node, workflow, ui, leadDecisions);
   if (kind === "done") return { kind, label: "Done" };
   if (kind === "skipped") return { kind, label: "Skipped" };
   if (kind === "failed") return { kind, label: "Failed" };
-  if (kind === "needs-you") return { kind, label: "Needs you" };
-  if (kind === "running") return { kind, label: "Running" };
+  if (kind === "needs-you")
+    return { kind, label: "Needs you", ...(progress?.loop ? { loop: progress.loop } : {}) };
+  if (kind === "running")
+    return progress
+      ? {
+          kind,
+          label: progress.stageShort,
+          detail: progress.line,
+          ...(progress.loop ? { loop: progress.loop } : {}),
+        }
+      : { kind, label: "Running" };
   if (kind === "queued") return { kind, label: "Ready - queued" };
   const ended = blockingDependencies(node, workflow.nodes).filter(
     (id) => workflow.nodes.find((entry) => entry.taskId === id)?.status === "failed",
@@ -84,6 +97,8 @@ export function designApprovals(
 export interface BoardModelRow {
   readonly node: WorkflowNodeView;
   readonly state: NodeState;
+  readonly loops: readonly string[];
+  readonly statusClass: string;
 }
 export interface BoardModelStep {
   readonly number: number;
@@ -112,6 +127,7 @@ export function workflowBoard(
   workflow: WorkflowView,
   ui: UiBySession,
   leadDecisions: LeadDecisionSettings | undefined,
+  progressByLead: Readonly<Record<string, TaskProgressView>> = {},
 ): WorkflowBoardModel {
   const { nodes } = workflow;
   const kindOf = (node: WorkflowNodeView) => workflowNodeKind(node, workflow, ui, leadDecisions);
@@ -131,10 +147,22 @@ export function workflowBoard(
       done,
       complete: step.every((node) => node.status === "merged" || node.status === "skipped"),
       hasFold: done > 0 && done < step.length,
-      rows: step.map((node) => ({
-        node,
-        state: nodeState(node, workflow, ui, leadDecisions, shared),
-      })),
+      rows: step.map((node) => {
+        const state = nodeState(
+          node,
+          workflow,
+          ui,
+          leadDecisions,
+          shared,
+          node.lead ? progressByLead[`${node.lead.workspaceId}:${node.lead.sessionId}`] : undefined,
+        );
+        return {
+          node,
+          state,
+          loops: state.loop ? [state.loop] : [],
+          statusClass: state.detail ? PROGRESS_STATUS_CLASS : "workflow-board__status",
+        };
+      }),
     };
   });
   return {

@@ -184,8 +184,10 @@ function refused(value: string) {
   return { ...text(value), details: { error: value } };
 }
 
-/** Longest `summary` set_stage stores, counted after trimming. */
+/** Longest `summary` set_stage stores, counted after trimming and without its images. */
 const SUMMARY_LIMIT = 800;
+/** An image and the white space after it, in code too. The caption excludes `[` to stay linear. */
+const MARKDOWN_IMAGE = /!\[[^[\]\n]*\]\((?:<[^<>\n]*>|[^()<>\s]*)\)\s*/g;
 
 const WAIVED_LINE = "Scenario checks were waived by the user and were not run.";
 
@@ -1935,7 +1937,7 @@ function lifecycle(
         summary: {
           type: "string",
           description:
-            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the Done card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
+            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the Done card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters; embedded images do not count. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
         },
         understanding: {
           type: "string",
@@ -2337,9 +2339,10 @@ function lifecycle(
       return refused(
         `Stage "${target}" needs a "summary": what was achieved, the backlog task and the backlog changes. The task state is unchanged.`,
       );
-    if (summary.length > SUMMARY_LIMIT)
+    const summaryLength = summary.replace(MARKDOWN_IMAGE, "").trim().length;
+    if (summaryLength > SUMMARY_LIMIT)
       return refused(
-        `The summary is ${summary.length} characters long; the limit is ${SUMMARY_LIMIT}. The task state is unchanged.`,
+        `The summary is ${summaryLength} characters long without its images; the limit is ${SUMMARY_LIMIT}. The task state is unchanged.`,
       );
     if (summary) next.summary = summary;
 
