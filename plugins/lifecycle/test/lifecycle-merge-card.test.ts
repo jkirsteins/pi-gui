@@ -545,3 +545,18 @@ test("screenshots in the summary do not count toward its limit and reach the mer
     t.restore();
   }
 });
+
+test("image markup in code or after a backslash counts toward the summary limit", async () => {
+  const image = "![Board](</tmp/scratch folder/board.png>)";
+  const t = await setUp({ state: { summary: "old" } });
+  try {
+    for (const literal of [`\`${image}\``, `\`\`\`\n${image}\n\`\`\``, `\\${image}`]) {
+      const summary = `${"x".repeat(799 - literal.length)}\n\n${literal}\n\n${image}`;
+      const reply = await t.setStage({ stage: "monitor", summary });
+      assert.match(reply, /801/, literal);
+      assert.equal(readState(t.wt)?.summary, "old", literal);
+    }
+  } finally {
+    t.restore();
+  }
+});

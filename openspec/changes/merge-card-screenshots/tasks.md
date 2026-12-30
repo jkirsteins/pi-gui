@@ -49,3 +49,53 @@ Paths are under `plugins/lifecycle/`. Write each test first and see it fail.
 #### The implementer takes screenshots of visible work
 
 - The implementer takes screenshots of visible work and reports them: `node --test --test-reporter=tap --test-name-pattern="^the implementer takes screenshots of visible work and reports them$" plugins/lifecycle/test/prompts.test.ts | grep -Ec "^ok [0-9]+ - the implementer takes screenshots of visible work and reports them$"`
+
+## Review fix round 1
+
+The finding is accepted. Paths are under `plugins/lifecycle/`. No scenario text and no check command changes.
+
+- [x] R1.1 Finding 1 (rule 1: a run reproduces the defect). The length check removes image markup inside code, but the app draws that markup as text. So a summary with 801 characters of text is accepted. The spec says that all text other than embedded images counts. The same happens after a backslash (`\![a](/b.png)`), so one pattern fixes both.
+  - Test first. In `test/lifecycle-merge-card.test.ts`, add this test right after the test `screenshots in the summary do not count toward its limit and reach the merge card unchanged`. Before the fix it fails on the first literal: the reply is `Stage is now monitor.` and has no `801`.
+
+  ````ts
+  test("image markup in code or after a backslash counts toward the summary limit", async () => {
+    const image = "![Board](</tmp/scratch folder/board.png>)";
+    const t = await setUp({ state: { summary: "old" } });
+    try {
+      for (const literal of [`\`${image}\``, `\`\`\`\n${image}\n\`\`\``, `\\${image}`]) {
+        const summary = `${"x".repeat(799 - literal.length)}\n\n${literal}\n\n${image}`;
+        const reply = await t.setStage({ stage: "monitor", summary });
+        assert.match(reply, /801/, literal);
+        assert.equal(readState(t.wt)?.summary, "old", literal);
+      }
+    } finally {
+      t.restore();
+    }
+  });
+  ````
+
+  - Then, in `extensions/lifecycle.ts`, replace the constant `MARKDOWN_IMAGE` and its comment with:
+
+  ```ts
+  /**
+   * An escaped character, code, or (group 2) an embedded image and the white space after it. The first
+   * two are matched so that image markup in them stays text. The caption excludes `[` to stay linear.
+   */
+  const TEXT_OR_IMAGE =
+    /\\.|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|(!\[[^[\]\n]*\]\((?:<[^<>\n]*>|[^()<>\s]*)\)\s*)/gs;
+  ```
+
+  - In the same file, replace the line `const summaryLength = summary.replace(MARKDOWN_IMAGE, "").trim().length;` with:
+
+  ```ts
+      const summaryLength = summary
+        .replace(TEXT_OR_IMAGE, (match: string, _ticks?: string, image?: string) =>
+          image ? "" : match,
+        )
+        .trim().length;
+  ```
+
+  - Run all of `test/lifecycle-merge-card.test.ts` and `test/lifecycle-close.test.ts`, and `pnpm check` at the root.
+  - Commit the fix, the test, `tasks.md` and `design.md` together, and push. The designer already updated Decision 1 and the spikes in `design.md`.
+
+No finding was refuted.

@@ -185,8 +185,12 @@ function refused(value: string) {
 
 /** Longest `summary` set_stage stores, counted after trimming and without its images. */
 const SUMMARY_LIMIT = 800;
-/** An embedded image and the white space after it. The caption excludes `[` to stay linear. */
-const MARKDOWN_IMAGE = /!\[[^[\]\n]*\]\((?:<[^<>\n]*>|[^()<>\s]*)\)\s*/g;
+/**
+ * An escaped character, code, or (group 2) an embedded image and the white space after it. The first
+ * two are matched so that image markup in them stays text. The caption excludes `[` to stay linear.
+ */
+const TEXT_OR_IMAGE =
+  /\\.|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|(!\[[^[\]\n]*\]\((?:<[^<>\n]*>|[^()<>\s]*)\)\s*)/gs;
 
 const WAIVED_LINE = "Scenario checks were waived by the user and were not run.";
 
@@ -2319,7 +2323,11 @@ function lifecycle(
       return refused(
         `Stage "${target}" needs a "summary": what was achieved, the backlog task and the backlog changes. The task state is unchanged.`,
       );
-    const summaryLength = summary.replace(MARKDOWN_IMAGE, "").trim().length;
+    const summaryLength = summary
+      .replace(TEXT_OR_IMAGE, (match: string, _ticks?: string, image?: string) =>
+        image ? "" : match,
+      )
+      .trim().length;
     if (summaryLength > SUMMARY_LIMIT)
       return refused(
         `The summary is ${summaryLength} characters long without its images; the limit is ${SUMMARY_LIMIT}. The task state is unchanged.`,
