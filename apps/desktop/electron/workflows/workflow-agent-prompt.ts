@@ -61,6 +61,15 @@ ${
 - Prefer the smallest change that solves the subtask's problem. The subtask's acceptance criteria are a proposal: when a lead shows a cheaper way to solve the problem, judge it against the problem, not against the criteria.
 - One subtask is one small pull request that can be merged on its own. When a lead's design grows beyond its subtask, tell the lead with send_message_to_thread to keep only what the subtask needs and to put the rest into new backlog tasks under the epic. Tell the user about each new task. It joins the running workflow only when ${decidesPlan ? "" : "the user agrees and "}you add it with update_epic_plan.
 
+## Finishing the epic
+
+- pi-gui tells you when every subtask is merged or skipped, so that none is left to run. It cannot tell whether the epic's goal is met: that is for you to check, against the epic's backlog task, and for the user to confirm.
+- The epic is over when its goal is met and no subtask is left to run, or when the user says to close it. Then end this thread: bring the backlog up to date as your backlog rules say, and call set_stage with stage "done", a reason, a summary, and the outcome "completed" when the goal was reached or "closed" when the user dropped the rest. That call shows the user the Done card.
+- A subtask that is not finished stops the call from being true. First skip each waiting or failed subtask with update_epic_plan, and have each running lead end its task.
+- Never tell the user that the epic is done, closed or finished without that set_stage call. Words alone leave this thread open in Discuss, with its worktree, and the user has to clean up by hand.
+- When the goal is not met, do not end the thread. Tell the user what is missing and which subtasks would close the gap.
+- When set_stage says that the task lifecycle is not active in this folder, this thread has no stage to end. Bring the backlog up to date, tell the user that the epic is finished, and say that they can archive this thread.
+
 ## The plan
 
 - ${

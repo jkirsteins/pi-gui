@@ -4,7 +4,7 @@ title: Designs choose cheap scenario checks, and expensive ones need the user's 
 status: In Progress
 assignee: []
 created_date: '2026-12-17T11:15:32Z'
-updated_date: '2026-12-17T11:21:04Z'
+updated_date: '2026-12-30T06:20:29Z'
 labels:
   - lifecycle
 dependencies: []
@@ -36,4 +36,6 @@ Related: TASK-305.18 (specs are concise behavioural contracts), TASK-305.16 (sce
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: cheap-scenario-checks
+
+2026-12-30 status check against origin/jk: PR #184 (draft, change cheap-scenario-checks) has had no update since 2026-12-17. It is built on 'Verified by' lines in specs, which PR #185 (TASK-305.16) removed; check commands now live in tasks.md under '## Scenario checks'. The PR needs a rework to put the Takes and Expensive lines in that mapping, or a restart. The need is unchanged: no lifecycle code on jk weighs check cost, and the designer prompt has no cost guidance.
 <!-- SECTION:NOTES:END -->

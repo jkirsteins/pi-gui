@@ -40,6 +40,8 @@ export interface WorkflowRecord {
   readonly nodes: readonly WorkflowNode[];
   /** Decision entries saved with their plan that the thread's session does not have yet. */
   readonly unpostedDecisions?: readonly UnpostedDecision[];
+  /** The workflow thread was told that no subtask is left to run, for the plan as it is. */
+  readonly toldNothingLeft?: boolean;
 }
 
 export interface UnpostedDecision {
@@ -47,7 +49,10 @@ export interface UnpostedDecision {
   readonly entry: DecisionEntryMessage;
 }
 
-export interface WorkflowView extends Omit<WorkflowRecord, "nodes" | "unpostedDecisions"> {
+export interface WorkflowView extends Omit<
+  WorkflowRecord,
+  "nodes" | "unpostedDecisions" | "toldNothingLeft"
+> {
   readonly nodes: readonly WorkflowNodeView[];
 }
 
@@ -62,7 +67,7 @@ export function blockingDependencies(
 
 /** What the window gets: no worktree paths. */
 export function workflowView(record: WorkflowRecord): WorkflowView {
-  const { nodes, unpostedDecisions: _unposted, ...rest } = record;
+  const { nodes, unpostedDecisions: _unposted, toldNothingLeft: _told, ...rest } = record;
   return {
     ...rest,
     nodes: nodes.map(({ lead, ...node }) => ({

@@ -3,9 +3,10 @@ id: TASK-470.7
 title: >-
   First-run onboarding asks which model makers you want, signs you in, and sets
   default billing types
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T07:13:09Z'
+updated_date: '2026-12-30T06:12:41Z'
 labels:
   - providers
   - billing
@@ -27,9 +28,17 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 On first launch with no Anthropic or OpenAI sign-in, onboarding asks which makers to use and can be skipped
+- [ ] #1 On first launch with no Anthropic or OpenAI sign-in or API key and no saved default model, onboarding asks which makers to use and can be skipped; it does not come back after a skip or a finish
 - [ ] #2 For each chosen maker the user can sign in to the plan, add an API key, or both
-- [ ] #3 The user picks a default billing type, model and effort, and new threads use them
+- [ ] #3 The user picks one default model with its billing type and one default effort, and new threads use them
 - [ ] #4 Settings lets the user change the same defaults later
 - [ ] #5 An Electron test shows onboarding on a fresh profile and not on a configured one
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: first-run-model-setup
+
+Confirmed understanding (2026-12-30): one default model, billing type and effort, not one set per maker, because a new thread starts on one model. Extra usage is not offered as a default because the model picker offers only Plan and API key. Setup shows after the first folder is open, because sign-in needs a workspace.
+<!-- SECTION:NOTES:END -->

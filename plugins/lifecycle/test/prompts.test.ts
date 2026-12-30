@@ -985,6 +985,12 @@ test("the lead passes a short summary at monitor and done", async () => {
   const ending = section(lead, "Ending without merging");
   assert.match(ending, /outcome: "completed"[^\n]*a `summary`/);
   assert.match(ending, /outcome: "closed"[^\n]*a `summary`/);
+  const description = await summaryDescription();
+  for (const word of ["monitor", "done", "800"])
+    assert.ok(description.includes(word), `summary description lacks ${word}`);
+});
+
+async function summaryDescription(): Promise<string> {
   const tools = new Map<string, { parameters: any }>();
   const fakePi = new Proxy(
     {
@@ -995,9 +1001,16 @@ test("the lead passes a short summary at monitor and done", async () => {
   );
   const { default: lifecycle } = await import("../extensions/lifecycle.ts");
   lifecycle(fakePi as never);
-  const description = tools.get("set_stage")?.parameters.properties.summary?.description ?? "";
-  for (const word of ["monitor", "done", "800"])
-    assert.ok(description.includes(word), `summary description lacks ${word}`);
+  return tools.get("set_stage")?.parameters.properties.summary?.description ?? "";
+}
+
+test("the lead puts screenshots and a live preview in the summary", async () => {
+  hasLines(section(read("lead.md"), "Merge"), [
+    "- For work with a visible result, put screenshots of the final code after the text of the summary, each as `![<what it shows>, <commit>, <time>](</absolute/path.png>)`. They do not count toward the 800 characters. The implementer reports them; if they are missing, ask for them before the archive message. If a live preview runs, check that it answers, then add its link after the screenshots. If no screenshot can be taken, say so in the text and go on. Work with no visible result needs none.",
+  ]);
+  assert.ok(
+    (await summaryDescription()).includes("at most 800 characters; embedded images do not count."),
+  );
 });
 
 test("the lead's prompts call the monitor stage Merge", () => {
@@ -1260,4 +1273,10 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
     );
   for (const file of [...walk(new URL("prompts/", root)), ...walk(new URL("src/", root))])
     assert.ok(!readFileSync(file, "utf8").includes("Verified by"), `${file} mentions Verified by`);
+});
+
+test("the implementer takes screenshots of visible work and reports them", () => {
+  hasLines(read("implementer.md"), [
+    "- When the work has a visible result, take screenshots of it after your last code commit and before you report. Take them again after each later fix that changes what is visible. Save them in the scratch folder and never commit them. Report each file's absolute path, what it shows, the commit and the time. If you have no way to take one, report that instead.",
+  ]);
 });

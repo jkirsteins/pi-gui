@@ -3,10 +3,10 @@ id: TASK-435.2
 title: >-
   Task progress rolls up to the lead row, the epic workflow panel and the
   sidebar
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T10:00:42Z'
-updated_date: '2026-12-17T11:47:31Z'
+updated_date: '2026-12-30T08:13:35Z'
 labels:
   - lifecycle
   - progress
@@ -36,3 +36,9 @@ Second slice of TASK-435. The facts-based progress from TASK-435.1 is only usefu
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: task-progress-rollup
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #182: https://github.com/jkirsteins/pi-gui/pull/182
+<!-- SECTION:FINAL_SUMMARY:END -->

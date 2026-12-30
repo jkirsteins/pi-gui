@@ -8,7 +8,7 @@ TBD - created by archiving change recap-merge-archive-cards. Update Purpose afte
 
 ### Requirement: set_stage stores the lead's summary
 
-`set_stage` SHALL take a `summary` string. A call that enters monitor or done from another stage SHALL carry a summary that is not blank. A summary SHALL be at most 800 characters after trimming. A call that carries a summary SHALL store it trimmed in the task state as `summary`, replacing the stored one. A call that breaks these rules SHALL be refused, and the task state SHALL stay unchanged. Other calls SHALL behave as they did before this change.
+`set_stage` SHALL take a `summary` string. A call that enters monitor or done from another stage SHALL carry a summary that is not blank. A summary SHALL be at most 800 characters after trimming, without its images. A call that carries a summary SHALL store it trimmed in the task state as `summary`, replacing the stored one. A call that breaks these rules SHALL be refused, and the task state SHALL stay unchanged. Other calls SHALL behave as they did before this change.
 
 #### Scenario: A summary is stored when entering done and replaced by a later call
 
@@ -56,3 +56,14 @@ The plugin SHALL keep the latest `pi-gui:pull-requests` list pushed for its own 
 - **THEN** in the first, `select` was called once, the first line of its title is "PR #21 is ready. Merge it?", the rest of the title, trimmed, is exactly `[#21](https://github.com/o/r/pull/21)`, a blank line and `Ships it.`, and the fake `gh` was called exactly once
 - **AND** in the second, the title is exactly "PR #21 is ready. Merge it?"
 - **AND** in the third, the rest of the title, trimmed, is exactly `Ships it.`
+
+### Requirement: Embedded images do not count toward the summary limit
+
+The summary limit SHALL NOT count image markup, `![caption](path)`, or the white space after it. This SHALL hold wherever the markup stands, also in code. The caption has no square brackets or line breaks. The path is in angle brackets, or has no white space, round brackets or angle brackets. All other text SHALL count, links included. The stored summary SHALL keep its images, and the merge card SHALL show it unchanged.
+
+#### Scenario: Screenshots do not count toward the limit and reach the merge card unchanged
+
+- **WHEN** a lead's task is in monitor with summary "old" and a ready pull request numbered 21, and `set_stage` is called with `stage: "monitor"` and a summary of text, two images with captions (one path in angle brackets with a space, one without), a live preview link, one unpaired backtick before the images and one after them in separate paragraphs, and a third image in inline code, where the summary without the three images and the white space after each is 801 characters
+- **AND** the same call is made with one character of text less, and the lead's turn then settles
+- **THEN** the first reply contains "801" and "800", and the saved summary is still "old"
+- **AND** the second reply contains "Stage is now monitor", and the merge card's title is "PR #21 is ready. Merge it?", a blank line and exactly the summary that was passed, with its images and link
