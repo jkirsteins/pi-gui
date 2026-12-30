@@ -3,10 +3,10 @@ id: TASK-473.35
 title: >-
   After /tree, the transcript can keep showing the old branch while pi continues
   from the new one (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-30T01:24:56Z'
-updated_date: '2026-12-30T15:57:26Z'
+updated_date: '2026-12-30T16:09:27Z'
 labels:
   - desktop
   - ios
@@ -50,3 +50,9 @@ Scope: after /tree the transcript on desktop and phone shows the branch pi is on
 Results on the final code: the branch-switching /tree test passed 10 of 10 in one run, and all of tree-command.spec.ts 40 of 40. The 150 ms check uses the median of several switches (37 ms in the designer's trial build); one single switch there took 235 ms.
 Dropped from this task by the workflow lead: the live screen update after an extension's switch, now TASK-473.38. Until then the open thread can show the old branch after an extension's switch; the model gets the right one.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #324: https://github.com/jkirsteins/pi-gui/pull/324
+<!-- SECTION:FINAL_SUMMARY:END -->

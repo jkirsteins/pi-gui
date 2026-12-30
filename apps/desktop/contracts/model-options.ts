@@ -1,4 +1,8 @@
-import { missingCredentialMessage, type BillingType } from "@pi-gui/session-driver/billing";
+import {
+  BILLING_LABELS,
+  missingCredentialMessage,
+  type BillingType,
+} from "@pi-gui/session-driver/billing";
 import type {
   RuntimeModelRecord,
   RuntimeProviderRecord,
@@ -112,10 +116,12 @@ const MAKERS: Readonly<Record<string, string>> = {
   "openai-codex": "OpenAI",
 };
 
-const BILLING_LABELS: Readonly<Record<BillingType, string>> = { plan: "Plan", api: "API key" };
+/** Extra usage signs in with the plan, so it is ready when the plan is. */
+const readinessKey = (billing: BillingType) => (billing === "api" ? "api" : "plan");
 
 function billingReady(runtime: RuntimeSnapshot, providerId: string, billing: BillingType): boolean {
-  return runtime.providers.find((entry) => entry.id === providerId)?.billing?.[billing] === true;
+  const ready = runtime.providers.find((entry) => entry.id === providerId)?.billing;
+  return ready?.[readinessKey(billing)] === true;
 }
 
 /** The model's name without the maker's prefix and the bridge's context suffix. */
@@ -184,6 +190,11 @@ function billedChoices(runtime: RuntimeSnapshot, current?: ModelSelection): Mode
       const own = sourceRecords(runtime, BRIDGE).find((model) => model.modelId === current.modelId);
       if (own) lines.set(own.modelId, own);
     }
+    // The bridge cannot bill extra usage.
+    const extraProvider = maker === "Anthropic" ? "anthropic" : "openai-codex";
+    const extra = billingReady(runtime, extraProvider, "extra_usage")
+      ? sourceRecords(runtime, extraProvider)
+      : [];
     const apiProvider = maker === "Anthropic" ? "anthropic" : "openai";
     const api = billingReady(runtime, apiProvider, "api")
       ? sourceRecords(runtime, apiProvider).filter(enabled)
@@ -192,6 +203,7 @@ function billedChoices(runtime: RuntimeSnapshot, current?: ModelSelection): Mode
       choices.sort((left, right) => left.name.localeCompare(right.name));
     return [
       ...sorted([...lines.values()].map((model) => billedChoice(model, "plan"))),
+      ...sorted(extra.map((model) => billedChoice(model, "extra_usage"))),
       ...sorted(api.map((model) => billedChoice(model, "api"))),
     ];
   });
@@ -285,7 +297,7 @@ export function modelLabel(
   const name = record ? shortModelName(record.label) : modelId;
   const billing = selection.billing ?? defaultBillingOf(runtime, provider);
   // "Sign in with ChatGPT" on openai is not a proven plan, so no plan is claimed for it.
-  if (!billing || (provider === "openai" && billing === "plan")) return `${maker} - ${name}`;
+  if (!billing || (provider === "openai" && billing !== "api")) return `${maker} - ${name}`;
   return `${maker} - ${name} - ${BILLING_LABELS[billing]}`;
 }
 
@@ -298,7 +310,7 @@ export function missingBilling(
   if (!provider) return undefined;
   const billing = selection.billing ?? (provider === BRIDGE ? "plan" : undefined);
   const record = runtime.providers.find((entry) => entry.id === provider);
-  if (!billing || !record?.billing || record.billing[billing]) return undefined;
+  if (!billing || !record?.billing || record.billing[readinessKey(billing)]) return undefined;
   return missingCredentialMessage(provider, billing);
 }
 

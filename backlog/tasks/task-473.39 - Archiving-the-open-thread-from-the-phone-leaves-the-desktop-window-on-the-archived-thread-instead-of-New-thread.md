@@ -3,9 +3,10 @@ id: TASK-473.39
 title: >-
   Archiving the open thread from the phone leaves the desktop window on the
   archived thread instead of New thread
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-30T14:59:38Z'
+updated_date: '2026-12-30T16:22:50Z'
 labels:
   - desktop
   - remote
@@ -27,5 +28,11 @@ Scope: an archive from the phone moves every desktop window that shows that thre
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 remote-api.spec.ts "phone archives a thread" passes 10 runs in a row on jk
-- [ ] #2 A window showing a thread that the phone archives moves to New thread at once
+- [ ] #2 When the phone or the desktop archives a project's last open thread and the window shows it, the window goes to that project's New thread screen at once
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: archive-last-thread-new-thread. Cause found by a run: not window-owner.ts. The shared rule selection_after_archiving returns the threads view with no thread when the project's last open thread is archived, and the window then draws the archived thread. A desktop archive does the same. Confirmed scope: the last open thread of a project -> New thread screen, from phone and desktop. When another thread is open in the project, the window still goes to that thread, as today. Dropped: moving a second desktop window that shows the same thread (nobody has reported it).
+<!-- SECTION:NOTES:END -->

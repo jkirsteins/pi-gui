@@ -142,6 +142,7 @@ interface OrchestrationOwnerHost {
   isHeldByPause(sessionRef: SessionRef): boolean;
   /** The thread's tree is pausing or paused: a message to it waits in its queue until Resume. */
   isThreadPaused(sessionRef: SessionRef): boolean;
+  isStoppedForBilling(sessionRef: SessionRef): boolean;
   /** A card shown again after the app stopped is open: a message to the thread waits in its queue. */
   hasRestoredCard(sessionRef: SessionRef): boolean;
   ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
@@ -1258,9 +1259,11 @@ async function sendMessageToThreadToolResult(
     if (
       store.sessionFromState(target.sessionRef)?.status === "running" ||
       store.isThreadPaused(target.sessionRef) ||
+      store.isStoppedForBilling(target.sessionRef) ||
       store.hasRestoredCard(target.sessionRef)
     ) {
-      // Queued at once; nothing waits on the running turn, on Resume, or on a card shown again.
+      // Queued at once; nothing waits on the running turn, on Resume, on a stopped thread, or on
+      // a card shown again.
       await deliver(() => undefined);
     } else {
       // An idle recipient's prompt resolves only when its turn ends, so return once it starts,

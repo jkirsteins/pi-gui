@@ -95,6 +95,7 @@ function conversation(
     waitForStartingPrompt: async () => undefined,
     consumeInterruptedRun: () => false,
     isThreadPaused: () => false,
+    isStoppedForBilling: () => false,
     hasRestoredCard: () => faults.restoredCard === true,
     diskLevel: () => "ok",
     hasPendingQuestion: () => faults.pendingQuestion === true,
