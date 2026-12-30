@@ -316,20 +316,20 @@ impl Outgoing {
         failed.chain(sending).chain(waiting).collect()
     }
 
-    /// Takes the failed message `id` to send it again. None while another send of its thread
-    /// waits for the host, and when it cannot be sent as it was.
-    pub fn take_for_retry(&mut self, id: &str, host: &[Failed]) -> Option<Failed> {
-        let failed = self.find_failed(id, host)?;
-        if !failed.retryable || self.is_pending(&failed.thread) || self.in_flight(id) {
+    /// Takes the failed message `id` of `thread` to send it again. None while another send of
+    /// that thread waits for the host, and when it cannot be sent as it was.
+    pub fn take_for_retry(&mut self, id: &str, thread: &str, host: &[Failed]) -> Option<Failed> {
+        let failed = self.find_failed(id, thread, host)?;
+        if !failed.retryable || self.is_pending(thread) || self.in_flight(id) {
             return None;
         }
         self.drop_failed(id);
         Some(failed)
     }
 
-    /// Takes the failed message `id` to move it into the composer.
-    pub fn take_for_edit(&mut self, id: &str, host: &[Failed]) -> Option<Failed> {
-        let failed = self.find_failed(id, host)?;
+    /// Takes the failed message `id` of `thread` to move it into the composer.
+    pub fn take_for_edit(&mut self, id: &str, thread: &str, host: &[Failed]) -> Option<Failed> {
+        let failed = self.find_failed(id, thread, host)?;
         self.drop_failed(id);
         if host.iter().any(|h| h.id == id) {
             self.edited.push(id.to_owned());
@@ -337,11 +337,11 @@ impl Outgoing {
         Some(failed)
     }
 
-    fn find_failed(&self, id: &str, host: &[Failed]) -> Option<Failed> {
+    fn find_failed(&self, id: &str, thread: &str, host: &[Failed]) -> Option<Failed> {
         host.iter()
             .filter(|f| !self.edited.iter().any(|e| e == id && f.id == id))
             .chain(&self.failed)
-            .find(|f| f.id == id)
+            .find(|f| f.id == id && f.thread == thread)
             .cloned()
     }
 

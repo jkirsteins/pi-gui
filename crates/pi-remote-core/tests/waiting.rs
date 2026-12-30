@@ -793,3 +793,27 @@ fn failed_messages_survive_a_restart_and_end_with_the_pairing() {
     open(&mut shell, &mut other, "t");
     assert!(failed(&shell).is_empty());
 }
+
+#[test]
+fn a_late_tap_on_a_failed_message_leaves_the_open_thread_alone() {
+    const REFUSED: &str = "No API key";
+    for tap in ["Retry", "Edit"] {
+        let (mut shell, mut desktop) = online();
+        send(&mut shell, "one");
+        let one = sends(&shell, &mut desktop)[0].0.clone();
+        answer(&mut shell, &mut desktop, &one, false, Some(REFUSED));
+        let id = shell.view().thread.expect("T is open").failed[0].id.clone();
+
+        open(&mut shell, &mut desktop, "u");
+        shell.send(match tap {
+            "Retry" => Event::RetryFailed { id },
+            _ => Event::EditFailed { id },
+        });
+        shell.advance(50);
+        assert!(sends(&shell, &mut desktop).is_empty(), "{tap}");
+        assert_eq!(composer(&shell).draft, "", "{tap}");
+
+        open(&mut shell, &mut desktop, "t");
+        assert_eq!(failed(&shell), [failed_row("one", REFUSED)], "{tap}");
+    }
+}

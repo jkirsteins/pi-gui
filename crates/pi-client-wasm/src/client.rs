@@ -700,10 +700,9 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         started_running: bool,
         deliver_as: Option<String>,
     ) -> Option<(u32, Out)> {
-        let failed = self.outgoing.take_for_retry(message_id, host)?;
-        if failed.thread != key(workspace, session) {
-            return None;
-        }
+        let failed = self
+            .outgoing
+            .take_for_retry(message_id, &key(workspace, session), host)?;
         let (send, mut effects) = self.start_send(
             workspace,
             session,
@@ -742,7 +741,8 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         if self.drafts.selected_key() != key(workspace, session) || self.drafts.editing() {
             return Out::default();
         }
-        let Some(failed) = self.outgoing.take_for_edit(message_id, host) else {
+        let thread = key(workspace, session);
+        let Some(failed) = self.outgoing.take_for_edit(message_id, &thread, host) else {
             return Out::default();
         };
         let text = above(&failed.text, self.drafts.text());

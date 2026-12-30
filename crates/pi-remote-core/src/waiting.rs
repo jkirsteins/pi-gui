@@ -452,7 +452,7 @@ impl Model {
         if !waits && !send && !queue {
             return Command::done();
         }
-        let Some(failed) = self.outgoing.take_for_retry(id, &[]) else {
+        let Some(failed) = self.outgoing.take_for_retry(id, &thread, &[]) else {
             return Command::done();
         };
         let drafts = self.attached.remove(id).unwrap_or_default();
@@ -483,7 +483,7 @@ impl Model {
         if self.open_edit().is_some() {
             return;
         }
-        let Some(failed) = self.outgoing.take_for_edit(id, &[]) else {
+        let Some(failed) = self.outgoing.take_for_edit(id, &thread, &[]) else {
             return;
         };
         let text = above(&failed.text, self.drafts.text(&thread).unwrap_or_default());
