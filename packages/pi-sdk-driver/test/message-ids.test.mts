@@ -30,7 +30,15 @@ const EXTENSION = `export default function (pi) {
   globalThis.__idsPi = pi;
   pi.on("agent_settled", () => globalThis.__holdIdsSettle?.());
   pi.on("turn_start", () => globalThis.__holdIdsTurn?.());
+  let handOvers = 0;
   pi.on("input", async (event) => {
+    // Lets the hand-over to pi's queue pass, and handles the start itself.
+    if (event.text === "handle me on start" && ++handOvers === 1) return undefined;
+    if (event.text.startsWith("handle me")) {
+      // Long enough for the queue update that started it to go out first.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return { action: "handled" };
+    }
     if (event.text === "hold in hook") await globalThis.__holdIdsInput?.();
     return event.text === "hook me" ? { action: "transform", text: "hooked text" } : undefined;
   });
@@ -358,6 +366,104 @@ await test("a message is taken once written, and queued until then", async (t) =
   await second;
   await pumping;
   await waitFor(() => events.some((event) => event.type === "queuedMessageStarted"));
+  await waitFor(() => queuedIds().length === 0);
+  await driver.closeSession(ref);
+});
+
+await test("a starting queued message leaves the queue only when it was saved or handled", async (t) => {
+  const { workspace, sessions, makeDriver } = await setup(t);
+  let releaseReply!: () => void;
+  const replyHeld = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  let releaseEarlier!: () => void;
+  const earlierHeld = new Promise<void>((resolve) => {
+    releaseEarlier = resolve;
+  });
+  let calls = 0;
+  const driver = makeDriver((model) => {
+    calls += 1;
+    const hold = calls === 2 ? earlierHeld : calls === 3 ? replyHeld : undefined;
+    if (!hold) return reply(model, "ok");
+    const out = createAssistantMessageEventStream();
+    void hold.then(async () => {
+      for await (const event of reply(model, "ok")) out.push(event);
+    });
+    return out;
+  });
+  const ref = await create(driver, workspace);
+  const events: SessionDriverEvent[] = [];
+  driver.subscribe(ref, (event) => events.push(event));
+  const queuedIds = () => {
+    const last = [...events].reverse().find((event) => event.type === "sessionUpdated");
+    return (last?.snapshot.queuedMessages ?? []).map((message) => message.id);
+  };
+  await driver.sendUserMessage(ref, { text: "warm up" });
+  const manager = sessions[0]!.sessionManager;
+  const append = manager.appendMessage.bind(manager);
+  let refused = 0;
+  manager.appendMessage = (message) => {
+    if (message.role === "user" && JSON.stringify(message.content).includes("unsaved")) {
+      refused += 1;
+      throw new Error("the disk is full");
+    }
+    return append(message);
+  };
+
+  let taken = 0;
+  await assert.rejects(
+    driver.sendUserMessage(
+      ref,
+      { text: "unsaved direct", messageId: "id-direct" },
+      { onAccepted: () => void (taken += 1) },
+    ),
+    /pi could not save the message\./,
+  );
+  assert.equal(taken, 0);
+
+  const earlier = driver.sendUserMessage(ref, { text: "go on" });
+  await waitFor(() => calls === 2);
+  await driver.sendUserMessage(ref, {
+    text: "handle me while queued",
+    deliverAs: "followUp",
+    messageId: "id-early",
+  });
+  releaseEarlier();
+  await earlier;
+  await waitFor(() => queuedIds().length === 0);
+
+  const turn = driver.sendUserMessage(ref, { text: "and on" });
+  await waitFor(() => calls === 3);
+  await driver.sendUserMessage(ref, {
+    text: "unsaved queued",
+    deliverAs: "followUp",
+    messageId: "id-a",
+  });
+  releaseReply();
+  await turn.catch(() => undefined);
+  await waitFor(() => refused === 2);
+  await waitFor(() => queuedIds().join() === "id-a");
+  // Long enough for a second start to reach the failing write.
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual(queuedIds(), ["id-a"]);
+  assert.equal(refused, 2, "it started again on its own");
+  const started = events.flatMap((event) =>
+    event.type === "queuedMessageStarted" ? [event.message.id] : [],
+  );
+  assert.ok(!started.includes("id-a"));
+  // It is a queued message again, so the user can delete it.
+  await driver.replaceQueuedMessages(ref, []);
+  await waitFor(() => queuedIds().length === 0);
+
+  const at = new Date().toISOString();
+  const queued = (id: string, text: string) => ({
+    id,
+    text,
+    mode: "followUp" as const,
+    createdAt: at,
+    updatedAt: at,
+  });
+  await driver.replaceQueuedMessages(ref, [queued("id-b", "handle me on start")]);
   await waitFor(() => queuedIds().length === 0);
   await driver.closeSession(ref);
 });
