@@ -6,8 +6,8 @@
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use pi_remote_protocol::{
-    DeviceRegistry, EntryKind, Message, PauseAction, Project, SUPPORTED_VERSIONS, Session,
-    StateSnapshot, StaticKeypair, ThreadAction, ThreadPause, ThreadStatus, ThreadSummary,
+    DeviceRegistry, EntryKind, Message, PauseAction, Project, ProjectAction, SUPPORTED_VERSIONS,
+    Session, StateSnapshot, StaticKeypair, ThreadAction, ThreadPause, ThreadStatus, ThreadSummary,
     TranscriptEntry, TranscriptPage, respond,
 };
 use std::io::Read;
@@ -100,6 +100,10 @@ struct Desktop {
     open: Option<String>,
     transcript: Vec<TranscriptEntry>,
     paused: bool,
+    /// The project of the thread the phone started.
+    started: Option<String>,
+    /// The ids of the projects the phone removed.
+    removed: Vec<String>,
 }
 
 impl Desktop {
@@ -118,6 +122,8 @@ impl Desktop {
             open: None,
             transcript,
             paused: false,
+            started: None,
+            removed: Vec::new(),
         }
     }
 
@@ -145,6 +151,32 @@ impl Desktop {
                 };
                 vec![result, self.snapshot()]
             }
+            Message::StartThread { id, project, .. } => {
+                self.started = Some(project);
+                let result = Message::CommandResult {
+                    id,
+                    ok: true,
+                    error: None,
+                    thread: Some("started".into()),
+                    run: None,
+                };
+                vec![result, self.snapshot()]
+            }
+            Message::ProjectCommand {
+                id,
+                project,
+                action: ProjectAction::Remove,
+            } => {
+                self.removed.push(project);
+                let result = Message::CommandResult {
+                    id,
+                    ok: true,
+                    error: None,
+                    thread: None,
+                    run: None,
+                };
+                vec![result, self.snapshot()]
+            }
             Message::Command {
                 id,
                 action: action @ (ThreadAction::Pause | ThreadAction::Resume),
@@ -160,6 +192,22 @@ impl Desktop {
                 };
                 vec![result, self.snapshot()]
             }
+            Message::ImageRequest {
+                thread,
+                image,
+                attempt,
+                ..
+            } => {
+                let bytes = include_bytes!("../../../apps/desktop/resources/icon.png");
+                vec![Message::ImagePage(pi_remote_protocol::ImagePage {
+                    thread,
+                    image,
+                    offset: 0,
+                    total: u32::try_from(bytes.len()).expect("a small icon"),
+                    data: BASE64.encode(bytes),
+                    attempt,
+                })]
+            }
             _ => Vec::new(),
         }
     }
@@ -167,8 +215,8 @@ impl Desktop {
     fn snapshot(&mut self) -> Message {
         self.seq += 1;
         let mut threads = vec![
-            thread("running", "Running thread"),
-            thread("waiting", "Waiting thread"),
+            thread("running", "project", "Running thread"),
+            thread("waiting", "project", "Waiting thread"),
         ];
         if self.paused {
             threads[0].pause = Some(ThreadPause::Paused);
@@ -178,7 +226,9 @@ impl Desktop {
             threads[0].pause_action = Some(PauseAction::Pause);
         }
         threads[1].needs_you = true;
-        threads.extend((1..=30).map(|i| thread(&format!("idle-{i}"), &format!("Thread {i}"))));
+        threads.extend(
+            (1..=30).map(|i| thread(&format!("idle-{i}"), "project", &format!("Thread {i}"))),
+        );
         for t in &mut threads {
             if t.id == "idle-2" {
                 t.pause = Some(ThreadPause::Pausing);
@@ -187,17 +237,22 @@ impl Desktop {
                 t.pause_action = Some(PauseAction::ResumeAnyway);
             }
         }
+        threads.push(thread("beta-1", "beta", "Beta thread"));
+        threads.push(thread("gamma-1", "gamma", "Gamma thread"));
+        if let Some(project) = &self.started {
+            threads.insert(
+                0,
+                thread("started", project, &format!("Started in {project}")),
+            );
+        }
+        let mut projects = ["Alpha", "Beta", "Gamma", "Delta", "Project"]
+            .map(project)
+            .to_vec();
+        projects.retain(|p| !self.removed.contains(&p.id));
+        threads.retain(|t| !self.removed.contains(&t.project_id));
         Message::StateSnapshot(StateSnapshot {
             seq: self.seq,
-            projects: vec![Project {
-                id: "project".into(),
-                name: "Project".into(),
-                offers_worktree: false,
-                offers_process: false,
-                icon: None,
-                offers_run: false,
-                offers_remove_worktree: false,
-            }],
+            projects,
             threads,
             transcript: self.open.clone().map(|thread| TranscriptPage {
                 thread,
@@ -215,8 +270,20 @@ impl Desktop {
     }
 }
 
-fn thread(id: &str, title: &str) -> ThreadSummary {
-    serde_json::from_value(serde_json::json!({ "id": id, "project_id": "project", "title": title, "status": "idle", "needs_you": false })).expect("a thread")
+fn project(name: &str) -> Project {
+    Project {
+        id: name.to_lowercase(),
+        name: name.into(),
+        offers_worktree: false,
+        offers_process: false,
+        icon: (name == "Beta" || name == "Delta").then(|| "i".into()),
+        offers_run: false,
+        offers_remove_worktree: false,
+    }
+}
+
+fn thread(id: &str, project: &str, title: &str) -> ThreadSummary {
+    serde_json::from_value(serde_json::json!({ "id": id, "project_id": project, "title": title, "status": "idle", "needs_you": false })).expect("a thread")
 }
 
 fn entry(index: u32, kind: EntryKind, text: &str, message_id: Option<String>) -> TranscriptEntry {

@@ -22,18 +22,15 @@ function blockAfter(source, head) {
   throw new Error("the braces do not close");
 }
 
-// Throws when the sources lack the row or the form wired to the core.
+// Throws when the sources lack the entry or the form wired to the core.
 function check({ sheet, form, theme }) {
   assert.match(theme, /static\s+let\s+newProject\s*=\s*"folder\.badge\.plus"/);
 
-  const listEnd = sheet.indexOf("ForEach(newThread.projects");
-  assert.ok(listEnd >= 0, "the project list has no ForEach");
-  const afterList = sheet.slice(listEnd);
-  const row = blockAfter(afterList, /if\s+core\.view\.newProject\.available\s*/).body;
-  assert.match(row, /Text\("New project\.\.\."\)/);
-  assert.match(row, /Theme\.Icon\.newProject/);
-  assert.equal((row.match(/Theme\.Palette\.accent/g) ?? []).length >= 2, true, "row is not accent");
-  assert.match(row, /core\.send\(\.openNewProject\)/);
+  const menu = blockAfter(sheet, /var\s+projectMenu\b[\s\S]*?\bMenu\s*(?=\{)/).body;
+  const entry = blockAfter(menu, /if\s+core\.view\.newProject\.available\s*/).body;
+  assert.match(entry, /Button\s*\{/);
+  assert.match(entry, /Label\("New project\.\.\.",\s*systemImage:\s*Theme\.Icon\.newProject\)/);
+  assert.match(entry, /core\.send\(\.openNewProject\)/);
 
   for (const text of ["Location", "Name", "Creates ", "What do you want to build?"]) {
     assert.ok(form.includes(`"${text}`), `the form lacks "${text}"`);
@@ -49,7 +46,7 @@ function check({ sheet, form, theme }) {
   assert.deepEqual(clears, [], "the form clears a field");
 }
 
-test("new project sheet: the row and the form are wired to the core", () => {
+test("new project sheet: the entry and the form are wired to the core", () => {
   const sources = {
     sheet: read("Pi/Views/NewThreadSheet.swift"),
     form: read("Pi/Views/NewProjectForm.swift"),
@@ -59,7 +56,7 @@ test("new project sheet: the row and the form are wired to the core", () => {
 
   assert.throws(
     () => check({ ...sources, sheet: sources.sheet.replace("New project...", "More") }),
-    "a sheet without the row passes",
+    "a sheet without the entry passes",
   );
   assert.throws(
     () =>
@@ -69,15 +66,14 @@ test("new project sheet: the row and the form are wired to the core", () => {
       }),
     "a form without the error passes",
   );
-  const at = sources.sheet.indexOf("ForEach(newThread.projects");
-  const guard = blockAfter(sources.sheet.slice(at), /if\s+core\.view\.newProject\.available\s*/);
+  const guard = blockAfter(sources.sheet, /if\s+core\.view\.newProject\.available\s*/);
   const outside =
-    sources.sheet.slice(0, at + guard.start) +
+    sources.sheet.slice(0, guard.start) +
     `if core.view.newProject.available { EmptyView() }\n` +
     guard.body +
-    sources.sheet.slice(at + guard.end);
+    sources.sheet.slice(guard.end);
   assert.notEqual(outside, sources.sheet, "the mutation changed nothing");
-  assert.throws(() => check({ ...sources, sheet: outside }), "a row outside the guard passes");
+  assert.throws(() => check({ ...sources, sheet: outside }), "an entry outside the guard passes");
   const sent = sources.form.replace(
     /(core\.send\(\s*\.createProject\([^)]*\)\s*\))/,
     '$1\n        name = ""',
