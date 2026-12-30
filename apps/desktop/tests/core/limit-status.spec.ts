@@ -222,7 +222,10 @@ test("entries update and clear on reset or on a served response", async () => {
     const openAi = window.getByTestId("limit-status-entry").last().locator(".limit-status__detail");
     await expect(openAi).toHaveText(/\(in 2 min\)\.$/);
 
-    await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "served"));
+    await emitTestSessionEvent(
+      harness,
+      limitEvent(ref, "anthropic", "served", { billing: "apiKey" }),
+    );
     await expect(titles).toHaveText(["OpenAI plan limit reached"]);
     await expect(openAi).toHaveText(/\(in 1 min\)\.$/, { timeout: 45_000 });
     await expect(window.getByTestId("limit-status")).toHaveCount(0, {
@@ -376,14 +379,14 @@ test("providers that share a label keep one entry each", async () => {
   const { harness, window, threads } = await launchWithThread("limit-status-shared-label");
   try {
     const ref = threads[0].sessionRef;
-    await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "refused"));
-    await emitTestSessionEvent(harness, limitEvent(ref, "claude-bridge", "refused"));
+    await emitTestSessionEvent(harness, limitEvent(ref, "openai", "refused"));
+    await emitTestSessionEvent(harness, limitEvent(ref, "openai-codex", "refused"));
     const entries = window.getByTestId("limit-status-entry");
     await expect(entries).toHaveCount(2);
-    await emitTestSessionEvent(harness, limitEvent(ref, "openai-codex", "refused"));
+    await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "refused"));
     await expect(entries.locator(".limit-status__title")).toHaveText([
       "Anthropic limit reached",
-      "Anthropic limit reached",
+      "OpenAI limit reached",
       "OpenAI limit reached",
     ]);
     await expect(entries).toHaveCount(3);

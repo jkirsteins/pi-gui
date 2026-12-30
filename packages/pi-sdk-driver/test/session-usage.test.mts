@@ -375,6 +375,13 @@ await test("a built-in anthropic plan thread reports limits and readings", async
       modelName: model.name,
       billing: "plan",
       state: "plan",
+      limits: [
+        {
+          windowMinutes: 10080,
+          usedPercent: 40,
+          resetsAt: new Date((resetSeconds + 86400) * 1000).toISOString(),
+        },
+      ],
     },
     {
       provider: "anthropic",
@@ -390,6 +397,7 @@ await test("a built-in anthropic plan thread reports limits and readings", async
       billing: "plan",
       state: "refused",
       resetsAt: resetIso,
+      limits: [{ windowMinutes: 10080, usedPercent: 100, resetsAt: resetIso }],
     },
   ]);
   const weekly = driver.published.map((entry) =>

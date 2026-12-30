@@ -1,15 +1,15 @@
 ## 1. Texts (design decisions 3 and 6)
 
-- [ ] 1.1 Extend "the status lines read plainly" in `apps/desktop/tests/unit/limit-status-text.spec.ts` to the scenario. See it fail.
-- [ ] 1.2 In `apps/desktop/contracts/limit-status.ts`, add the kind `approaching` with `windowMinutes` and `usedPercent`, and its lines. Round the percentage. Move `windowLabel` there from `context-meter.tsx` as `planWindowLabel` and use it in both places. The hover card's text must not change. Share the "at <time>" text with `refusedDetail`.
+- [x] 1.1 Extend "the status lines read plainly" in `apps/desktop/tests/unit/limit-status-text.spec.ts` to the scenario. See it fail.
+- [x] 1.2 In `apps/desktop/contracts/limit-status.ts`, add the kind `approaching` with `windowMinutes` and `usedPercent`, and its lines. Round the percentage. Move `windowLabel` there from `context-meter.tsx` as `planWindowLabel` and use it in both places. The hover card's text must not change. Share the "at <time>" text with `refusedDetail`.
 
 ## 2. Tracker (design decisions 1 to 3)
 
-- [ ] 2.1 Write `apps/desktop/tests/unit/provider-limits.spec.ts` with "the bridge and the built-in provider share one plan status", "old and repeated readings do not warn again and a new period does" and "a limit that other threads clear and reach again notifies once". See them fail.
-- [ ] 2.2 Add `limits` to `ProviderLimitEvent` and `ProviderLimitReport`, and fill it in `createPlanLimitsExtension`. Update the expected reports in `packages/pi-sdk-driver/test/session-usage.test.mts`.
-- [ ] 2.3 Change `ProviderLimitTracker` to the account key, the window rules and the notify-once rules.
-- [ ] 2.4 In `apps/desktop/tests/core/limit-status.spec.ts`, give the `served` event of "entries update and clear on reset or on a served response" billing `apiKey`.
-- [ ] 2.5 In the same file, "providers that share a label keep one entry each" expects two entries for `anthropic` and `claude-bridge`, which are now one account. Use `openai` and `openai-codex` as the pair that shares a label, and `anthropic` as the third provider.
+- [x] 2.1 Write `apps/desktop/tests/unit/provider-limits.spec.ts` with "the bridge and the built-in provider share one plan status", "old and repeated readings do not warn again and a new period does" and "a limit that other threads clear and reach again notifies once". See them fail.
+- [x] 2.2 Add `limits` to `ProviderLimitEvent` and `ProviderLimitReport`, and fill it in `createPlanLimitsExtension`. Update the expected reports in `packages/pi-sdk-driver/test/session-usage.test.mts`.
+- [x] 2.3 Change `ProviderLimitTracker` to the account key, the window rules and the notify-once rules.
+- [x] 2.4 In `apps/desktop/tests/core/limit-status.spec.ts`, give the `served` event of "entries update and clear on reset or on a served response" billing `apiKey`.
+- [x] 2.5 In the same file, "providers that share a label keep one entry each" expects two entries for `anthropic` and `claude-bridge`, which are now one account. Use `openai` and `openai-codex` as the pair that shares a label, and `anthropic` as the third provider.
 - [ ] 2.6 Add "the approaching line reaches the phone updates and clears at the reset" to `apps/desktop/tests/unit/phone-view.spec.ts`. Connect a real `ProviderLimitTracker` to the fake host: its `changed` hook sets `providerLimits` in the host's state with a new revision. The tracker uses the real clock and the phone view the fake one, so advance the fake clock after each tracker change. The test needs 1.2 and 2.3, and no change in the phone view.
 
 ## 3. Notifications (design decision 5)
