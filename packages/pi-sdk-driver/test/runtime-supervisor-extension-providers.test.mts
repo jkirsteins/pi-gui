@@ -389,7 +389,7 @@ export default function onceProvider(pi) {
   );
 });
 
-test("a workspace removed during its first load does not keep that load's extension providers", async () => {
+await test("a workspace removed during its first load does not keep that load's extension providers", async () => {
   const { agentDir, workspacePath } = await createAgentDir();
   const { workspace, extensionPath } = await createProjectWorkspace(
     workspacePath,

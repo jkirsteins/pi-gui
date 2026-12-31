@@ -31,7 +31,7 @@ All four findings of the review at f3a2ac011 are accepted. No requirement, scena
   - Test, in the same file: `a workspace removed during its first load does not get that load's models`. Cover both cases: the project stays removed (no entry), and the project is added again and loaded before the old load ends (the entry of the new load stays). Also expect that no load starts while `remove` runs.
 - [x] 4.4 Finding 3, the test "a failed model load still gets an answer, and loaded models are not loaded again" in `apps/desktop/tests/unit/phone-thread-model.spec.ts`. In both parts, expect that the `thread_model_options` answer has `content.thread` "W1:s1" and the `new_thread_options` answer has `content.project` "W0". Check that it fails with the reviewer's `wrong-project.cjs`.
 - [x] 4.5 Finding 4: the cost lines are under "Scenario checks". The core check was measured by the implementer, the unit check in this round (2.5 s).
-- [ ] 4.6 Run both scenario checks, `workspace-runtime-loads.spec.ts`, all `apps/desktop/tests/unit/phone-*.spec.ts` files, `pnpm --filter @pi-gui/pi-sdk-driver test` and `pnpm check`. Commit and push.
+- [x] 4.6 Run both scenario checks, `workspace-runtime-loads.spec.ts`, all `apps/desktop/tests/unit/phone-*.spec.ts` files, `pnpm --filter @pi-gui/pi-sdk-driver test` and `pnpm check`. Commit and push.
 
 ## Scenario checks
 
