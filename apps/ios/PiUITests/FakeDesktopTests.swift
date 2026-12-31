@@ -255,4 +255,30 @@ final class FakeDesktopTests: XCTestCase {
         while Date() < end, element.value as? String != value { Thread.sleep(forTimeInterval: 0.25) }
         XCTAssertEqual(element.value as? String, value)
     }
+
+    func testAReadOnlyThreadShowsItsModelAndEffort() throws {
+        let app = try launchOnline()
+        app.element("thread-idle-1-title").tap()
+        let pill = app.element("pill-worker")
+        XCTAssertTrue(pill.waitForExistence(timeout: 10), "the worker has a pill")
+        pill.tap()
+        let notice = app.staticTexts["read-only-notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10), "the worker is read-only")
+        let model = app.staticTexts["composer-model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 5), "the model shows")
+        XCTAssertEqual(model.label, "anthropic:claude-opus-5-6")
+        XCTAssertEqual(app.staticTexts["composer-thinking"].label, "high")
+        XCTAssertFalse(app.buttons["composer-model"].exists, "the model is no menu")
+        XCTAssertFalse(app.buttons["composer-thinking"].exists, "the effort is no menu")
+        app.element("pill-plain-worker").tap()
+        XCTAssertTrue(model.waitForNonExistence(timeout: 10), "no model chip")
+        XCTAssertFalse(app.element("composer-model").exists)
+        XCTAssertFalse(app.element("composer-thinking").exists, "no effort chip")
+        let below = app.staticTexts.allElementsBoundByIndex.filter { $0.frame.minY >= notice.frame.maxY }
+        XCTAssertEqual(below.map(\.label).filter { $0 != "Chat with Lead" }, [], "no placeholder")
+
+        app.buttons["chat-with-lead"].tap()
+        XCTAssertTrue(app.buttons["composer-model"].waitForExistence(timeout: 10), "the lead's model is a menu")
+        XCTAssertTrue(app.buttons["composer-thinking"].exists, "the lead's effort is a menu")
+    }
 }
