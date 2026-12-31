@@ -10,17 +10,6 @@ export const REQUEST_MCP_SERVER_TOOL = "request_mcp_server";
 export const MCP_ATTENTION_MESSAGE = "pi-gui.mcp-attention";
 export const NO_MCP_ATTENTION_TEXT = "No MCP server in this thread needs the user now.";
 
-export interface McpUseRequest {
-  readonly sessionRef: SessionRef;
-  readonly toolName: string;
-  readonly input: unknown;
-}
-
-/** `block` is the tool result the agent gets instead of running the call. */
-export interface McpUseAnswer {
-  readonly block?: string;
-}
-
 /** `text` is the request tool's result. */
 export interface McpServerRequestAnswer {
   readonly text: string;
@@ -28,7 +17,6 @@ export interface McpServerRequestAnswer {
 
 /** What the extension asks the app about the thread's MCP card. */
 export interface McpAttentionHost {
-  wait(request: McpUseRequest, signal: AbortSignal): Promise<McpUseAnswer>;
   hint(sessionRef: SessionRef): Promise<string | undefined>;
   request(
     request: { readonly sessionRef: SessionRef; readonly server: string },
@@ -49,8 +37,7 @@ function textOf(content: unknown): string {
 }
 
 /**
- * Holds a tool call that names an MCP server needing the user until the thread's card settles it,
- * tells the agent in a note which servers need the user, and offers `request_mcp_server`.
+ * Tells the agent in a note which servers need the user, and offers `request_mcp_server`.
  */
 export function createMcpAttentionExtension(options: {
   readonly workspace: WorkspaceRef;
@@ -123,22 +110,6 @@ export function createMcpAttentionExtension(options: {
       const text = current ?? NO_MCP_ATTENTION_TEXT;
       if (text === lastText) return undefined;
       return { message: { customType: MCP_ATTENTION_MESSAGE, content: text, display: false } };
-    });
-
-    pi.on("tool_call", async (event, context) => {
-      const tool = pi.getAllTools().find((candidate) => candidate.name === event.toolName);
-      if (!event.toolName.startsWith("mcp__") && !tool?.reachesTools) return undefined;
-      const signal = context.signal ?? new AbortController().signal;
-      let answer: McpUseAnswer;
-      try {
-        answer = await host.wait(
-          { sessionRef: refOf(context), toolName: event.toolName, input: event.input },
-          signal,
-        );
-      } catch {
-        return signal.aborted ? { block: true, reason: STOPPED_TEXT } : undefined;
-      }
-      return answer.block ? { block: true, reason: answer.block } : undefined;
     });
   };
 }
