@@ -143,6 +143,7 @@ test("a valid phone start builds the new thread input and answers with the threa
     attachments: [],
     provider: "anthropic",
     modelId: "claude-x",
+    billing: "api" as const,
     thinkingLevel: "high",
   };
   expect(starts).toEqual([
@@ -625,4 +626,39 @@ test("a phone start is refused when its billing changed after the list was sent"
   expect(await go("default-again")).toMatchObject({ content: { ok: true } });
   expect(starts.map((input) => input.billing)).toEqual(["api", "plan", "api"]);
   expect(starts.at(-1)?.modelId).toBe("claude-b");
+});
+
+test("a default without a saved billing type is refused when the one its label showed changed", async () => {
+  const base = stateOf();
+  const at = (plan: boolean) => {
+    const runtime = base.runtimeByWorkspace.P1!;
+    const billed = {
+      ...runtime,
+      providers: [{ id: "anthropic", hasAuth: true, billing: { plan, api: true } }],
+      settings: { ...runtime.settings, defaultModelId: "claude-x" },
+    } as unknown as RuntimeSnapshot;
+    return { ...base, runtimeByWorkspace: { P3: billed } };
+  };
+  let state = at(false);
+  const { host, starts } = fakeStart();
+  const go = (id: string, showsOptions = true) =>
+    answer(start(R(id), { project: "P3", environment: "local" }), {
+      ...host,
+      showsOptions,
+      snapshot: () => state,
+      sendOptions: (project) => void newThreadOptionsMessage({ project }, state),
+    });
+  const expectRefused = async (id: string) =>
+    expect(await go(id)).toMatchObject({
+      content: { ok: false, error: expect.stringMatching(/billing changed on the desktop/) },
+    });
+
+  // A phone that never shows options has no label to keep to.
+  expect(await go("old-phone", false)).toMatchObject({ content: { ok: true } });
+  await expectRefused("nothing-sent");
+  expect(await go("shown")).toMatchObject({ content: { ok: true } });
+  state = at(true);
+  await expectRefused("plan-added");
+  expect(await go("shown-again")).toMatchObject({ content: { ok: true } });
+  expect(starts.map((input) => input.billing)).toEqual(["api", "api", "plan"]);
 });

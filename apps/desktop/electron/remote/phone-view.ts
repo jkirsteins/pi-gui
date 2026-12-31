@@ -67,6 +67,8 @@ import {
 
 export type { PhoneChange, PhoneProjection };
 
+const NEW_THREAD_OPTIONS_SINCE_VERSION = 6;
+
 export interface PhoneViewHost {
   snapshot(): DesktopAppState;
   subscribe(listener: (state: DesktopAppState) => void): () => void;
@@ -79,7 +81,10 @@ export interface PhoneViewHost {
     readonly measure: (bytes: Buffer) => ImageSize | undefined;
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments" | "dropAttachments">;
-  readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments" | "sendOptions">;
+  readonly start: Omit<
+    PhoneStartHost,
+    "takeAttachments" | "dropAttachments" | "sendOptions" | "showsOptions"
+  >;
   readonly create: PhoneCreateHost;
   readonly mergeQueue: PhoneMergeHost;
   /** The protocol version of the phone's session; the newest when it is not known. */
@@ -360,6 +365,7 @@ export class PhoneView {
           takeAttachments: (command, project, ids) =>
             this.uploads.takeForStart(command, project, ids),
           dropAttachments: (command) => this.uploads.drop(command),
+          showsOptions: (this.host.phoneVersion ?? 0) >= NEW_THREAD_OPTIONS_SINCE_VERSION,
           sendOptions: (project) => {
             const options = newThreadOptionsMessage({ project }, this.host.snapshot());
             if (options) this.host.send(options);

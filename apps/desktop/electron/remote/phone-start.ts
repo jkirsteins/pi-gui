@@ -41,6 +41,8 @@ export interface PhoneStartHost {
   dropAttachments(command: string): void;
   /** Sends the project's New thread options again, after a start that was checked against old ones. */
   sendOptions(project: string): void;
+  /** Whether the phone shows New thread options; older ones never ask for them. */
+  readonly showsOptions?: boolean;
 }
 
 type PhoneModel = NonNullable<ReturnType<typeof expectPhoneStartThread>["model"]>;
@@ -49,8 +51,14 @@ type PhoneModel = NonNullable<ReturnType<typeof expectPhoneStartThread>["model"]
 const sentOptions = new Map<string, ReturnType<typeof optionsOf>>();
 
 function optionsOf(runtime: Parameters<typeof newThreadDefaults>[0]) {
-  const defaults = newThreadDefaults(runtime);
-  return { defaults, models: pickerModels(runtime, defaults) };
+  const saved = newThreadDefaults(runtime);
+  const models = pickerModels(runtime, saved);
+  // With no saved billing type, the default bills to the one its label shows.
+  const billing =
+    saved.billing ??
+    models.find((model) => model.providerId === saved.provider && model.modelId === saved.modelId)
+      ?.billing;
+  return { defaults: { ...saved, ...(billing ? { billing } : {}) }, models };
 }
 
 /** The provider, model and billing type a start uses, with a pick or without one. */
@@ -180,8 +188,8 @@ export function handlePhoneStart(
     return refuse("This model is not enabled on the desktop.");
   }
   const shown = sentOptions.get(folder.id);
-  // Older phones never ask for options, so only a pick needs a list to check against.
-  if (shown ? startsOn(shown, picked) !== startsOn(current, picked) : picked) {
+  // With none sent since the app started, the phone may still show those of the last run.
+  if (shown ? startsOn(shown, picked) !== startsOn(current, picked) : picked || host.showsOptions) {
     const refusal = refuse(
       "The model or its billing changed on the desktop. Check it and start again.",
     );
