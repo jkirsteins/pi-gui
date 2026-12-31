@@ -17,6 +17,7 @@ import {
   type DesignOutline,
   type DesignTab,
 } from "./ask.ts";
+import type { GateFile } from "./gate-agent.ts";
 import { changeDir } from "./gates.ts";
 import { checksSection, reviewBar, specFiles } from "./spec.ts";
 import { taskDir } from "./state.ts";
@@ -136,6 +137,36 @@ const checkLines = (text: string) => text.split("\n").filter((line) => CHECK_LIN
 /** Like same, but check lines must match exactly: whitespace inside a command can change its result. */
 const sameText = (a: string, b: string) =>
   same(a, b) && checkLines(a).join("\n") === checkLines(b).join("\n");
+
+/** The design check judges only these; a MODIFIED requirement also repeats its old scenarios. */
+export function newScenariosFile(root: string, changeFolder: string): GateFile {
+  const scenarios = (dir: string) =>
+    specOutline(dir).groups.flatMap((group) =>
+      group.items.flatMap((item) =>
+        item.details.map((detail) => ({
+          group,
+          item,
+          detail,
+          key: squash(
+            [detail.title, ...detail.markdown.split("\n").filter((l) => !CHECK_LINE.test(l))].join(
+              "\n",
+            ),
+          ),
+        })),
+      ),
+    );
+  const known = new Set(scenarios(join(root, "openspec")).map((s) => s.key));
+  const lines = scenarios(changeFolder)
+    .filter((s) => !known.has(s.key) && s.item.badge !== "Removed")
+    .map(
+      (s) =>
+        `- specs/${s.group.title}/spec.md, requirement "${s.item.title}", scenario "${s.detail.title}"`,
+    );
+  return {
+    path: "new-scenarios.md",
+    content: `The scenarios that are new or reworded in this change. Every other scenario is old text that the change carries along.\n\n${lines.join("\n") || "(none)"}`,
+  };
+}
 
 function diffBlock(oldText: string, newText: string, indent = ""): string {
   const a = oldText.split("\n");

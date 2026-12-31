@@ -329,3 +329,30 @@ test("a locked file in the previous copy does not block the next approval", asyn
     for (const path of [lockedNow, lockedLater]) if (existsSync(path)) chmodSync(path, 0o700);
   }
 });
+
+test("the design check judges only new and reworded scenarios", async () => {
+  const scenario = (name: string, lines: string) =>
+    `#### Scenario: ${name}\n\n${lines}\n- **Verified by:** \`node --test greeting\`\n`;
+  const requirement = (...scenarios: string[]) =>
+    `### Requirement: Greeting\n\nThe system SHALL greet.\n\n${scenarios.join("\n")}`;
+  const h = setup({
+    "openspec/specs/greeting/spec.md": noChecks(
+      `## Requirements\n\n${requirement(
+        scenario("Known user", "- **WHEN** Ann opens the app\n- **THEN** it says hello"),
+        scenario("Leaving", "- **WHEN** Ann leaves\n- **THEN** it says bye"),
+      )}`,
+    ),
+    "openspec/changes/greeting/specs/greeting/spec.md": `## MODIFIED Requirements\n\n${requirement(
+      scenario("Known user", "- **WHEN** Ann  opens\n  the app\n- **THEN** it says hello"),
+      scenario("Leaving", "- **WHEN** Ann leaves\n- **THEN** it says goodbye"),
+      scenario("Returning", "- **WHEN** Ann returns\n- **THEN** it says welcome"),
+    )}`,
+  });
+  await h.call("set_stage", { stage: "build" });
+  const prompt = h.prompts.find((p) => p.includes("=== new-scenarios.md ==="));
+  assert.ok(prompt, "no design prompt holds new-scenarios.md");
+  const list = prompt.slice(prompt.indexOf("=== new-scenarios.md ==="));
+  assert.ok(list.includes("Leaving"));
+  assert.ok(list.includes("Returning"));
+  assert.ok(!list.includes("Known user"));
+});

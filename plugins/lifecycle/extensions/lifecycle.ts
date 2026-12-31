@@ -29,6 +29,7 @@ import {
   readContractTexts,
   restoreApprovedCopy,
   saveApprovedCopy,
+  newScenariosFile,
   snapshotChange,
 } from "../src/design-changes.ts";
 import { PROGRESS_REFRESH_MS, progressLine, readProgressFacts } from "../src/progress.ts";
@@ -2620,7 +2621,12 @@ function lifecycle(
           const fingerprint = specFingerprint(snapshot, next.change);
           const shown = readContractTexts(snapshot, next.change);
           onProgress("Independent design check");
-          const verdict = await gateAgent(ctx, "design", readTree(shownDir, snapshot), signal);
+          const verdict = await gateAgent(
+            ctx,
+            "design",
+            [...readTree(shownDir, snapshot), newScenariosFile(root, shownDir)],
+            signal,
+          );
           if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
