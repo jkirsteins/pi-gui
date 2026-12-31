@@ -398,6 +398,15 @@ test("the implementer does not stop to confirm a plan or ask what it can answer 
   );
 });
 
+test("the implementer makes its final pass with check_gate", () => {
+  const lines = read("implementer.md").split("\n");
+  const at = lines.findIndex((line) => line.startsWith("- After each scenario passes:"));
+  assert.equal(
+    lines[at + 1],
+    '- In the build stage, when every scenario passes and is pushed, make your final pass over the scenario checks with `check_gate` and `stage: "pr"`, not by hand, also when `tasks.md` asks for a final run of every check. The gate into `pr` then skips every check that passed on the same code. If something fails, fix it, commit, push and call `check_gate` again.',
+  );
+});
+
 test("the lead starts implementers at low and pi-gui raises them after a failed check", () => {
   const build = section(read("lead.md"), "Build");
   assert.doesNotMatch(build, /`medium` by default/);
