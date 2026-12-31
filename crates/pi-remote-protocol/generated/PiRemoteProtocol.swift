@@ -1053,12 +1053,15 @@ public struct ThreadSummary: Codable {
 	public let workflow_progress: String?
 	/// The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14.
 	public let merge_status: String?
+	/// The disk space of the thread's task, as the desktop shows it, for example "38 GB". Set only
+	/// for a task that takes a lot of space. Optional in every protocol version.
+	public let disk_size: String?
 	/// The thread's pause. Left out when there is none.
 	public let pause: ThreadPause?
 	/// The pause action the desktop's thread menu offers. Left out when there is none.
 	public let pause_action: PauseAction?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?, workflow_progress: String?, merge_status: String?, pause: ThreadPause?, pause_action: PauseAction?) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?, workflow_progress: String?, merge_status: String?, disk_size: String?, pause: ThreadPause?, pause_action: PauseAction?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -1077,6 +1080,7 @@ public struct ThreadSummary: Codable {
 		self.workflow_threads = workflow_threads
 		self.workflow_progress = workflow_progress
 		self.merge_status = merge_status
+		self.disk_size = disk_size
 		self.pause = pause
 		self.pause_action = pause_action
 	}

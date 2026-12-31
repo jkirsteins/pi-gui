@@ -202,6 +202,8 @@ export interface TaskProgressView {
   readonly stageShort: string;
   /** The loop text; set only while the loop signal is on. */
   readonly loop?: string;
+  /** The task's disk space, for example "38 GB"; set only for a task that takes a lot of space. */
+  readonly disk?: string;
 }
 
 export interface ThreadActivity {

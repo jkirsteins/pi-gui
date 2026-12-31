@@ -279,6 +279,11 @@ export function projectWorkflow(
   return board;
 }
 
+/** The disk size of a heavy task, as the desktop's row shows it. */
+function wireDiskSize(disk: string | undefined): Pick<ThreadSummary, "disk_size"> {
+  return disk === undefined ? {} : { disk_size: disk };
+}
+
 function wirePause(session: SessionRecord): Pick<ThreadSummary, "pause" | "pause_action"> {
   const { pause, pauseAvailable } = session;
   if (!pause && !pauseAvailable) return {};
@@ -471,6 +476,7 @@ export function projectThreads(
       ...workflowFields(state, entry, entryByKey),
       ...(entry.workflowProgress ? { workflow_progress: entry.workflowProgress } : {}),
       ...(entry.mergeStatus ? { merge_status: entry.mergeStatus } : {}),
+      ...wireDiskSize(entry.session.taskProgress?.disk),
       ...wirePause(entry.session),
     };
     threads.push(summary);

@@ -420,6 +420,7 @@ impl Mirror {
                         backlog_task: t.backlog_task.clone(),
                         workflow_progress: t.workflow_progress.clone(),
                         merge_status: t.merge_status.clone(),
+                        disk_size: t.disk_size.as_ref().map(|size| format!("{size} on disk")),
                         queue_mark: queue_mark(&self.merge_queue, &t.id),
                         needs_you: t.needs_you,
                         can_archive: false,
