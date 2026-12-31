@@ -372,6 +372,16 @@ test("the Checks tab comes first, and right after Changes on a re-approval", asy
     secondTabs.slice(0, 2).map((t) => t.label),
     ["Changes", "Checks (1 expensive)"],
   );
+  const checks = secondTabs[1]!.markdown;
+  assert.ok(checks.startsWith("**Expensive checks**"), checks);
+  assert.ok(
+    checks.includes("The project lists checks that contain `run-ui-suite` as expensive."),
+    checks,
+  );
+  assert.ok(
+    checks.includes("**Checks:** 3 checks, about 8 minutes for one pass, 1 of them expensive."),
+    checks,
+  );
   assert.ok(
     second.message.includes("The project lists checks that contain `run-ui-suite` as expensive."),
   );

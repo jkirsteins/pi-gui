@@ -44,8 +44,8 @@ A distinct check is one distinct command. Its duration is the largest duration a
 
 #### Scenario: Every card shows the total, and cheap checks get no expensive section
 
-- **WHEN** a change has three scenarios: two share the command `node a.mjs` with the cost lines `(about 20 s)` and `(about 80 s)`, and one has the command `xcodebuild test -scheme App` with `(about 2 min)`, no cost line says expensive, and the project lists no expensive checks
-- **THEN** the approval summary contains "**Checks:** 2 checks, about 3 minutes for one pass."
+- **WHEN** a change has four scenarios: two share the command `node a.mjs` with the cost lines `(about 20 s)` and `(about 80 s)`, one has the command `xcodebuild test -scheme App` with `(about 2 min)`, and one has the command `node b.mjs` with `(about 1 h)`, no cost line says expensive, and the project lists no expensive checks
+- **THEN** the approval summary contains "**Checks:** 3 checks, about 63 minutes for one pass."
 - **AND** the summary does not contain "Expensive checks"
 
 ### Requirement: The approval request lists expensive checks first
@@ -71,6 +71,7 @@ The desktop card shows only the tabs, so the request to approve a design SHALL a
 - **THEN** the card's first tab is "Checks (1 expensive)", and its markdown is the text of the message before "**What changes**", trimmed
 - **AND** after the user approves, the lead goes back to design with a reason, the designer adds a scenario, and the lead moves the task to build again
 - **THEN** the second card's tabs are "Changes", then "Checks (1 expensive)", then the change's other tabs
+- **AND** the markdown of the second card's "Checks (1 expensive)" tab starts with "**Expensive checks**", contains "The project lists checks that contain `run-ui-suite` as expensive." and contains "**Checks:** 3 checks, about 8 minutes for one pass, 1 of them expensive."
 - **AND** the second card's message contains "The project lists checks that contain `run-ui-suite` as expensive."
 
 ### Requirement: The checklist asks that expensive checks are marked

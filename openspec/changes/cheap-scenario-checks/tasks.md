@@ -87,3 +87,11 @@
 
 - The rules and the designer's instructions cover check cost: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the rules and the designer state each check's duration, prefer cheap checks and mark expensive ones"`
   (about 1 s)
+
+## Review fix round 2
+
+- [x] R2.1 (Rule 3: the re-approval test reads only the Checks tab's label and the message. The reviewer emptied the re-approval Checks tab's markdown and the check still passed. The desktop card shows only the tabs, so all cost text could vanish on a re-approval.) In `plugins/lifecycle/test/lifecycle-rework.test.ts`, test "the Checks tab comes first, and right after Changes on a re-approval", after the `deepEqual` on the second card's labels, add: `const checks = secondTabs[1]!.markdown;`, `assert.ok(checks.startsWith("**Expensive checks**"), checks);`, `assert.ok(checks.includes("The project lists checks that contain \`run-ui-suite\` as expensive."), checks);` and `assert.ok(checks.includes("**Checks:** 3 checks, about 8 minutes for one pass, 1 of them expensive."), checks);`. Keep the existing message assertion. No product code changes: the test fails with the reviewer's mutation because `checks` is empty. This matches the reworded scenario "The Checks tab on a first approval and on a re-approval".
+- [x] R2.2 (Rule 3: changing the `h` multiplier in `UNIT_SECONDS` (`plugins/lifecycle/src/spec.ts`) from 3600 to 60 passes every cost check, because no fixture uses `h`.) In `plugins/lifecycle/test/ask.test.ts`, test "the approval summary shows the checks total and no expensive section when no check is expensive", add a fourth scenario `four` with the command `node b.mjs` and the duration `about 1 h`, after `three`. Change the expected line to `"**Checks:** 3 checks, about 63 minutes for one pass."` (80 + 120 + 3600 = 3800 s). With `h` = 60 the total is 260 s ("about 4 minutes"). With the smallest duration per command it is 3740 s ("about 62 minutes"). With a plain sum it is 3820 s ("about 64 minutes"). So all three mutations fail. No product code changes. This matches the reworded scenario "Every card shows the total, and cheap checks get no expensive section".
+- [x] R2.3 Commit the edited `openspec/changes/cheap-scenario-checks/specs/design-gate/spec.md` with these two test changes. Run the two checks once, then push.
+
+Refuted findings: none.
