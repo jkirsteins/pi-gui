@@ -44,6 +44,9 @@ const EXTENSION = `export default function (pi) {
   });
   pi.on("message_end", async (event) => {
     const message = event.message;
+    if (message.role === "user" && JSON.stringify(message.content).includes("unsaved direct")) {
+      pi.sendUserMessage("saved later", { deliverAs: "followUp" });
+    }
     if (message.role === "user" && JSON.stringify(message.content).includes("hold write")) {
       await globalThis.__holdIdsWrite?.();
     }
@@ -381,9 +384,10 @@ await test("a starting queued message leaves the queue only when it was saved or
     releaseEarlier = resolve;
   });
   let calls = 0;
+  let holding = false;
   const driver = makeDriver((model) => {
-    calls += 1;
-    const hold = calls === 2 ? earlierHeld : calls === 3 ? replyHeld : undefined;
+    if (holding) calls += 1;
+    const hold = calls === 1 ? earlierHeld : calls === 2 ? replyHeld : undefined;
     if (!hold) return reply(model, "ok");
     const out = createAssistantMessageEventStream();
     void hold
@@ -422,6 +426,9 @@ await test("a starting queued message leaves the queue only when it was saved or
     /pi could not save the message\./,
   );
   assert.equal(taken, 0);
+  // The extension's message was saved in the same run, and does not count for the user's.
+  assert.match(JSON.stringify(manager.getEntries()), /saved later/);
+  holding = true;
   assert.deepEqual(
     events.flatMap((event) =>
       event.type === "runFailed" && event.error.code === "SEND_FAILED"
@@ -432,7 +439,7 @@ await test("a starting queued message leaves the queue only when it was saved or
   );
 
   const earlier = driver.sendUserMessage(ref, { text: "go on" });
-  await waitFor(() => calls === 2);
+  await waitFor(() => calls === 1);
   await driver.sendUserMessage(ref, {
     text: "handle me while queued",
     deliverAs: "followUp",
@@ -443,7 +450,7 @@ await test("a starting queued message leaves the queue only when it was saved or
   await waitFor(() => queuedIds().length === 0);
 
   const turn = driver.sendUserMessage(ref, { text: "and on" });
-  await waitFor(() => calls === 3);
+  await waitFor(() => calls === 2);
   await driver.sendUserMessage(ref, {
     text: "unsaved queued",
     deliverAs: "followUp",

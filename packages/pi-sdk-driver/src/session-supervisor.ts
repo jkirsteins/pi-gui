@@ -459,7 +459,7 @@ interface ManagedSessionRecord {
   /** The id of the user message pi is on, written back before pi saves it. */
   userMessageId: string | undefined;
   /** Tells the sender that pi took its message, once pi has saved it. */
-  onUserMessageWritten: (() => void) | undefined;
+  promptSave: PromptSave | undefined;
   queuedStartScheduled: boolean;
   /** The latest rebuild of pi's queue from queuedMessages (see changeQueue). */
   piQueueSync: Promise<void>;
@@ -593,6 +593,13 @@ function decisionTypeOf(opts: unknown): { decisionType?: string } {
 }
 
 const MESSAGE_NOT_SAVED_ERROR = "pi could not save the message.";
+
+/** Whether pi saved the message of one prompt; the first save tried for that message decides. */
+interface PromptSave {
+  readonly messageId: string | undefined;
+  readonly report: () => void;
+  saved: boolean | undefined;
+}
 
 export class SessionSupervisor {
   private readonly catalogs: SessionFileCatalogStorage;
@@ -2057,9 +2064,12 @@ export class SessionSupervisor {
         accepted = true;
         Promise.resolve(input.onAccepted?.()).catch(() => undefined);
       };
+      let promptSave: PromptSave | undefined;
       const preflightResult = (result?: string): void => {
-        if (result === "started") record.onUserMessageWritten = reportAccepted;
-        else reportAccepted();
+        if (result === "started") {
+          promptSave = { messageId: input.messageId, report: reportAccepted, saved: undefined };
+          record.promptSave = promptSave;
+        } else reportAccepted();
       };
       if (isQueuedMessage) {
         // The queued-vs-prompt decision was made before the persistSnapshot/emit
@@ -2139,11 +2149,10 @@ export class SessionSupervisor {
               },
               input.messageId,
             );
-            // Still waiting to hear of the save, so there was none.
-            if (record.onUserMessageWritten) throw new Error(MESSAGE_NOT_SAVED_ERROR);
+            if (promptSave && !promptSave.saved) throw new Error(MESSAGE_NOT_SAVED_ERROR);
           }
         } finally {
-          record.onUserMessageWritten = undefined;
+          record.promptSave = undefined;
           record.nextUserSentFrom = undefined;
           record.promptStarting = false;
           // No run started for this prompt, so a pause asked for meanwhile has nothing to end.
@@ -3392,7 +3401,7 @@ export class SessionSupervisor {
       startingQueuedMessage: undefined,
       nextUserSentFrom: undefined,
       userMessageId: undefined,
-      onUserMessageWritten: undefined,
+      promptSave: undefined,
       queuedStartScheduled: false,
       piQueueSync: Promise.resolve(),
       queuedStartRecheck: false,
@@ -4438,15 +4447,16 @@ export class SessionSupervisor {
     queued: SessionQueuedMessage | undefined,
   ): void {
     const entry = record.session?.sessionManager.getLeafEntry();
-    if (entry?.type !== "message" || entry.message !== message) {
-      // The send still fails, and a later message's save must not count for it.
-      if (record.onUserMessageWritten) record.onUserMessageWritten = () => undefined;
-      return;
+    const saved = entry?.type === "message" && entry.message === message;
+    const prompt = record.promptSave;
+    if (
+      prompt?.saved === undefined &&
+      (prompt?.messageId === undefined || prompt.messageId === messageIdOf(message))
+    ) {
+      if (prompt) prompt.saved = saved;
+      if (saved) prompt?.report();
     }
-    const written = record.onUserMessageWritten;
-    record.onUserMessageWritten = undefined;
-    written?.();
-    if (!queued) return;
+    if (!saved || !queued) return;
     if (record.startingQueuedMessage === queued) record.startingQueuedMessage = undefined;
     record.updatedAt = nowIso();
     this.queueDriverEvents(record, [
