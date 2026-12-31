@@ -116,6 +116,10 @@ final class FakeDesktopTests: XCTestCase {
         XCTAssertGreaterThan(large, 30, "the title starts large")
         XCTAssertEqual(app.staticTexts.matching(statuses).count, 1, "large: the status shows once")
         XCTAssertEqual(details.count, 1, "large: the detail shows once")
+        XCTAssertEqual(
+            app.staticTexts["banner-detail"].label,
+            "Running threads were stopped. Nothing new starts until 12 GB is free. Free up space on your Mac.",
+            "large: the whole detail shows")
         let status = app.staticTexts["banner-title"].frame
         let detail = app.staticTexts["banner-detail"].frame
         print("TXT rest", title.frame, status, detail)

@@ -51,6 +51,11 @@ test("the banner detail is readable", () => {
 
 test("the list status colours are readable", () => {
   const source = fs.readFileSync(path.join(iosDir, "Pi", "Views", "ListStatus.swift"), "utf8");
+  assert.deepEqual(
+    source.match(/\.foregroundStyle\([^\n]*/g),
+    [".foregroundStyle(color)"],
+    "the status text uses the mapped colour",
+  );
   const mapping = /private var color: Color \{\s*switch banner\.tone \{([^}]*)\}/.exec(source);
   assert.ok(mapping, "ListStatus.swift maps the banner tone to a colour");
   const colors = {};
@@ -60,7 +65,12 @@ test("the list status colours are readable", () => {
   assert.deepEqual(Object.keys(colors).sort(), ["error", "good", "neutral", "warning"]);
   assert.equal(colors.good, "mutedStrong");
   assert.equal(colors.neutral, "mutedStrong");
-  assert.equal(new Set([colors.good, colors.warning, colors.error]).size, 3);
+  for (const mode of ["light", "dark"]) {
+    const values = [colors.good, colors.warning, colors.error].map((name) =>
+      palette(name)[mode].toLowerCase(),
+    );
+    assert.equal(new Set(values).size, 3, `the ${mode} colours differ: ${values.join(", ")}`);
+  }
   const background = palette("sidebar");
   for (const name of new Set(Object.values(colors))) {
     const text = palette(name);

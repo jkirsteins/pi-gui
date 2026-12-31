@@ -45,3 +45,48 @@
 - The core banner shows limit lines while online: `node scripts/check-cargo-test.mjs pi-remote-core limits limit_lines_show_in_the_banner_while_online`
 - The banner detail is readable in light and dark: `node --test --test-name-pattern "the banner detail is readable" apps/ios/scripts/banner-contrast.test.mjs`
 - A paired simulator shows the limit and clears it: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows a provider limit in its banner and clears it"`
+
+## Review fix round 1
+
+Both fixes change tests only. No app code, scenario or check command changes. The fixes and the mutations below ran in a scratch clone of `f40d0e3b6`. All of them gave the result that is written here.
+
+- [x] R1.1 (BLOCKING, rule 3) The colour check does not see two equal colour values, or a status text that does not use the mapped colour. In `apps/ios/scripts/banner-contrast.test.mjs`, change the test "the list status colours are readable" in two places.
+
+  Directly after the line `const source = ...`, add:
+
+  ```js
+  assert.deepEqual(
+    source.match(/\.foregroundStyle\([^\n]*/g),
+    [".foregroundStyle(color)"],
+    "the status text uses the mapped colour",
+  );
+  ```
+
+  Replace the line `assert.equal(new Set([colors.good, colors.warning, colors.error]).size, 3);` with:
+
+  ```js
+  for (const mode of ["light", "dark"]) {
+    const values = [colors.good, colors.warning, colors.error].map((name) =>
+      palette(name)[mode].toLowerCase(),
+    );
+    assert.equal(new Set(values).size, 3, `the ${mode} colours differ: ${values.join(", ")}`);
+  }
+  ```
+
+  Prove it with three mutations, one at a time. Undo each one. The test passes with each of them before this fix, and must fail after it:
+  - In `Theme.swift`, give `errorInk` both values of `warningInk`. The message starts with "the light colours differ".
+  - In `Theme.swift`, give `errorInk` only the dark value of `warningInk`. The message starts with "the dark colours differ".
+  - In `ListStatus.swift`, replace `.foregroundStyle(color)` with `.foregroundStyle(Theme.Palette.mutedStrong)`. The message is "the status text uses the mapped colour".
+
+- [x] R1.2 (BLOCKING, rule 3) The scroll test does not see a detail that lost its end. In `testTheLargeTitleShrinksOnScroll` of `apps/ios/PiUITests/FakeDesktopTests.swift`, add this directly after the assertion "large: the detail shows once". Keep the prefix query `details`, because it counts duplicates:
+
+  ```swift
+  XCTAssertEqual(
+      app.staticTexts["banner-detail"].label,
+      "Running threads were stopped. Nothing new starts until 12 GB is free. Free up space on your Mac.",
+      "large: the whole detail shows")
+  ```
+
+  Prove it with one mutation, and undo it. In `ThreadListView.swift`, replace `Text(verbatim: detail)` with `Text(verbatim: detail.replacingOccurrences(of: " Free up space on your Mac.", with: ""))`. The test must fail with "large: the whole detail shows".
+
+- [x] R1.3 Run the scenario checks "The status colours are readable in light and dark" and "The small header shows only the status", then `pnpm check:ios` and `pnpm format:check`. Commit with this plan and push.
