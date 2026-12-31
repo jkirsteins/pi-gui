@@ -1,10 +1,10 @@
 ---
 id: TASK-442.1
 title: Investigate the feasibility of rewriting pi-gui in Rust
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T16:33:09Z'
-updated_date: '2026-12-31T14:48:25Z'
+updated_date: '2026-12-31T14:49:29Z'
 labels:
   - rust
   - architecture
@@ -136,3 +136,9 @@ Also not tested: real providers and plan sign-ins, x86_64 Linux, orchestration a
 
 Filed from this study: TASK-470.20 (which Claude plan sign-in stays), TASK-564 (Backlog.md 2.x), TASK-566 (lost first message in a headless test).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: The study is a research task with nothing to merge. The report is backlog document doc-5, its evidence is doc-4. Criterion 6 stays open in part: UI speed was not measured.
+<!-- SECTION:FINAL_SUMMARY:END -->
