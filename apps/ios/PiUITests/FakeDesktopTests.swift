@@ -7,15 +7,17 @@ final class FakeDesktopTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launchOnline() throws -> XCUIApplication {
+    private static let status = "Disk almost full: 8.0 GB free"
+
+    private func launchOnline(seams: Bool = true) throws -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launchEnvironment["PI_TEST_SEAMS"] = seams ? "1" : nil
         app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = try XCTUnwrap(
             ProcessInfo.processInfo.environment["PI_FAKE_DESKTOP_PAIRING"],
             "run this test with node apps/ios/scripts/ios.mjs test")
         forgetPairingAfterTest()
         app.launch()
-        app.waitForStatus("Online", timeout: 20)
+        app.waitForStatus(Self.status, timeout: 20)
         return app
     }
 
@@ -104,13 +106,33 @@ final class FakeDesktopTests: XCTestCase {
     }
 
     func testTheLargeTitleShrinksOnScroll() throws {
-        let app = try launchOnline()
-        let title = app.navigationBars["Threads"].staticTexts["Threads"]
+        let app = try launchOnline(seams: false)
+        let bar = app.navigationBars["Threads"]
+        // The system wraps the status in a second element labelled "Threads", so the title is the first match.
+        let title = bar.staticTexts["Threads"].firstMatch
+        let statuses = NSPredicate(format: "label == %@", Self.status)
+        let details = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Running threads were stopped.'"))
         let large = title.frame.height
         XCTAssertGreaterThan(large, 30, "the title starts large")
+        XCTAssertEqual(app.staticTexts.matching(statuses).count, 1, "large: the status shows once")
+        XCTAssertEqual(details.count, 1, "large: the detail shows once")
+        XCTAssertEqual(
+            app.staticTexts["banner-detail"].label,
+            "Running threads were stopped. Nothing new starts until 12 GB is free. Free up space on your Mac.",
+            "large: the whole detail shows")
+        let status = app.staticTexts["banner-title"].frame
+        let detail = app.staticTexts["banner-detail"].frame
+        print("TXT rest", title.frame, status, detail)
+        XCTAssertGreaterThanOrEqual(detail.minY, status.maxY, "the detail is below the status")
+        XCTAssertLessThan(detail.minY - status.maxY, 16, "the detail is directly below the status")
+        XCTAssertGreaterThan(detail.height, status.height * 2, "the detail wraps")
         app.swipeUp()
         XCTAssertTrue(title.exists, "the title stays in the bar")
         XCTAssertLessThan(title.frame.height, large * 0.7, "the title shrinks")
+        print("TXT small", app.staticTexts.matching(statuses).allElementsBoundByIndex.map(\.frame), details.count)
+        XCTAssertEqual(bar.staticTexts.matching(statuses).count, 1, "small: the status is in the bar")
+        XCTAssertEqual(app.staticTexts.matching(statuses).count, 1, "small: the status shows once")
+        XCTAssertEqual(details.count, 0, "small: no detail")
     }
 
     func testASentMessageShowsInTheThread() throws {

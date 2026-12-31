@@ -32,10 +32,6 @@ struct RootView: View {
 
     private var shownBanner: BannerView { core.view.banner }
 
-    private var listShowsBanner: Bool {
-        !(core.view.connection == .online && shownBanner.tone == .good)
-    }
-
     private var banner: some View {
         VStack(spacing: 0) {
             BannerBar(banner: shownBanner)
@@ -43,9 +39,8 @@ struct RootView: View {
         }
     }
 
-    private var listBanner: some View {
+    private var listSeams: some View {
         VStack(spacing: 0) {
-            if listShowsBanner { BannerBar(banner: shownBanner) }
             seams
             storedEntries
         }
@@ -178,11 +173,19 @@ struct RootView: View {
 
     private var stack: some View {
         NavigationStack {
-            ThreadListView(core: core, composing: $composing) { tab = .backlog }
-                .safeAreaInset(edge: .top, spacing: 0) { listBanner }
+            ThreadListView(core: core, composing: $composing, detail: shownBanner.detail) { tab = .backlog }
+                .safeAreaInset(edge: .top, spacing: 0) { listSeams }
                 .navigationTitle("Threads")
-                .navigationSubtitle(shownBanner.title)
                 .navigationBarTitleDisplayMode(.large)
+                .toolbar {
+                    ToolbarItem(placement: .largeSubtitle) {
+                        ListStatusText(banner: shownBanner, font: Theme.Font.bannerDetail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    ToolbarItem(placement: .subtitle) {
+                        ListStatusText(banner: shownBanner, font: Theme.Font.meta)
+                    }
+                }
                 .navigationDestination(
                     isPresented: Binding(
                         get: { core.view.thread != nil },
@@ -203,7 +206,6 @@ struct RootView: View {
         NavigationSplitView(columnVisibility: $columns) {
             ThreadListView(core: core, composing: $composing) { tab = .backlog }
                 .navigationTitle("Threads")
-                .navigationSubtitle(shownBanner.title)
                 .navigationBarTitleDisplayMode(.large)
         } detail: {
             if let thread = core.view.thread {

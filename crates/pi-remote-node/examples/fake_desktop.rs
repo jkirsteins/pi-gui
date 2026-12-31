@@ -6,9 +6,9 @@
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use pi_remote_protocol::{
-    BaseFolder, DeviceRegistry, EntryKind, Message, PauseAction, Project, ProjectAction,
-    SUPPORTED_VERSIONS, Session, StateSnapshot, StaticKeypair, ThreadAction, ThreadPause,
-    ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage, respond,
+    BaseFolder, DeviceRegistry, EntryKind, LimitLine, LimitTone, Message, PauseAction, Project,
+    ProjectAction, SUPPORTED_VERSIONS, Session, StateSnapshot, StaticKeypair, ThreadAction,
+    ThreadPause, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage, respond,
 };
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
@@ -272,7 +272,11 @@ impl Desktop {
             mcp_waits: Vec::new(),
             queue: Vec::new(),
             merge_queue: Vec::new(),
-            limits: Vec::new(),
+            limits: vec![LimitLine {
+                tone: LimitTone::Error,
+                title: "Disk almost full: 8.0 GB free".into(),
+                detail: "Running threads were stopped. Nothing new starts until 12 GB is free. Free up space on your Mac.".into(),
+            }],
             intent: None,
             workflow: None,
         })

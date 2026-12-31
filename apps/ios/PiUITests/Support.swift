@@ -48,6 +48,7 @@ extension XCTestCase {
             clean.terminate()
             clean.launchEnvironment["PI_TEST_SEAMS"] = "1"
             clean.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = ""
+            clean.launchEnvironment["PI_TEST_WAITING_MESSAGES"] = ""
             clean.launch()
             _ = clean.textFields["Pairing code"].waitForExistence(timeout: 20)
             clean.terminate()
@@ -107,5 +108,15 @@ extension XCUIApplication {
         .firstMatch
         guard part.exists else { return nil }
         return String(part.identifier.dropFirst("thread-".count).dropLast("-title".count))
+    }
+}
+
+extension XCTestCase {
+    /// Wraps saved waiting messages in the value of the pairing that owns them.
+    func savedWaiting(of pairing: String) throws -> (String) -> String {
+        let data = try XCTUnwrap(Data(base64Encoded: pairing))
+        let credentials = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let owner = try XCTUnwrap(credentials["phone_id"] as? String)
+        return { messages in #"{"owner":"\#(owner)","messages":[\#(messages)]}"# }
     }
 }
