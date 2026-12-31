@@ -1291,7 +1291,7 @@ test("a spec-only change causes no check run", () => {
     .find((l) => l.startsWith("5. "));
   assert.ok(
     rule?.includes(
-      "After implementing, run the checks your role's instructions name and report what you ran and what happened. Run no tests and no scenario checks because of a change that touches only files under `openspec/`.",
+      "After implementing, run the checks your role's instructions name and report what you ran and what happened. Whatever your role's instructions say, run no tests and no scenario checks because of a change that touches only files under `openspec/`.",
     ),
   );
   assert.doesNotMatch(rule, /run the checks yourself/);
