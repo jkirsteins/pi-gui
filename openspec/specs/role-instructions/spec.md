@@ -787,3 +787,13 @@ Rule 2 of the shared rules SHALL show the cost line under each scenario check li
 - **AND** `designer.md` has the line "- Give every check a cost line with a rough duration, as rule 2 shows: `(about <number> s)`, or `min`, or `h`. Estimate it from the kind of check: a named unit test takes seconds, a run that launches an app or a simulator takes minutes. The design gate refuses a check without it."
 - **AND** it has the line "- Prefer one cheap check per behaviour: a unit test over an end-to-end run, and one representative case over a matrix. Checks that share a slow setup, for example a simulator or app launch, share one run: map their scenarios to the same command."
 - **AND** it has the line "- Mark a check expensive when it runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite: write `expensive: <why>` after the duration in its cost line. The project can list more expensive checks under `expensiveChecks` in `openspec/lifecycle.json`. The approval card lists every expensive check first, and confirming the design approves them."
+
+### Requirement: The implementer makes its final pass with check_gate
+
+The implementer's instructions SHALL tell it to make its final pass over the scenario checks in the build stage with `check_gate` into `pr`, not by hand, once every scenario passes and is pushed.
+
+#### Scenario: The final pass goes through check_gate
+
+- **WHEN** `plugins/lifecycle/prompts/implementer.md` is read
+- **THEN** the line right after the one that starts with "- After each scenario passes:" says to make the final pass over the scenario checks in the build stage with `check_gate` and `stage: "pr"`, not by hand, when every scenario passes and is pushed, also when `tasks.md` asks for a final run of every check
+- **AND** the same line says that the gate into `pr` then skips every check that passed on the same code, and to fix, commit, push and call `check_gate` again when something fails
