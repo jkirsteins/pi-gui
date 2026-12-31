@@ -4,6 +4,7 @@ title: Stop bundling the Claude bridge
 status: To Do
 assignee: []
 created_date: '2026-12-24T07:13:22Z'
+updated_date: '2026-12-31T10:54:09Z'
 labels:
   - providers
   - billing
@@ -12,6 +13,7 @@ dependencies:
   - TASK-470.10
   - TASK-470.8
   - TASK-470.7
+  - TASK-470.20
 parent_task_id: TASK-470
 priority: high
 type: chore
@@ -33,3 +35,9 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #3 OpenSpec specs that describe the bundled bridge are updated or removed
 - [ ] #4 A fresh profile can run an Anthropic plan thread and an OpenAI plan thread end to end
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Waits on TASK-470.20: the user decides which Claude plan sign-in stays before the bridge is removed (found by TASK-442.1, 2026-12-31).
+<!-- SECTION:NOTES:END -->
