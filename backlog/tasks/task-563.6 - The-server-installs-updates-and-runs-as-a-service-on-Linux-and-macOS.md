@@ -4,6 +4,7 @@ title: The server installs, updates and runs as a service on Linux and macOS
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:13:29Z'
+updated_date: '2026-12-31T14:59:10Z'
 labels:
   - server
   - linux
@@ -26,6 +27,8 @@ Why: a server must start the host by itself after a reboot, start it again after
 No process the host starts may outlive it. TASK-399 does this for the desktop app on macOS. TASK-401 (To Do) asks for the same on Linux and lists candidate mechanisms. A server needs it on both systems.
 
 Per the user's naming rule (see epic TASK-563), service, binary and folder names are generic and carry no brand.
+
+The feasibility study proposes (backlog doc-4, way A, pull request 6) a server package that ships its own Node, because pi runs in Node and Electron supplies Node today, plus systemd and launchd service files. The study says it can be built in parallel with TASK-563.1 and TASK-563.13. It waits on TASK-563.1 here, because its checks need that task's start command.
 
 Needs TASK-563.1: the host must run on the server.
 <!-- SECTION:DESCRIPTION:END -->

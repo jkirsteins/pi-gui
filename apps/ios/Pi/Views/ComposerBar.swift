@@ -105,12 +105,12 @@ struct ComposerBar: View {
                     }
                 }
             } label: {
-                chip(composer.model ?? "Choose model").minTouchTarget()
+                ComposerChip(label: composer.model ?? "Choose model").minTouchTarget()
             }
             .disabled(!composer.canPick)
             .accessibilityIdentifier("composer-model")
         } else if let model = composer.model {
-            chip(model).accessibilityIdentifier("composer-model")
+            ComposerChip(label: model).accessibilityIdentifier("composer-model")
         }
     }
 
@@ -122,12 +122,12 @@ struct ComposerBar: View {
                     Button(level) { core.send(.pickThreadThinking(level: level)) }
                 }
             } label: {
-                chip(composer.thinkingLevel ?? "Thinking").minTouchTarget()
+                ComposerChip(label: composer.thinkingLevel ?? "Thinking").minTouchTarget()
             }
             .disabled(!composer.canPick)
             .accessibilityIdentifier("composer-thinking")
         } else if let level = composer.thinkingLevel {
-            chip(level).accessibilityIdentifier("composer-thinking")
+            ComposerChip(label: level).accessibilityIdentifier("composer-thinking")
         }
     }
 
@@ -155,18 +155,6 @@ struct ComposerBar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Stopping...")
         .accessibilityIdentifier("composer-running")
-    }
-
-    private func chip(_ label: String) -> some View {
-        Text(verbatim: label)
-            .font(Theme.Font.badge)
-            .foregroundStyle(Theme.Palette.mutedStrong)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .padding(.horizontal, Theme.Space.sm)
-            .padding(.vertical, Theme.Space.xs)
-            .background(Capsule().fill(Theme.Palette.surfaceMuted))
-            .overlay(Capsule().stroke(Theme.Palette.line, lineWidth: 1))
     }
 
     private func primaryButton(_ action: PrimaryAction, composer: ComposerView) -> some View {
@@ -218,5 +206,21 @@ struct ComposerBar: View {
     private func submit(_ event: Event) {
         core.send(event)
         text = ""
+    }
+}
+
+struct ComposerChip: View {
+    let label: String
+
+    var body: some View {
+        Text(verbatim: label)
+            .font(Theme.Font.badge)
+            .foregroundStyle(Theme.Palette.mutedStrong)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, Theme.Space.sm)
+            .padding(.vertical, Theme.Space.xs)
+            .background(Capsule().fill(Theme.Palette.surfaceMuted))
+            .overlay(Capsule().stroke(Theme.Palette.line, lineWidth: 1))
     }
 }
