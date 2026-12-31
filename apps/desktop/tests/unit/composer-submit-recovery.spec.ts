@@ -97,6 +97,7 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     persistComposerAttachments: async (_key: string, _attachments: readonly unknown[]) => undefined,
     persistUiState: async () => undefined,
     unsentMessageTaken: async () => undefined,
+    saveUnsentBeforeSend: async () => undefined,
     clearConversationError: () => undefined,
     closePendingQuestions: async () => undefined,
     closeQuestionsForStop: async () => undefined,
@@ -150,6 +151,9 @@ test("a refused message whose save fails is still a failed message with its imag
   host.driver.sendUserMessage = async () => {
     throw new Error("No API key");
   };
+  host.saveUnsentBeforeSend = async () => {
+    await host.persistComposerAttachments(key, composerAttachmentsBySession.get(key) ?? []);
+  };
   const owner = createConversationOwner(host as never);
   await owner.submitComposer(sessionRef, "with picture", { messageId: `m-${"2".repeat(32)}` });
   expect(unsentMessagesBySession.get(key)).toMatchObject([
@@ -158,6 +162,62 @@ test("a refused message whose save fails is still a failed message with its imag
   expect(composerAttachmentsBySession.get(key) ?? []).toEqual([]);
   expect(writes.length).toBeGreaterThan(0);
   expect(writes.filter((ids) => !ids.includes("i1"))).toEqual([]);
+});
+
+for (const [name, status, retry] of [
+  ["a sent message", "idle", false],
+  ["a queued message", "running", false],
+  ["a Retry", "idle", true],
+] as const) {
+  test(`${name} is saved before pi gets it`, async () => {
+    const { host, calls } = deliveryHost({ archived: false, status });
+    const messageId = `m-${"4".repeat(32)}`;
+    if (retry) {
+      host.conversationState.unsentMessagesBySession.set("ws:sess", [
+        { id: messageId, text: "keep me", reason: "disk full", attachments: [] },
+      ]);
+    }
+    Object.assign(host.driver, { hasUserMessage: async () => false });
+    let saved!: () => void;
+    let saving = "";
+    host.saveUnsentBeforeSend = () => {
+      const { unsentMessagesBySession } = host.conversationState;
+      saving = unsentMessagesBySession.get("ws:sess")?.[0]?.text ?? "";
+      return new Promise((resolve) => {
+        saved = () => resolve(undefined);
+      });
+    };
+    const owner = createConversationOwner(host as never);
+    const sending = owner.submitComposer(sessionRef, "keep me", { messageId, retry });
+    await expect.poll(() => saving).toBe("keep me");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls).toEqual([]);
+    saved();
+    await sending;
+    expect(calls).toHaveLength(1);
+  });
+}
+
+test("an image pasted while a queued message is saved stays in the composer", async () => {
+  const { host } = deliveryHost({ archived: false, status: "running" });
+  const pasted = {
+    id: "pasted",
+    kind: "image",
+    name: "p.png",
+    mimeType: "image/png",
+    data: "AA==",
+  };
+  host.saveUnsentBeforeSend = async () => {
+    await Promise.resolve();
+    host.conversationState.composerAttachmentsBySession.set("ws:sess", [pasted as never]);
+  };
+  let written: readonly unknown[] = [];
+  host.persistComposerAttachments = async (_key, attachments) => {
+    written = attachments;
+  };
+  const owner = createConversationOwner(host as never);
+  await owner.submitComposer(sessionRef, "keep me", { messageId: `m-${"5".repeat(32)}` });
+  expect(written).toEqual([pasted]);
 });
 
 test("a failure after the thread was removed is not kept", async () => {

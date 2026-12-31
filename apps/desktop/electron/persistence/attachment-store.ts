@@ -83,6 +83,16 @@ export class AttachmentStore {
     return keys;
   }
 
+  /** A kill during a write leaves its images in a temporary file. Call before the first write. */
+  async removeUnfinishedWrites(): Promise<void> {
+    const names = await readdir(this.rootDir).catch(() => []);
+    await Promise.all(
+      names
+        .filter((name) => name.endsWith(".tmp"))
+        .map((name) => this.unlinkIfPresent(join(this.rootDir, name))),
+    );
+  }
+
   async remove(sessionKey: string): Promise<void> {
     await enqueueWrite(this.filePath(sessionKey), async () => {
       // Never prune an entry whose contents we cannot understand.

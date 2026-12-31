@@ -166,28 +166,25 @@ export function assertComposerAttachmentsAccepted(
   return result.attachments;
 }
 
-/** Byte and aggregate skip for restore. Main also applies `quarantinePersistedComposerAttachments`. */
+/**
+ * Restore checks each image alone: a thread's file joins the images of its composer and of several
+ * messages, and each of those passed the total limit when it was made.
+ */
 export function quarantineComposerAttachments(attachments: readonly ComposerAttachment[]): {
   readonly kept: ComposerAttachment[];
   readonly skipped: number;
 } {
   const kept: ComposerAttachment[] = [];
   let skipped = 0;
-  let totalBytes = 0;
   for (const attachment of attachments) {
     if (attachment.kind !== "image") {
       kept.push(attachment);
       continue;
     }
-    const bytes = decodedImageByteLength(attachment.data);
-    if (
-      composerImageBytesLimitError(bytes) ||
-      composerImageAggregateLimitError(totalBytes + bytes)
-    ) {
+    if (composerImageBytesLimitError(decodedImageByteLength(attachment.data))) {
       skipped += 1;
       continue;
     }
-    totalBytes += bytes;
     kept.push(attachment);
   }
   return { kept, skipped };

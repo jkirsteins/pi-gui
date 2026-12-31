@@ -52,6 +52,8 @@ struct HostFailed {
     reason: String,
     #[serde(default, rename = "attachmentIds")]
     attachment_ids: Vec<String>,
+    #[serde(default)]
+    lost: bool,
 }
 
 impl HostMessages {
@@ -79,7 +81,7 @@ impl HostMessages {
                 text: f.text.clone(),
                 reason: f.reason.clone(),
                 attachments: f.attachment_ids.clone(),
-                retryable: true,
+                retryable: !f.lost,
             })
             .collect()
     }

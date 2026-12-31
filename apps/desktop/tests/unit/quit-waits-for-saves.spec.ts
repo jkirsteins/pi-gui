@@ -28,11 +28,14 @@ for (const held of ["ui-state.json", "the attachment file"]) {
     let uiStateSaves = 0;
     const store = Object.assign(Object.create(DesktopAppStore.prototype) as Store, {
       sessionState: {
-        unsentMessagesBySession: new Map([["w:s", [{ id: "m", text: "hi", attachments: [] }]]]),
+        unsentMessagesBySession: new Map([
+          ["w:s", [{ id: "m", text: "hi", attachments: [{ id: "a" }] }]],
+        ]),
         composerAttachmentsBySession: new Map(),
       },
       composerAttachmentsRead: new Set(["w:s"]),
-      takenMessageSaves: new Set(),
+      savesBeforeQuit: new Set(),
+      schedulePersistUiState: () => undefined,
       // Only the first save, the one that drops the message, is held: the quit's own save is not.
       persistUiState: async () => {
         if (++uiStateSaves === 1 && held === "ui-state.json") await hold;

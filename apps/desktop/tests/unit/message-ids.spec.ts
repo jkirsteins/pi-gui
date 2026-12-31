@@ -111,6 +111,7 @@ function conversation(
     },
     persistUiState: async () => undefined,
     unsentMessageTaken: async () => undefined,
+    saveUnsentBeforeSend: async () => undefined,
     publishSelectedTranscriptFor: () => undefined,
     recordUserMessageRecency: () => undefined,
     noteQueuedTurn: () => undefined,

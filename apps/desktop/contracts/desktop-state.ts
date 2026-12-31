@@ -183,6 +183,8 @@ export interface FailedComposerMessage {
   readonly text: string;
   readonly reason: string;
   readonly attachments: readonly ComposerAttachment[];
+  /** Some of its attachments are gone, so it offers no Retry. */
+  readonly lost?: true;
 }
 
 export interface QueuedComposerMessage {

@@ -85,6 +85,9 @@ export interface SavedUnsentMessage {
   readonly text: string;
   readonly attachmentIds: readonly string[];
   readonly reason?: string;
+  /** pi has the message; the entry is there until its images are gone. */
+  readonly taken?: true;
+  readonly lost?: true;
 }
 
 export interface LegacyPersistedUiState extends PersistedUiState {
@@ -342,7 +345,9 @@ function validateUiState(value: unknown): Record<string, unknown> {
               string(message.id) &&
               string(message.text) &&
               strings(message.attachmentIds) &&
-              (message.reason === undefined || string(message.reason))
+              (message.reason === undefined || string(message.reason)) &&
+              (message.taken === undefined || message.taken === true) &&
+              (message.lost === undefined || message.lost === true)
             );
           }),
       )

@@ -59,11 +59,12 @@ export function hostMessages(
       .map((item) => (item as { readonly messageId?: string }).messageId)
       .filter(Boolean),
     queued: snapshot?.queuedComposerMessages.map(({ id, mode }) => ({ id, mode })),
-    failed: snapshot?.failedMessages.map(({ id, text, reason, attachments }) => ({
+    failed: snapshot?.failedMessages.map(({ id, text, reason, attachments, lost }) => ({
       id,
       text,
       reason,
       attachmentIds: attachments.map((attachment) => attachment.id),
+      lost,
     })),
   });
 }

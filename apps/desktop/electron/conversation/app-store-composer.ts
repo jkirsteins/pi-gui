@@ -163,6 +163,8 @@ interface ConversationOwnerHost {
   persistUiState(): Promise<void>;
   /** pi or the queue has the message: saved without it, then without its images. */
   unsentMessageTaken(sessionRef: SessionRef, messageId: string): Promise<void>;
+  /** Resolves once a kill cannot lose the thread's unsent messages, or after a limit; never rejects. */
+  saveUnsentBeforeSend(key: string, withImages: boolean): Promise<void>;
   persistComposerAttachments(
     key: string,
     attachments: readonly ComposerAttachment[],
@@ -1166,6 +1168,8 @@ async function sendComposerSubmit(
     }
   }
 
+  // Its earlier save can have failed.
+  if (retry) await store.saveUnsentBeforeSend(sessionKey(sessionRef), attachments.length > 0);
   if (options.userSubmit === true) await store.waitForStartingPrompt(sessionRef);
   store.consumeInterruptedRun(sessionRef);
   const selectedSession = store.sessionFromState(sessionRef);
@@ -1223,16 +1227,17 @@ async function sendComposerSubmit(
     }
   };
   /** Called in the same tick the draft goes, so one write has the text in one place or the other. */
-  const holdUnsent = () => {
-    if (failedId === undefined || editingState || shell || resolvedRuntimeSlashCommand) return;
+  const holdUnsent = (): Promise<void> | undefined => {
+    if (failedId === undefined || editingState || shell || resolvedRuntimeSlashCommand) {
+      return undefined;
+    }
     putUnsent(store.conversationState.unsentMessagesBySession, key, {
       id: failedId,
       text,
       attachments: cloneComposerAttachments(attachments),
     });
-    void store.persistUiState().catch((error: unknown) => {
-      console.error("[main] saving the message being sent failed", error);
-    });
+    store.conversationState.composerAttachmentsBySession.delete(key);
+    return store.saveUnsentBeforeSend(key, attachments.length > 0);
   };
   try {
     if (resolvedRuntimeSlashCommand) {
@@ -1272,6 +1277,14 @@ async function sendComposerSubmit(
           ? false
           : delivery.closesQuestions;
       await serializeQueueWrite(store, sessionRef, async () => {
+        if (!keepsComposer && !editingState) {
+          store.conversationState.composerDraftsBySession.delete(key);
+          draftCleared = true;
+          const saved = holdUnsent();
+          if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+          // Before the queue is read: it can change during the wait.
+          await saved;
+        }
         if (
           editingState &&
           !store
@@ -1304,10 +1317,9 @@ async function sendComposerSubmit(
               [nextMessage, ...store.getQueuedComposerMessages(sessionRef)]
             : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
-        if (!keepsComposer) {
+        if (editingState) {
           store.conversationState.composerDraftsBySession.delete(key);
           draftCleared = true;
-          holdUnsent();
           if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
           store.setQueuedComposerEditState(sessionRef, undefined);
         }
@@ -1347,7 +1359,12 @@ async function sendComposerSubmit(
           console.error("[main] closing the answered question failed", error);
         });
       }
-      if (!shell && !keepsComposer) await store.persistComposerAttachments(key, []);
+      if (!shell && !keepsComposer) {
+        await store.persistComposerAttachments(
+          key,
+          store.conversationState.composerAttachmentsBySession.get(key) ?? [],
+        );
+      }
       return store.refreshState({
         clearLastError: true,
         markSelectedSessionViewed: false,
@@ -1369,7 +1386,7 @@ async function sendComposerSubmit(
         await sendMessageToSession(store, sessionRef, text, attachments, {
           onDraftCleared: () => {
             draftCleared = true;
-            holdUnsent();
+            return holdUnsent();
           },
           restoresArchived,
           keepsComposer,
@@ -2158,7 +2175,7 @@ async function sendMessageToSession(
     /** Set only for the user's own composer submit. */
     readonly restoresArchived?: boolean;
     /** Called when the draft was taken out of the composer for this send. */
-    readonly onDraftCleared?: () => void;
+    readonly onDraftCleared?: () => Promise<void> | undefined;
     /** The text is not from the composer, so its draft and attachments stay. */
     readonly keepsComposer?: boolean;
     /** The text is never run as a shell or extension command. */
@@ -2196,15 +2213,16 @@ async function sendMessageToSession(
       );
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
+  let saved: Promise<void> | undefined;
   if (options.keepsComposer !== true) {
     store.conversationState.composerDraftsBySession.delete(key);
-    options.onDraftCleared?.();
+    saved = options.onDraftCleared?.();
   }
   if (options.keepsComposer === true) {
     // The composer's attachments stay where they are.
   } else if (!shell) {
     store.conversationState.composerAttachmentsBySession.delete(key);
-    await store.persistComposerAttachments(key, []);
+    await (saved ?? store.persistComposerAttachments(key, []));
   } else if (
     attachments.length > 0 &&
     !store.conversationState.composerAttachmentsBySession.get(key)?.length

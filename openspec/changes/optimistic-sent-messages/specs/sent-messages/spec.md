@@ -71,7 +71,16 @@ A message that the host refuses, or that pi did not save, SHALL stay at the end 
 
 ### Requirement: The desktop saves a message until pi has it
 
-On the desktop, a message SHALL be in the saved data from the moment it leaves the draft until pi has saved it or the queue has it. One still there when the app ended SHALL be failed after the next start, unless pi has saved it. The saved attachments, with their backups, SHALL hold an image only while the composer, or a message on its way or failed, uses it.
+On the desktop, pi or the queue SHALL get a message only after it is in the saved data. It SHALL stay there until pi has saved it or the queue has it. A save that fails or takes over 2 seconds SHALL NOT hold the message back. A message still there when the app ended SHALL be failed after the next start, unless pi has saved it.
+
+#### Scenario: Pi gets a message only after it is saved
+
+- **WHEN** the user sends a message, queues one, or clicks Retry on a failed one, and the save has not ended
+- **THEN** pi and the queue do not have the message
+- **WHEN** the save ends
+- **THEN** pi or the queue gets the message, and the saved data has its text in the message and not in a draft
+- **WHEN** the save fails, or has not ended after 2 seconds
+- **THEN** pi or the queue gets the message all the same
 
 #### Scenario: A message and its image survive a killed app, and the image goes with the message
 
@@ -83,6 +92,21 @@ On the desktop, a message SHALL be in the saved data from the moment it leaves t
 - **THEN** the session file has "on its way" once, and no saved attachment file or backup holds an image
 - **WHEN** the app is killed, the saved data from before the Retry is put back, and the app starts again
 - **THEN** the transcript shows "on its way" once and not as failed
+
+### Requirement: A saved image belongs to the composer or to one message
+
+The desktop's saved attachments, with their backups, SHALL hold an image only while the composer, or a message on its way or failed, uses it. After any start, an image SHALL be only where it was: in the composer or on its message. A failed message with an attachment that was not saved SHALL say so and SHALL NOT offer Retry.
+
+#### Scenario: A start after a kill puts each image where it belongs
+
+- **WHEN** four failed messages have an image of 8 MiB each, and the app is killed and starts again
+- **THEN** each of the four has its image
+- **WHEN** pi has saved a message with an image, and the app is killed before the image left the saved attachments, or before it left their backup, and starts again
+- **THEN** the image is neither in the composer nor in a saved attachment file or backup, and an image that was in the composer is still there
+- **WHEN** the app is killed during a write of the saved attachments, and starts again
+- **THEN** the unfinished file is gone, and the images saved before it are still there
+- **WHEN** the app is killed when the text of a message was saved and its image was not, and starts again
+- **THEN** the message is failed, its reason ends with "The attachments are gone.", and it offers Edit and no Retry
 
 ### Requirement: The phone app draws sent and failed messages
 

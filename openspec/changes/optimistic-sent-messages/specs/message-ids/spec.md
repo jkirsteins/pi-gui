@@ -35,7 +35,7 @@ The queue SHALL keep a queued message that pi starts until pi has saved it or an
 
 #### Scenario: A starting queued message leaves the queue only when it was saved or handled
 
-- **WHEN** pi cannot write a sent message to the session file
+- **WHEN** pi cannot write a sent message to the session file, and in the same run saves a message that an extension sent
 - **THEN** the send is rejected with "pi could not save the message." and was never reported as taken
 - **WHEN** pi starts the queued message A and cannot write it
 - **THEN** the last published queue holds A, and A does not start again on its own
