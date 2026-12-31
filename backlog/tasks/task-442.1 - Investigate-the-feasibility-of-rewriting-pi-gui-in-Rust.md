@@ -1,10 +1,10 @@
 ---
 id: TASK-442.1
 title: Investigate the feasibility of rewriting pi-gui in Rust
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T16:33:09Z'
-updated_date: '2026-12-31T10:14:02Z'
+updated_date: '2026-12-31T10:40:00Z'
 labels:
   - rust
   - architecture
@@ -101,4 +101,6 @@ Facts found on 2026-12-31: apps/desktop/electron held about 62,000 non-test line
 
 <!-- SECTION:NOTES:BEGIN -->
 Closed as duplicates: TASK-216
+
+Started 2026-12-31 as the task "Rust feasibility study". No OpenSpec change: the task writes no product code and opens no pull request. User decisions: full study with one report at the end (chosen over a host-only answer first), and "Document the results on the ticket for future reuse." openspec/specs holds 153 specs now, not 43; the map covers all of them.
 <!-- SECTION:NOTES:END -->
