@@ -7,6 +7,10 @@ export interface Scenario {
   name: string;
   /** The command that proves the scenario, the change's tasks.md maps to the scenario. */
   verifiedBy?: string;
+  /** Seconds the check takes, from its cost line in tasks.md. */
+  takesSeconds?: number;
+  /** Why the check is expensive, from its cost line in tasks.md. */
+  expensive?: string;
   /** Path relative to the change folder. */
   file: string;
   line: number;
@@ -101,10 +105,16 @@ export interface ScenarioCheck {
   scenario: string;
   command: string;
   line: number;
+  takesSeconds?: number;
+  expensive?: string;
 }
 
 const CHECK_CAPABILITY = /^ {0,3}###[ \t]+(.+?)[ \t]*$/;
 const CHECK_REQUIREMENT = /^ {0,3}####[ \t]+(.+?)[ \t]*$/;
+const COST_LINE = /^[ \t]+\((.*)\)[ \t]*$/;
+const COST_TEXT =
+  /^about[ \t]+(\d+(?:\.\d+)?)[ \t]*(s|min|h)(?:,[ \t]*expensive:[ \t]*(.+?))?[ \t]*$/;
+const UNIT_SECONDS = { s: 1, min: 60, h: 3600 } as const;
 const CHECK_ITEM = /^[-*][ \t]+(.+?):[ \t]+`(.+)`[ \t]*$/;
 
 /** Every mapping in the `## Scenario checks` section of the change's tasks.md, in file order. */
@@ -112,9 +122,22 @@ export function scenarioChecks(changeDir: string): ScenarioCheck[] {
   const entries: ScenarioCheck[] = [];
   let capability = "";
   let requirement = "";
+  let previous: ScenarioCheck | undefined;
   for (const { text, line, code } of sectionLines(join(changeDir, "tasks.md"), "scenario checks") ??
     []) {
+    const above = previous;
+    previous = undefined;
     if (code) continue;
+    const cost = above ? COST_LINE.exec(text) : null;
+    if (above && cost) {
+      const parsed = COST_TEXT.exec(cost[1]!.trim());
+      if (parsed) {
+        above.takesSeconds =
+          Number(parsed[1]) * UNIT_SECONDS[parsed[2] as keyof typeof UNIT_SECONDS];
+        if (parsed[3]) above.expensive = parsed[3];
+      }
+      continue;
+    }
     const cap = CHECK_CAPABILITY.exec(text);
     if (cap) {
       capability = cap[1]!;
@@ -127,14 +150,16 @@ export function scenarioChecks(changeDir: string): ScenarioCheck[] {
       continue;
     }
     const item = CHECK_ITEM.exec(text);
-    if (item)
-      entries.push({
+    if (item) {
+      previous = {
         capability,
         requirement,
         scenario: item[1]!.trim(),
         command: item[2]!.trim(),
         line,
-      });
+      };
+      entries.push(previous);
+    }
   }
   return entries;
 }
@@ -178,6 +203,8 @@ export function parseChange(changeDir: string): { requirements: Requirement[] } 
             requirement: requirement.name,
             name,
             verifiedBy: check?.command,
+            takesSeconds: check?.takesSeconds,
+            expensive: check?.expensive,
             file,
             line,
           };

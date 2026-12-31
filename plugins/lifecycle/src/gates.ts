@@ -87,7 +87,7 @@ export async function designToBuild(
   root: string,
   change: string,
   exec: Exec,
-  options: { reviewBar?: boolean } = {},
+  options: { reviewBar?: boolean; durations?: boolean } = {},
 ): Promise<GateResult> {
   const dir = changeDir(root, change);
   if (!existsSync(dir))
@@ -121,6 +121,10 @@ export async function designToBuild(
       continue;
     }
     seen.add(key);
+    if (options.durations !== false && e.takesSeconds === undefined)
+      failures.push(
+        `tasks.md:${e.line} check of scenario "${e.scenario}" does not say how long it takes. Add a line under it, indented two spaces: (about <number> s|min|h).`,
+      );
     const known = scenarios.some(
       (s) =>
         s.capability === e.capability && s.requirement === e.requirement && s.name === e.scenario,

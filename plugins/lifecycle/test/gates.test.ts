@@ -119,17 +119,21 @@ The system SHALL a.
     "#### A",
     "",
     "- two: `npm test -- two`",
+    "  (about 1 s)",
     "- two: `npm test -- two b`",
+    "  (about 1 s)",
     "- three: `npm test -- three`",
+    "  (about 1 s)",
     "- gone: `npm test -- gone`",
+    "  (about 1 s)",
     "",
   ].join("\n");
   const r = await designToBuild(worktree(spec, tasks), "c1", fake({}));
   assert.equal(r.ok, false);
   assert.equal(r.failures.length, 3);
   assert.ok(r.failures.some((f) => /specs\/a\/spec\.md:6\b/.test(f) && f.includes('"one"')));
-  assert.ok(r.failures.some((f) => /tasks\.md:8\b/.test(f) && f.includes('"two"')));
-  assert.ok(r.failures.some((f) => /tasks\.md:10\b/.test(f) && f.includes('"gone"')));
+  assert.ok(r.failures.some((f) => /tasks\.md:9\b/.test(f) && f.includes('"two"')));
+  assert.ok(r.failures.some((f) => /tasks\.md:13\b/.test(f) && f.includes('"gone"')));
 });
 
 test("design fails when openspec validation fails, and says why", async () => {
@@ -785,4 +789,27 @@ test("a waiver recorded while a check runs kills the check's process group even 
       }
     }
   }
+});
+
+test("design fails for each scenario check without a valid duration", async () => {
+  const scenario = (name: string, takes: string) =>
+    `#### Scenario: ${name}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`npm test -- ${name}\`\n- **Takes:** ${takes}\n\n`;
+  const spec = `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${scenario("fast", "about 3 s")}${scenario("slow", "about 2 min, expensive: runs a device matrix")}${scenario("vague", "quickly")}${scenario("blank", "none")}`;
+  const root = worktree(spec);
+  const r = await designToBuild(root, "c1", fake({}));
+  assert.equal(r.ok, false);
+  assert.equal(r.failures.length, 2);
+  const tasks = readFileSync(join(root, "openspec/changes/c1/tasks.md"), "utf8").split("\n");
+  const lineOf = (name: string) => tasks.findIndex((l) => l.startsWith(`- ${name}:`)) + 1;
+  for (const name of ["vague", "blank"]) {
+    const f = r.failures.find((x) => x.includes(`scenario "${name}"`));
+    assert.ok(f, name);
+    assert.ok(f.includes(`tasks.md:${lineOf(name)} `), f);
+    assert.ok(f.includes("(about <number> s|min|h)"));
+  }
+  assert.ok(r.failures.every((f) => !/has no check/.test(f)));
+  assert.deepEqual(
+    await designToBuild(root, "c1", fake({}), { reviewBar: false, durations: false }),
+    { ok: true, failures: [] },
+  );
 });
