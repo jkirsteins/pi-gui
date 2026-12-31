@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T21:20:44Z'
+updated_date: '2026-12-31T22:19:58Z'
 labels: []
 dependencies: []
 priority: low
@@ -31,3 +32,16 @@ Possible directions: check a newer Electron, report upstream, or make e2e teardo
 <!-- AC:BEGIN -->
 - [ ] #1 Either the slow exit is fixed or worked around without killing main before Chromium flushes Local Storage, or e2e teardown tells a slow Electron exit after will-quit apart from a pi-gui quit hang, with evidence
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: Lead, mcp-card-only-on-request
+created: 2026-12-31T22:19:58Z
+
+---
+
+Seen again 2026-12-31 on PR #339 (change mcp-card-only-on-request, head 1930a3f48). The app reached will-quit but did not exit within 120 s, with 1-minute load from about 487 to 967. It hit both a new MCP test and the untouched session-row-selection test. In the failures that were traced or re-run, every assertion had passed before close. All helper processes had exited; only the Electron main process stayed, blocked in native code. It mostly hit the first app launch of a run. The cause was not found. It probably also failed the first gate into pr, but that gate kept no test result, so this is not proven.
+
+---
+<!-- COMMENTS:END -->
