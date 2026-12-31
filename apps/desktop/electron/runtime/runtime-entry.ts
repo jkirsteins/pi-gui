@@ -2,7 +2,6 @@ import {
   PiSdkDriver,
   type BundledMcpServers,
   type McpServerRequestAnswer,
-  type McpUseAnswer,
   type SharedMcpServerAddress,
   createRemoteCatalogStorage,
   createRuntimeViewHost,
@@ -65,8 +64,6 @@ startRuntimeHost({
       extensionFlagValuesForSession: (ref) => services.config.extensionFlagValuesFor(ref),
       // Shared MCP servers run in main's hub; main gives their addresses and refuses the rest.
       mcpAttention: {
-        wait: (request, signal) =>
-          services.callMain("mcpUse.wait", [request], { signal }) as Promise<McpUseAnswer>,
         hint: (sessionRef) =>
           services.callMain("mcpUse.hint", [sessionRef]) as Promise<string | undefined>,
         request: (request, signal) =>

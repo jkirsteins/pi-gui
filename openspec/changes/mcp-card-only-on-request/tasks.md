@@ -1,14 +1,14 @@
 ## 1. Remove the guess
 
-- [ ] 1.1 In `apps/desktop/tests/core/mcp-use-hold.spec.ts`, write "calls that only mention a signed-out server run at once" from its scenario. Give `setUp` the bundled servers "srv" and `other: { url, exposure: "direct" }` (`startOAuthMcpServer({ requireSignIn: false })`), and put `defaultTools: ["+codemode"]` in the test's `settings.json`. See it fail: the run is held at the first call.
-- [ ] 1.2 Remove the code in Decision 1's table and simplify the hold as in Decision 2. See the new test pass.
-- [ ] 1.3 Delete `apps/desktop/tests/unit/mcp-use.spec.ts` (it tests only `callNamesServer`) and the test "a call that names no server runs, a held call gets the block text" in `packages/pi-sdk-driver/test/mcp-attention.test.mts`. Remove `wait` from the hosts in that file, and in "request_mcp_server is always declared ..." assert that the extension has no `tool_call` handler.
+- [x] 1.1 In `apps/desktop/tests/core/mcp-use-hold.spec.ts`, write "calls that only mention a signed-out server run at once" from its scenario. Give `setUp` the bundled servers "srv" and `other: { url, exposure: "direct" }` (`startOAuthMcpServer({ requireSignIn: false })`), and put `defaultTools: ["+codemode"]` in the test's `settings.json`. See it fail: the run is held at the first call.
+- [x] 1.2 Remove the code in Decision 1's table and simplify the hold as in Decision 2. See the new test pass.
+- [x] 1.3 Delete `apps/desktop/tests/unit/mcp-use.spec.ts` (it tests only `callNamesServer`) and the test "a call that names no server runs, a held call gets the block text" in `packages/pi-sdk-driver/test/mcp-attention.test.mts`. Remove `wait` from the hosts in that file, and in "request_mcp_server is always declared ..." assert that the extension has no `tool_call` handler.
 
 ## 2. Tests that started a wait by naming a server
 
-- [ ] 2.1 In `mcp-use-hold.spec.ts`, delete "a call that names a server needing sign-in waits on the card and sign in continues the run" and "skip on a waiting call tells the agent the server is unavailable"; the `request_mcp_server` tests cover both. Move the first one's last check (no waiting note after the sign-in) to "request_mcp_server waits on the card and sign in continues the run". Start "stop ends a run that waits on the card" with `requestThenEcho`. Remove `searchThenEcho` and the `request` argument of `startWaitingOnSrv`.
-- [ ] 2.2 In `apps/desktop/tests/unit/mcp-thread-cards.spec.ts`, replace each `holdForUse` with `holdForRequest` and the server's name. Where a test compares the answer, expect the request's text.
-- [ ] 2.3 In `apps/desktop/tests/core/phone-mcp-sign-in.spec.ts`, script the model to call `request_mcp_server` for "srv", then `tool_search` with "echo", then `mcp__srv__echo`.
+- [x] 2.1 In `mcp-use-hold.spec.ts`, delete "a call that names a server needing sign-in waits on the card and sign in continues the run" and "skip on a waiting call tells the agent the server is unavailable"; the `request_mcp_server` tests cover both. Move the first one's last check (no waiting note after the sign-in) to "request_mcp_server waits on the card and sign in continues the run". Start "stop ends a run that waits on the card" with `requestThenEcho`. Remove `searchThenEcho` and the `request` argument of `startWaitingOnSrv`.
+- [x] 2.2 In `apps/desktop/tests/unit/mcp-thread-cards.spec.ts`, replace each `holdForUse` with `holdForRequest` and the server's name. Where a test compares the answer, expect the request's text.
+- [x] 2.3 In `apps/desktop/tests/core/phone-mcp-sign-in.spec.ts`, script the model to call `request_mcp_server` for "srv", then `tool_search` with "echo", then `mcp__srv__echo`.
 - [ ] 2.4 In `apps/desktop/tests/production/ios-app.spec.ts`, script "the simulator app continues a helper's run without an MCP server" to call `request_mcp_server` for "srv" in place of `tool_search`. Run that test once: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app continues a helper's run without an MCP server"`.
 
 ## 3. The eval

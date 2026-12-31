@@ -59,7 +59,6 @@ import {
   refinePrompt,
   summarizeThreadActivity,
   SECURE_API_KEY_PROVIDER_IDS,
-  type McpUseRequest,
   type SharedMcpServer,
   type SharedMcpServerRequest,
   type SharedMcpServersLost,
@@ -776,10 +775,6 @@ export class DesktopAppStore {
         ...runtime.hostHandlers,
         // A session's shared MCP server: the hub address main gives, or a refusal, after which
         // the session runs the server as its own command.
-        "mcpUse.wait": ([request], { signal }) => {
-          const { sessionRef, toolName, input } = request as McpUseRequest;
-          return this.mcpCards.holdForUse(sessionRef, toolName, input, signal);
-        },
         "mcpUse.hint": ([sessionRef]) => this.mcpCards.hint(sessionRef as SessionRef),
         "mcpUse.request": ([request], { signal }) => {
           const { sessionRef, server } = request as { sessionRef: SessionRef; server: string };
