@@ -8432,10 +8432,11 @@ export class DesktopAppStore {
     this.sessionState.queuedComposerMessagesBySession.delete(key);
     this.sessionState.queuedComposerEditsBySession.delete(key);
     this.sessionState.endedComposerEditsBySession.delete(key);
+    const queued = all.filter((message) => !message.threadMessage);
     // A stopped thread's saved queue must not bring back what is now in the draft.
     if (queued.length > 0) this.threadPauses.queueChanged(sessionRef);
     this.emit();
-    return all.filter((message) => !message.threadMessage);
+    return queued;
   }
 
   /**

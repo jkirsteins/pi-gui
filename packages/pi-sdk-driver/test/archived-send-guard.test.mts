@@ -62,7 +62,6 @@ function fixture() {
       sessionManager: {
         getEntries: () => [],
         getBranch: () => [{ type: "message", id: "reply-1", message: { role: "assistant" } }],
-        getEntries: () => [],
       },
     },
   };
