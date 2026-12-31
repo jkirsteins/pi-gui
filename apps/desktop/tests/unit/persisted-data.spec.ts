@@ -178,6 +178,45 @@ test("attachment owner rejects malformed entries before read, replacement or pru
   expect(await store.read("session")).toEqual([valid]);
 });
 
+test("a write that drops an image leaves it in no file", async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), "attachment-drop-"));
+  const store = new AttachmentStore(userDataDir);
+  const image = (id: string) => ({
+    id,
+    kind: "image" as const,
+    name: `${id}.png`,
+    mimeType: "image/png",
+    data: `data-of-${id}`,
+  });
+  await store.write("ws:s", [image("gone"), image("kept")]);
+  await store.write("ws:s", [image("gone"), image("kept")]);
+  await store.write("ws:s", [image("kept")]);
+
+  const directory = join(userDataDir, "attachments");
+  for (const file of await readdir(directory)) {
+    expect(await readFile(join(directory, file), "utf8"), file).not.toContain("data-of-gone");
+  }
+  expect(await store.read("ws:s")).toEqual([image("kept")]);
+});
+
+test("a removal while the first save runs leaves no file", async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), "attachment-remove-"));
+  const store = new AttachmentStore(userDataDir);
+  const image = {
+    id: "i1",
+    kind: "image" as const,
+    name: "a.png",
+    mimeType: "image/png",
+    data: "AA==",
+  };
+  const save = store.write("ws:s", [image]);
+  const listed = await store.listKeys();
+  await Promise.all([save, store.remove("ws:s")]);
+
+  expect(listed).toEqual(["ws:s"]);
+  expect(await readdir(join(userDataDir, "attachments"))).toEqual([]);
+});
+
 test("unknown attachment fields survive rejected replacement and pruning", async () => {
   const dir = await mkdtemp(join(tmpdir(), "attachment-unknown-"));
   const store = new AttachmentStore(dir);

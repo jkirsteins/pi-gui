@@ -2,6 +2,7 @@
 //!
 //! It prints one line, the pairing for `PI_TEST_LEGACY_PAIRING`, and ends when its stdin closes.
 //! Every connection starts from the same threads, so a test never sees what another test sent.
+//! A sent "hold me" is answered after 3 seconds, "refuse me" is refused once and "change me" always.
 //! "running" pauses and resumes; "idle-2" stays pausing and "idle-3" paused by a full disk.
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
@@ -100,6 +101,7 @@ struct Desktop {
     seq: u32,
     open: Option<String>,
     transcript: Vec<TranscriptEntry>,
+    refused: bool,
     paused: bool,
     /// The project of the thread the phone started.
     started: Option<String>,
@@ -122,6 +124,7 @@ impl Desktop {
             seq: 0,
             open: None,
             transcript,
+            refused: false,
             paused: false,
             started: None,
             removed: Vec::new(),
@@ -138,20 +141,7 @@ impl Desktop {
                 id,
                 action: ThreadAction::Send { text, .. },
                 ..
-            } => {
-                let index = u32::try_from(self.transcript.len()).expect("a short transcript");
-                // The phone shows its message as waiting until an entry carries the command's id.
-                self.transcript
-                    .push(entry(index, EntryKind::User, &text, Some(id.clone())));
-                let result = Message::CommandResult {
-                    id,
-                    ok: true,
-                    error: None,
-                    thread: None,
-                    run: None,
-                };
-                vec![result, self.snapshot()]
-            }
+            } => self.send(id, &text),
             Message::StartThread { id, project, .. } => {
                 // Long enough for a test to look at the sheet while the start is pending.
                 std::thread::sleep(std::time::Duration::from_secs(5));
@@ -229,6 +219,34 @@ impl Desktop {
             }],
             _ => Vec::new(),
         }
+    }
+
+    fn send(&mut self, id: String, text: &str) -> Vec<Message> {
+        if text == "change me" || (text == "refuse me" && !self.refused) {
+            self.refused |= text == "refuse me";
+            return vec![Message::CommandResult {
+                id,
+                ok: false,
+                error: Some("No API key".into()),
+                thread: None,
+                run: None,
+            }];
+        }
+        if text == "hold me" {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+        let index = u32::try_from(self.transcript.len()).expect("a short transcript");
+        // The phone shows its message as waiting until an entry carries the command's id.
+        self.transcript
+            .push(entry(index, EntryKind::User, text, Some(id.clone())));
+        let result = Message::CommandResult {
+            id,
+            ok: true,
+            error: None,
+            thread: None,
+            run: None,
+        };
+        vec![result, self.snapshot()]
     }
 
     fn snapshot(&mut self) -> Message {

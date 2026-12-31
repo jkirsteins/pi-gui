@@ -1,3 +1,4 @@
+import type { MessageSendStatus } from "./client-core";
 import type {
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
@@ -109,6 +110,12 @@ export type TimelineTranscriptItem = Exclude<TranscriptMessage, SessionTranscrip
  * the timeline computes it from real message/tool timestamps at render time, so
  * it is kept out of {@link TranscriptMessage} to avoid leaking into store code.
  */
+/** A message the host does not show yet: on its way, or not sent. */
+export type TimelineOutgoingMessage = Extract<TranscriptMessage, { kind: "message" }> & {
+  readonly sendStatus: readonly MessageSendStatus[];
+  readonly attachmentIds: readonly string[];
+};
+
 export interface TimelineTurnMarker {
   readonly kind: "turn-marker";
   readonly id: string;

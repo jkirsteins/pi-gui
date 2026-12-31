@@ -90,3 +90,4 @@ export {
 } from "./billing-credentials.js";
 export { createPiAuthStorage, deleteAuthEntryIf } from "./pi-auth-storage.js";
 export { readStoredCredential } from "@earendil-works/pi-coding-agent";
+export { savedMessageIds } from "./compat/pi-message-id.js";

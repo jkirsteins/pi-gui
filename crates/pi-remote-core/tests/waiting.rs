@@ -74,6 +74,22 @@ fn waiting_id(shell: &Shell) -> String {
         .clone()
 }
 
+/// The failed rows of the open thread as (text, reason).
+fn failed(shell: &Shell) -> Vec<(String, String)> {
+    shell
+        .view()
+        .thread
+        .expect("a thread is open")
+        .failed
+        .into_iter()
+        .map(|m| (m.text, m.reason))
+        .collect()
+}
+
+fn failed_row(text: &str, reason: &str) -> (String, String) {
+    (text.into(), reason.into())
+}
+
 /// Reconnects after a loss, up to the accepted handshake.
 fn reconnect(shell: &mut Shell, desktop: &mut FakeDesktop) {
     shell.advance(500);
@@ -238,8 +254,8 @@ fn an_unanswered_message_goes_out_again_with_its_id() {
     shell.closed(1006);
     assert!(waiting(&shell).is_empty());
     let c = composer(&shell);
-    assert_eq!(c.draft, "one");
-    assert_eq!(c.error.as_deref(), Some(NOT_CONFIRMED));
+    assert_eq!((c.draft.as_str(), c.error), ("", None));
+    assert_eq!(failed(&shell), [failed_row("one", NOT_CONFIRMED)]);
     reconnect(&mut shell, &mut desktop);
     shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
     assert!(sends(&shell, &mut desktop).is_empty());
@@ -265,10 +281,9 @@ fn an_unanswered_message_goes_out_again_with_its_id() {
         let again = sends(&shell, &mut desktop);
         assert!(again.is_empty(), "{first_version}: {again:?}");
         open(&mut shell, &mut desktop, "t");
-        let c = composer(&shell);
         assert_eq!(
-            (c.draft.as_str(), c.error.as_deref()),
-            ("one", Some(NOT_CONFIRMED)),
+            failed(&shell),
+            [failed_row("one", NOT_CONFIRMED)],
             "{first_version}"
         );
     }
@@ -324,11 +339,7 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
     let sent = sends(&shell, &mut desktop);
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!((sent[0].1.as_str(), sent[0].2.as_str()), ("v", "three"));
-    let c = composer(&shell);
-    assert_eq!(
-        (c.draft.as_str(), c.error.as_deref()),
-        ("one", Some(OPEN_QUESTION))
-    );
+    assert_eq!(failed(&shell), [failed_row("one", OPEN_QUESTION)]);
     assert!(shell.view().thread.unwrap().card.is_some());
     answer(
         &mut shell,
@@ -342,8 +353,9 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
         ("v", "three", "This thread is read-only."),
     ] {
         open(&mut shell, &mut desktop, thread);
+        assert_eq!(failed(&shell), [failed_row(text, error)]);
         let c = composer(&shell);
-        assert_eq!((c.draft.as_str(), c.error.as_deref()), (text, Some(error)));
+        assert_eq!((c.draft.as_str(), c.error), ("", None));
         assert!(waiting(&shell).is_empty());
     }
     open(&mut shell, &mut desktop, "t");
@@ -371,13 +383,12 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
             assert_eq!(sent[0].2, "one");
         } else {
             assert!(sent.is_empty(), "{sent:?}");
-            let c = composer(&shell);
             assert_eq!(
-                (c.draft.as_str(), c.error.as_deref()),
-                (
+                failed(&shell),
+                [failed_row(
                     "one",
-                    Some("Not sent: the desktop does not list the thread.")
-                )
+                    "Not sent: the desktop does not list the thread."
+                )]
             );
         }
     }
@@ -391,11 +402,7 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
     desktop.read(&shell);
     shell.deliver(&mut desktop, &asking(false, true, true));
     assert!(sends(&shell, &mut desktop).is_empty());
-    let c = composer(&shell);
-    assert_eq!(
-        (c.draft.as_str(), c.error.as_deref()),
-        ("one", Some(NOT_CONFIRMED))
-    );
+    assert_eq!(failed(&shell), [failed_row("one", NOT_CONFIRMED)]);
 
     // no limit for the texts of messages that waited
     let (mut shell, mut desktop) = online();
@@ -411,18 +418,9 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
     list[0].needs_you = true;
     shell.deliver(&mut desktop, &snap(list));
     assert!(sends(&shell, &mut desktop).is_empty());
-    let mut given_back = Vec::new();
-    for _ in 0..all.len() {
-        open(&mut shell, &mut desktop, "u");
-        open(&mut shell, &mut desktop, "t");
-        given_back.push(composer(&shell).draft);
-        shell.send(Event::EditDraft {
-            thread: "t".into(),
-            text: String::new(),
-        });
-    }
-    given_back.reverse();
-    assert_eq!(given_back, all);
+    open(&mut shell, &mut desktop, "t");
+    let kept: Vec<String> = failed(&shell).into_iter().map(|f| f.0).collect();
+    assert_eq!(kept, all);
 
     let (mut shell, mut desktop) = online();
     shell.deliver(&mut desktop, &asking(false, true, true));
@@ -723,4 +721,99 @@ fn a_failed_or_slow_store_of_waiting_messages_loses_nothing() {
     shell.closed(1006);
     send(&mut shell, "one");
     assert_eq!(saved(&shell), Some(texts(&["one"])));
+}
+
+#[test]
+fn failed_messages_survive_a_restart_and_end_with_the_pairing() {
+    const REFUSED: &str = "No API key";
+    let (mut shell, mut desktop) = online();
+    send(&mut shell, "one");
+    let one = sends(&shell, &mut desktop)[0].0.clone();
+    answer(&mut shell, &mut desktop, &one, false, Some(REFUSED));
+
+    shell.send(Event::Attach {
+        thread: "t".into(),
+        kind: AttachKind::File,
+        name: "b.txt".into(),
+        bytes: b"file".to_vec(),
+    });
+    send(&mut shell, "look");
+    shell.advance(50);
+    let upload = desktop
+        .read(&shell)
+        .into_iter()
+        .find_map(|m| match m {
+            Message::UploadStart { upload, .. } => Some(upload),
+            _ => None,
+        })
+        .expect("the upload starts");
+    shell.advance(50);
+    desktop.read(&shell);
+    let done = Message::UploadResult {
+        upload,
+        ok: true,
+        error: None,
+    };
+    shell.deliver(&mut desktop, &done);
+    let look = sends(&shell, &mut desktop)[0].0.clone();
+    answer(&mut shell, &mut desktop, &look, false, Some(REFUSED));
+
+    let long = "x".repeat(70_000);
+    send(&mut shell, &long);
+    assert!(sends(&shell, &mut desktop).is_empty());
+
+    let mut desktop = desktop.restarted();
+    let mut shell = relaunch(&shell);
+    connect(&mut shell, &mut desktop);
+    shell.advance(10_000);
+    assert!(sends(&shell, &mut desktop).is_empty());
+    open(&mut shell, &mut desktop, "t");
+    let rows = shell.view().thread.expect("T is open").failed;
+    let shown: Vec<(&str, &str, bool, bool)> = rows
+        .iter()
+        .map(|m| (m.text.as_str(), m.reason.as_str(), m.can_retry, m.can_edit))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("one", REFUSED, true, true),
+            ("look", "No API key The attachments are gone.", false, true),
+            (long.as_str(), "Too long to send.", true, true),
+        ]
+    );
+
+    shell.send(Event::Unpair);
+    assert_eq!(shell.waiting_store, None);
+    let mut other = FakeDesktop::new();
+    let code = other.pairing_code(7, 61_000);
+    shell.send(Event::Pair { code, name: None });
+    assert_eq!(shell.connect_and_handshake(&mut other), Ok(true));
+    other.read(&shell);
+    shell.deliver(&mut other, &snap(threads(ThreadStatus::Idle)));
+    open(&mut shell, &mut other, "t");
+    assert!(failed(&shell).is_empty());
+}
+
+#[test]
+fn a_late_tap_on_a_failed_message_leaves_the_open_thread_alone() {
+    const REFUSED: &str = "No API key";
+    for tap in ["Retry", "Edit"] {
+        let (mut shell, mut desktop) = online();
+        send(&mut shell, "one");
+        let one = sends(&shell, &mut desktop)[0].0.clone();
+        answer(&mut shell, &mut desktop, &one, false, Some(REFUSED));
+        let id = shell.view().thread.expect("T is open").failed[0].id.clone();
+
+        open(&mut shell, &mut desktop, "u");
+        shell.send(match tap {
+            "Retry" => Event::RetryFailed { id },
+            _ => Event::EditFailed { id },
+        });
+        shell.advance(50);
+        assert!(sends(&shell, &mut desktop).is_empty(), "{tap}");
+        assert_eq!(composer(&shell).draft, "", "{tap}");
+
+        open(&mut shell, &mut desktop, "t");
+        assert_eq!(failed(&shell), [failed_row("one", REFUSED)], "{tap}");
+    }
 }
