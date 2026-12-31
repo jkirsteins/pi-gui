@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T03:59:08Z'
+updated_date: '2026-12-31T04:11:14Z'
 labels:
   - lifecycle
   - gates
@@ -38,3 +39,9 @@ Related tasks: TASK-431.1 (first attempt, replaced by this task), TASK-431.3 (wa
 - [ ] #2 A check that failed in that pass, or ran on uncommitted changes, still runs at the gate
 - [ ] #3 The implementer's check runs have the same time limit as the gate's checks
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-31, finding from TASK-431.2: some designs end tasks.md with a step like "run every scenario check again" (archived change quiet-task-check asks for it twice; a text search finds similar wording in up to 19 of 332 archived changes). The pr gate then repeats those runs. This task should make that final pass the one the gate reuses (for example through check_gate with stage "pr"), and say in the designer's instructions how a design's final check step is written, so it is not a plain re-run.
+<!-- SECTION:NOTES:END -->
