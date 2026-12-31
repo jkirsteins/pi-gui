@@ -4,6 +4,7 @@ title: Clean up the existing specs into concise behavioural contracts
 status: To Do
 assignee: []
 created_date: '2026-12-31T04:00:05Z'
+updated_date: '2026-12-31T04:37:02Z'
 labels:
   - lifecycle
 dependencies:
@@ -52,4 +53,11 @@ Related tasks: TASK-305 (parent epic), TASK-305.18 (the rules and the check), TA
 - [ ] #1 Overly granular scenarios are removed from the specs in openspec/specs, and the remaining scenarios each cover one behaviour, following the nine writing rules
 - [ ] #2 No product rule or important edge case is lost without the user's agreement
 - [ ] #3 The work lands in several pull requests grouped by area, each small enough to review
+- [ ] #4 No file under openspec/specs has a `Verified by` line when the cleanup ends
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Found by TASK-305.18 (PR #333) on 2026-12-31: jk has 52 old `- **Verified by:**` lines again, in 10 files under openspec/specs: epic-workflow 15, process-containment 8, thread-activity-line 8, sub-thread-cards 7, composer-send 5, desktop-test-model 4, worktree-removal 2, desktop-remote-api 1, lead-decisions 1, user-questions 1. This breaks the design-gate requirement "Main specs carry no checks". Cause: changes written in the old format were archived after the TASK-305.16 cleanup of 2026-12-30. Three open changes on jk still have such lines and may add more when they are archived: instant-list-and-project-actions, true-send-result, worker-pills. Count again when this task starts. The user chose to add this here instead of filing a separate task.
+<!-- SECTION:NOTES:END -->
