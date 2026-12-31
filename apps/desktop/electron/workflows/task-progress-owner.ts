@@ -16,6 +16,8 @@ export interface TaskProgressDeps {
   readonly execTimeoutMs: number;
   readonly changed: () => void;
   readonly warn: (message: string, error?: unknown) => void;
+  /** The disk size to show for a task that takes a lot of space, else nothing. */
+  readonly heavy?: (path: string) => string | undefined;
 }
 
 export const TASK_PROGRESS_EXEC_TIMEOUT_MS = 10_000;
@@ -60,15 +62,22 @@ export class TaskProgressOwner {
     for (const lead of this.deps.leads()) {
       if (next.has(lead.key)) continue;
       try {
+        const size = this.deps.heavy?.(lead.path);
         const state = readState(lead.path);
-        if (!state || state.stage === "discuss" || state.stage === "done") continue;
+        if (!state || state.stage === "discuss" || state.stage === "done") {
+          // A task without progress still shows a size worth knowing.
+          if (size) next.set(lead.key, { line: `Disk ${size}`, short: size, stageShort: size });
+          continue;
+        }
         const facts = await readProgressFacts(lead.path, state, this.exec);
         const now = this.deps.now();
         const loop = loopText(facts);
+        // The size comes first: a narrow row cuts the end of the line.
+        const sized = (text: string) => (size ? `${size} - ${text}` : text);
         next.set(lead.key, {
-          line: progressLine(state, facts, now),
-          short: progressShort(state, facts, now, false),
-          stageShort: progressShort(state, facts, now, true),
+          line: `${size ? `Disk ${size} | ` : ""}${progressLine(state, facts, now)}`,
+          short: sized(progressShort(state, facts, now, false)),
+          stageShort: sized(progressShort(state, facts, now, true)),
           ...(loop ? { loop } : {}),
         });
       } catch (error) {

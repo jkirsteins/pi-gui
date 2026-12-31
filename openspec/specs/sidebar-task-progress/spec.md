@@ -8,7 +8,7 @@ TBD - created by archiving change task-progress-rollup. Update Purpose after arc
 
 ### Requirement: A lead thread's sidebar row shows its task's short progress
 
-Every 60 seconds and at start, the main process SHALL compute progress with `readProgressFacts` for each lead: a thread whose title has a stage tag other than Done, Merged or Closed, and each running workflow subtask's lead. It SHALL run no check. A task in discuss or done, or without task state, SHALL have no progress. A lead's row SHALL show the short form without the stage on one line with an ellipsis, on grid row 5, upright, with the full line as tooltip and accessible description.
+Every 60 seconds and at start, the main process SHALL compute progress with `readProgressFacts` for each lead: a thread whose title has a stage tag other than Done, Merged or Closed, each running workflow subtask's lead, and the owner thread of each live recorded worktree whose folders keep a running total. It SHALL run no check. A task in discuss or done, or without task state, SHALL have no progress of its own. A task whose disk space is 5 GB or more (1 GB is 10^9 bytes) SHALL have its size first in the short forms, as "<size> - ", and first in the full line, as "Disk <size> | "; when such a task has no progress of its own, its short forms SHALL be the size alone and its full line "Disk <size>". A lead's row SHALL show the short form without the stage on one line with an ellipsis, on grid row 5, upright, with the full line as tooltip and accessible description.
 
 #### Scenario: A lead row shows its short progress, and other rows do not
 
@@ -22,6 +22,14 @@ Every 60 seconds and at start, the main process SHALL compute progress with `rea
 - **AND** the "Implementer", "Plain thread" and "[Review] TASK-8: Old" rows have no `task-progress` element
 - **AND** after a new commit in the first project and another tick, the text contains `commit 0m ago`
 - **AND** after its task state moves to stage discuss and another tick, the row has no `task-progress` element
+
+#### Scenario: A heavy task's size leads its progress, and a task without progress shows the size alone
+
+- **WHEN** the progress owner runs over four leads: a git project at stage build that is given the size "38 GB", one at stage discuss with "6.1 GB", a folder without task state with "155 GB", and a project at stage build with no size
+- **THEN** the first lead's short form starts with "38 GB - " and contains "commit 0m ago", its short form with the stage starts with "38 GB - Build", and its full line starts with "Disk 38 GB | Stage: Build"
+- **AND** the second lead's short forms are "6.1 GB" and its full line is "Disk 6.1 GB"; the third lead's are "155 GB" and "Disk 155 GB"
+- **AND** the fourth lead's short form contains no "GB"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/task-progress-owner.spec.ts -g "a heavy task's size leads its progress, and a task without progress shows the size alone"`
 
 ### Requirement: A lead row is marked while its loop signal is on
 

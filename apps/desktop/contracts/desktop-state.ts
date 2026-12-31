@@ -25,6 +25,7 @@ import type { ScheduledTaskRecord } from "./scheduled-tasks";
 import type { ScriptRunRecord } from "./project-runs";
 import type { ProviderLimitStatus } from "./limit-status";
 import type { ThreadStartRecord } from "./thread-start";
+import { EMPTY_TASK_STORAGE, type TaskStorageView } from "./task-storage";
 export type {
   CreateScheduledTaskInput,
   ScheduledTaskFilter,
@@ -743,6 +744,8 @@ export interface DesktopAppState {
   readonly mergeQueueMerged: readonly MergeQueueMergedRecord[];
   /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
   readonly worktreeTotals: { readonly created: number; readonly removed: number };
+  /** The disk space each open task takes, for Settings. */
+  readonly taskStorage: TaskStorageView;
   readonly notificationPreferences: NotificationPreferences;
   /** App-wide provider limit status, in memory only. */
   readonly providerLimits: readonly ProviderLimitStatus[];
@@ -837,6 +840,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     mergeQueue: [],
     mergeQueueMerged: [],
     worktreeTotals: { created: 0, removed: 0 },
+    taskStorage: EMPTY_TASK_STORAGE,
     notificationPreferences: {
       backgroundFailure: true,
       attentionNeeded: true,
