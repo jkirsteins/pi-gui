@@ -13,9 +13,9 @@
 
 ## 3. The eval
 
-- [ ] 3.1 Write `apps/desktop/tests/unit/mcp-request-eval.spec.ts` with "the verdict fails missed and stray requests and never passes runs that did not happen" from its scenario. See it fail. Write `apps/desktop/scripts/mcp-request-eval/verdict.ts` (Decision 3).
+- [x] 3.1 Write `apps/desktop/tests/unit/mcp-request-eval.spec.ts` with "the verdict fails missed and stray requests and never passes runs that did not happen" from its scenario. See it fail. Write `apps/desktop/scripts/mcp-request-eval/verdict.ts` (Decision 3).
 - [ ] 3.2 Write `run.mts` and the script `eval:mcp-request` (Decision 3). Try it with one model and one task first. Then run the whole eval once. If it exits 2 because of a usage limit, report it to the lead and stop. If it exits 1, report the failing runs before changing any wording.
-- [ ] 3.3 Add one line on the command to `apps/desktop/tests/AGENTS.md`: when to run it (after a change to the note, the tool description or the servers' descriptions), that it uses real accounts, and that CI does not run it.
+- [x] 3.3 Add one line on the command to `apps/desktop/tests/AGENTS.md`: when to run it (after a change to the note, the tool description or the servers' descriptions), that it uses real accounts, and that CI does not run it.
 
 ## 4. Finish
 
