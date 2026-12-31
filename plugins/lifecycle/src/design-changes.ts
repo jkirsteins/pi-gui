@@ -138,6 +138,9 @@ const checkLines = (text: string) => text.split("\n").filter((line) => CHECK_LIN
 const sameText = (a: string, b: string) =>
   same(a, b) && checkLines(a).join("\n") === checkLines(b).join("\n");
 
+/** A check line in any format: a bold label, then only a command. Main specs can hold an older label. */
+const LABELLED_COMMAND = /^- \*\*[^*]+:\*\* `.+`\s*$/;
+
 /** The design check judges only these; a MODIFIED requirement also repeats its old scenarios. */
 export function newScenariosFile(root: string, changeFolder: string): GateFile {
   const scenarios = (dir: string) =>
@@ -148,9 +151,10 @@ export function newScenariosFile(root: string, changeFolder: string): GateFile {
           item,
           detail,
           key: squash(
-            [detail.title, ...detail.markdown.split("\n").filter((l) => !CHECK_LINE.test(l))].join(
-              "\n",
-            ),
+            [
+              detail.title,
+              ...detail.markdown.split("\n").filter((l) => !LABELLED_COMMAND.test(l)),
+            ].join("\n"),
           ),
         })),
       ),

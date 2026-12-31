@@ -85,3 +85,22 @@ All paths below are under `plugins/lifecycle/`. Write the tests of each section 
 #### The designer writes a minimum contract in simplified technical English
 
 - The writing rules in the designer's instructions: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer writes a minimum viable contract in simplified technical English"`
+
+## Review fix round 1
+
+No scenario, check command or requirement changes.
+
+- [x] R1.1 Accepted, blocking rule 1 (a run reproduces it): `newScenariosFile` lists unchanged scenarios as new when the main spec still holds the old `- **Verified by:**` line. The scenario key drops the `Check:` line of the change but keeps the old line of the main spec, so the keys differ. In this repository this hits all 52 scenarios with the old line, in 10 main specs. Do these steps in order:
+  1. Test: `plugins/lifecycle/test/lifecycle-rework.test.ts`, "the design check judges only new and reworded scenarios". In the value of `"openspec/specs/greeting/spec.md"`, remove the `noChecks(` call around the template string, so the main spec keeps its `Verified by` lines. Change nothing else in the test. Keep the `noChecks` helper, because other tests use it. Run the test. It must fail on `assert.ok(!list.includes("Known user"))`, because "Known user" is unchanged but listed.
+  2. Fix: `plugins/lifecycle/src/design-changes.ts`. The main spec `role-instructions` says that no file under `plugins/lifecycle/src` contains the text "Verified by", so the code must not name the old label. Remove the constant `ANY_CHECK_LINE` and its comment if they are in the worktree from the first version of this plan. Put these lines directly above the comment of `newScenariosFile`:
+
+     ```ts
+     /** A check line in any format: a bold label, then only a command. Main specs can hold an older label. */
+     const LABELLED_COMMAND = /^- \*\*[^*]+:\*\* `.+`\s*$/;
+     ```
+
+     In `newScenariosFile`, the filter of `key` is `!LABELLED_COMMAND.test(l)`. Do not change `CHECK_LINE`: `checkLines` and `sameText` compare the generated `Check:` lines with it.
+  3. Do not change `plugins/lifecycle/test/prompts.test.ts`.
+  4. Run `node_modules/.bin/prettier --write plugins/lifecycle/src/design-changes.ts` at the repository root.
+  5. Run `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "the design check judges only new and reworded scenarios"`. It must pass. Then run `pnpm test` in `plugins/lifecycle`. All tests must pass.
+  6. Commit the fix, the test and this section together, and push.

@@ -336,12 +336,10 @@ test("the design check judges only new and reworded scenarios", async () => {
   const requirement = (...scenarios: string[]) =>
     `### Requirement: Greeting\n\nThe system SHALL greet.\n\n${scenarios.join("\n")}`;
   const h = setup({
-    "openspec/specs/greeting/spec.md": noChecks(
-      `## Requirements\n\n${requirement(
-        scenario("Known user", "- **WHEN** Ann opens the app\n- **THEN** it says hello"),
-        scenario("Leaving", "- **WHEN** Ann leaves\n- **THEN** it says bye"),
-      )}`,
-    ),
+    "openspec/specs/greeting/spec.md": `## Requirements\n\n${requirement(
+      scenario("Known user", "- **WHEN** Ann opens the app\n- **THEN** it says hello"),
+      scenario("Leaving", "- **WHEN** Ann leaves\n- **THEN** it says bye"),
+    )}`,
     "openspec/changes/greeting/specs/greeting/spec.md": `## MODIFIED Requirements\n\n${requirement(
       scenario("Known user", "- **WHEN** Ann  opens\n  the app\n- **THEN** it says hello"),
       scenario("Leaving", "- **WHEN** Ann leaves\n- **THEN** it says goodbye"),
