@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-06T14:31:20Z'
-updated_date: '2026-12-31T00:03:34Z'
+updated_date: '2026-12-31T00:03:41Z'
 labels:
   - lifecycle
   - orchestration
@@ -52,7 +52,7 @@ Related tasks: TASK-22 (Done), TASK-530 (Done), TASK-228.2, TASK-345 (Done).
 - [x] #5 A message to an idle recipient starts a run and leaves its composer draft unchanged
 - [x] #6 After 2 messages with no new activity no more are sent, one Task stalled desktop notification is shown, and the task's sidebar row shows a stalled mark until the work moves again
 - [x] #7 Work that was already silent before an app restart is detected after the restart
-- [ ] #8 Each criterion has a named test, and pnpm check exits 0
+- [x] #8 Each criterion has a named test, and pnpm check exits 0
 <!-- AC:END -->
 
 ## Implementation Notes
