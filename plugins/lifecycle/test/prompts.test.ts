@@ -1299,7 +1299,7 @@ test("a spec-only change causes no check run", () => {
 
 test("the lead leaves the checks of a gate to the gate", () => {
   hasLines(section(read("lead.md"), "Build"), [
-    '- Do not call `check_gate` with `stage: "pr"` before `set_stage`, and do not re-run the scenario checks yourself. `set_stage` runs them. At every stage, never ask a worker to run checks that a gate will run.',
+    '- Do not call `check_gate` with `stage: "pr"` before `set_stage`, and do not re-run the scenario checks yourself. `set_stage` runs them. At every stage, never ask a worker to run scenario checks that a gate will run.',
   ]);
   for (const file of readdirSync(dir))
     assert.ok(!read(file).includes("every check runs once more"), file);

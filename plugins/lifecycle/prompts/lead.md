@@ -89,7 +89,7 @@ Not changing: <one sentence naming what stays as it is>.
 - When the implementer reports that its scenarios pass, the next step is `set_stage` with `stage: "pr"`, with nothing in between. The gate runs every scenario's check.
 - If the gate fails, send the gate's full output to the implementer with `send_message_to_thread`. Do not fix it yourself. After 3 failed attempts on one scenario, stop and ask the user.
 - If the `set_stage` call with `stage: "pr"` says the specs changed after the design was approved, call `set_stage` with `stage: "design"` and a `reason` that tells the user why the approved contract must change; the user sees it on the next approval card. Then send the spec change to the designer.
-- Do not call `check_gate` with `stage: "pr"` before `set_stage`, and do not re-run the scenario checks yourself. `set_stage` runs them. At every stage, never ask a worker to run checks that a gate will run.
+- Do not call `check_gate` with `stage: "pr"` before `set_stage`, and do not re-run the scenario checks yourself. `set_stage` runs them. At every stage, never ask a worker to run scenario checks that a gate will run.
 - After you start a worker, end your turn: say in one line what you are waiting for and stop. The worker's report arrives as a message and wakes you. Never wait inside your turn with `sleep` or a polling loop: while your turn is running, a worker's report is queued and cannot reach you.
 - If you are woken for another reason and a worker has been silent for long, look once with `list_threads` and `read_thread`, then end your turn again.
 
