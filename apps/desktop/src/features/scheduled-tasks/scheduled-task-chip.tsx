@@ -2,15 +2,20 @@ import type { ScheduledTaskRecord } from "../../../contracts/desktop-state";
 import { formatScheduledTaskRowMeta } from "../../../contracts/scheduled-tasks";
 
 interface ScheduledTaskChipProps {
-  readonly task: ScheduledTaskRecord;
-  readonly onOpen: () => void;
+  readonly task: ScheduledTaskRecord | undefined;
+  readonly onOpen: (request: { readonly mode: "edit"; readonly taskId: string }) => void;
 }
 
 export function ScheduledTaskChip({ task, onOpen }: ScheduledTaskChipProps) {
+  if (!task) return null;
   return (
     <div className="scheduled-task-chip" data-testid="scheduled-task-chip">
       <span>{formatScheduledTaskRowMeta(task)}</span>
-      <button className="button button--secondary" type="button" onClick={onOpen}>
+      <button
+        className="button button--secondary"
+        type="button"
+        onClick={() => onOpen({ mode: "edit", taskId: task.id })}
+      >
         Open
       </button>
     </div>

@@ -18,14 +18,12 @@ The system SHALL greet.
 - **WHEN** Ann opens the app
 - **THEN** it says hello
 - **Verified by:** \`${first}\`
-- **Takes:** about 1 s
 
 #### Scenario: Unknown user
 
 - **WHEN** Bob opens the app
 - **THEN** it says welcome
 - **Verified by:** \`${second}\`
-- **Takes:** about 1 s
 `;
 
 function task(first: string, second: string, stage: "design" | "build", extra = {}) {
@@ -96,6 +94,14 @@ test("set_stage and check_gate report each gate step as it starts", async () => 
   const pr: string[] = [];
   assert.match(await h.call("set_stage", { stage: "pr" }, undefined, texts(pr)), /Stage is now pr/);
   assert.deepEqual(pr, [...checks, "Independent scope check | one,two | prompts=1"]);
+});
+
+test("a gate call uses the role table's gate model and effort", async () => {
+  const h = task("true", "true", "design");
+  assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
+  assert.deepEqual(h.gateCalls, [
+    { model: { provider: "claude-bridge", id: "claude-sonnet-5-6" }, reasoning: "low" },
+  ]);
 });
 
 test("stop ends a gate run, keeps the stage and leaves no process", async () => {

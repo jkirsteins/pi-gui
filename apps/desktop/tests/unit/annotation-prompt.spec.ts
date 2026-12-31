@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
-import {
-  formatAnnotatedPrompt,
-  parseAnnotatedPrompt,
-} from "../../src/features/conversation/annotations/annotation-prompt";
+import { formatAnnotatedPrompt, parseAnnotatedPrompt } from "../../contracts/annotation-prompt";
 
 test("puts each quote and note before the typed message", () => {
   const text = formatAnnotatedPrompt(

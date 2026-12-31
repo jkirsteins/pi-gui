@@ -3,10 +3,12 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import { desktopIpc } from "../../contracts/ipc";
 import { parseThreadMessage } from "../../contracts/thread-message";
 import {
   clickSession,
   createNamedThread,
+  desktopShortcut,
   fireDueScheduledTasks,
   getDesktopState,
   getSelectedTranscript,
@@ -37,7 +39,7 @@ const PAUSING = "Pausing - finishing current step";
 const INTERRUPTED = "Interrupted: the pi runtime stopped unexpectedly";
 
 type Reply = ScriptedReply | Promise<ScriptedReply>;
-type Script = (request: ScriptedChatRequest) => Reply | undefined;
+type ChatScript = (request: ScriptedChatRequest) => Reply | undefined;
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
@@ -82,7 +84,7 @@ interface Rig {
 }
 
 interface RigOptions {
-  readonly reply: Script;
+  readonly reply: ChatScript;
   readonly userDataDir?: string;
   readonly workspacePath?: string;
   readonly agentDir?: string;
@@ -428,7 +430,9 @@ async function childOf(rig: Rig, parent: SessionRef, brief: string): Promise<Ses
   const state = await getDesktopState(rig.window);
   // The window's state carries the links (with titles), not the children's goals.
   const child = state.childThreadLinks.find(
-    (entry) => entry.parentSessionId === parent.sessionId && entry.title.startsWith(brief),
+    (entry) =>
+      entry.parentSessionId === parent.sessionId &&
+      entry.title.startsWith(brief.replace("\n", " ")),
   );
   if (!child) throw new Error(`No child with the brief ${brief}`);
   return { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
@@ -585,8 +589,8 @@ test("a parent and its child pause together and resume together", async () => {
   }
 });
 
-const C2_BRIEF = "CHILD: C2 work";
-const G2_BRIEF = "CHILD: G2 work";
+const C2_BRIEF = "Role: implementer | Task: t\nCHILD: C2 work";
+const G2_BRIEF = "Role: implementer | Task: t\nCHILD: G2 work";
 
 test("messages to a paused tree wait out of sight or as queued, and arrive once on Resume", async () => {
   test.setTimeout(180_000);
@@ -802,8 +806,7 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
       message: "held C 4",
     });
     expect(held.details?.status).toBe("queued");
-    await select(rig, c);
-    await rig.window.getByRole("button", { name: "Stop run", exact: true }).click();
+    await tool(rig, "stop_child_thread", a, { thread_id: threadId(c), reason: "test stop 4" });
     hold.resolve();
     await expect.poll(async () => (await sessionOf(rig, c))?.status).toBe("idle");
 
@@ -844,9 +847,9 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
     const resumedA = requestsOf(rig, "Ask A").find((r) => countOf(r, CUT) > 0)!;
     expect(countOf(resumedA, INTERRUPTED)).toBe(1);
     expect(countOf(resumedA, CUT)).toBe(1);
-    // C's stopped run was reported to A while A ran; the notice waited out of sight.
+    // stop_child_thread forgot the notice, so A hears nothing of C's stopped run.
     expect(userMessages(resumedA).some((message) => message.includes("Status: stopped"))).toBe(
-      true,
+      false,
     );
     await expect
       .poll(() => requestsOf(rig, "Ask A").some((r) => countOf(r, "queued 9") === 1))
@@ -968,7 +971,7 @@ const pauseWriteHeld = (rig: Rig, kind: PauseWrite) =>
     kind,
   );
 
-const C4_BRIEF = "CHILD: C4 work";
+const C4_BRIEF = "Role: implementer | Task: t\nCHILD: C4 work";
 const C5_BRIEF = "CHILD: C5 work";
 
 test("pause and quit waits for the step, and the tree comes back paused with its queue", async () => {
@@ -1254,6 +1257,136 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
     for (const kind of ["tree", "queue"] as const) {
       await releasePauseWrite(rig, kind).catch(() => undefined);
     }
+    await rig.close();
+  }
+});
+
+const rowMenu = (rig: Rig) => rig.window.locator(".session-row__menu");
+const headerMenu = (rig: Rig) => rig.window.locator(".chat-header__menu");
+const menuTitles = (rig: Rig, menu: "row" | "header") =>
+  (menu === "row" ? rowMenu(rig) : headerMenu(rig))
+    .locator(".workspace-menu__item > span:first-child")
+    .allTextContents();
+
+async function openRowMenu(rig: Rig, ref: SessionRef): Promise<void> {
+  await row(rig, ref).click({ button: "right" });
+  await expect(rowMenu(rig)).toBeVisible();
+}
+
+async function closeMenu(rig: Rig): Promise<void> {
+  await rig.window.keyboard.press("Escape");
+  await expect(rowMenu(rig)).toHaveCount(0);
+  await expect(headerMenu(rig)).toHaveCount(0);
+}
+
+async function expectPaletteOption(rig: Rig, title: string): Promise<void> {
+  await rig.window.keyboard.press(desktopShortcut("K"));
+  const input = rig.window.getByTestId("command-palette-input");
+  await expect(input).toBeFocused();
+  await input.fill(title);
+  const options = rig.window.getByTestId("command-palette").getByRole("option");
+  await expect(options.filter({ hasText: title }).first()).toBeVisible();
+  await rig.window.keyboard.press("Escape");
+  await expect(rig.window.getByTestId("command-palette")).toHaveCount(0);
+}
+
+test("the row menu pauses and resumes a thread that is not open", async () => {
+  test.setTimeout(120_000);
+  const hold = deferred();
+  const rig = await startRig({
+    reply: (request) => {
+      if (firstUser(request) !== "Ask A") return undefined;
+      if (lastUser(request) === RESUMED) return { text: "A resumed" };
+      return heldTool(hold.promise);
+    },
+  });
+  try {
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => requestsOf(rig, "Ask A").length).toBe(1);
+    const b = await newThread(rig, "Thread B");
+
+    await openRowMenu(rig, a);
+    await rowMenu(rig).getByRole("button", { name: "Pause thread" }).click();
+    await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "pausing");
+    await expect(rig.window.locator(".chat-header__title")).toHaveText("Thread B");
+    await openRowMenu(rig, a);
+    const pausing = await menuTitles(rig, "row");
+    expect(pausing).not.toContain("Pause thread");
+    expect(pausing).not.toContain("Resume thread");
+    await closeMenu(rig);
+
+    hold.resolve();
+    await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    await select(rig, a);
+    await rig.window.getByTestId("thread-header-menu").click();
+    const header = await menuTitles(rig, "header");
+    await closeMenu(rig);
+    await openRowMenu(rig, a);
+    expect(await menuTitles(rig, "row")).toEqual(header);
+    expect(header).toContain("Resume thread");
+    expect(header).not.toContain("Pause thread");
+    await closeMenu(rig);
+    await expectPaletteOption(rig, "Resume thread");
+
+    await select(rig, b);
+    await openRowMenu(rig, a);
+    await rowMenu(rig).getByRole("button", { name: "Resume thread" }).click();
+    const resumed = () =>
+      requestsOf(rig, "Ask A").filter((request) => lastUser(request) === RESUMED);
+    await expect.poll(() => resumed().length).toBe(1);
+    expect(countOf(resumed()[0]!, RESUMED)).toBe(1);
+    await stillFor(rig, 1_000, () => resumed().length);
+  } finally {
+    hold.resolve();
+    await rig.close();
+  }
+});
+
+test("a slow pause from the row menu shows progress on the row, and a failed one its error", async () => {
+  test.setTimeout(120_000);
+  const hold = deferred();
+  const rig = await startRig({
+    reply: (request) => (firstUser(request) === "Ask A" ? heldTool(hold.promise) : undefined),
+  });
+  try {
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => requestsOf(rig, "Ask A").length).toBe(1);
+    await newThread(rig, "Thread B");
+    await rig.harness.electronApp.evaluate(({ ipcMain }, channel) => {
+      type InvokeHandler = (...args: unknown[]) => unknown;
+      const handlers = (
+        ipcMain as typeof ipcMain & { readonly _invokeHandlers?: Map<string, InvokeHandler> }
+      )._invokeHandlers;
+      if (!handlers?.has(channel)) throw new Error("Missing pause handler");
+      handlers.set(
+        channel,
+        () =>
+          new Promise((_resolve, reject) => {
+            (globalThis as { __failPause?: () => void }).__failPause = () =>
+              reject(new Error("Pause broke"));
+          }),
+      );
+    }, desktopIpc.pauseThread);
+
+    await openRowMenu(rig, a);
+    await rowMenu(rig).getByRole("button", { name: "Pause thread" }).click();
+    const status = row(rig, a).getByRole("status", { name: "Pausing..." });
+    await expect(status).toBeVisible();
+
+    await rig.harness.electronApp.evaluate(() => {
+      (globalThis as { __failPause?: () => void }).__failPause?.();
+    });
+    await expect(status).toHaveCount(0);
+    await expect(row(rig, a).locator("xpath=..").getByRole("alert")).toContainText("Pause broke");
+    await openRowMenu(rig, a);
+    expect(await menuTitles(rig, "row")).toContain("Pause thread");
+    await closeMenu(rig);
+    await select(rig, a);
+    await expectPaletteOption(rig, "Pause thread");
+  } finally {
+    hold.resolve();
     await rig.close();
   }
 });

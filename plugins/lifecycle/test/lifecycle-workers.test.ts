@@ -18,7 +18,7 @@ import { readWorkers, writeWorkers } from "../src/workers.ts";
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type Verdict = { block?: boolean; reason?: string } | undefined;
 
-const IMPLEMENTER = "Role: implementer | Effort: medium | Task: demo\nDo the work.";
+const IMPLEMENTER = "Role: implementer | Effort: low | Task: demo\nDo the work.";
 const REVIEWER = "Role: reviewer | Task: demo\nReview it.";
 const BABYSITTER = "Role: babysitter | Task: demo\nWatch it.";
 
@@ -55,6 +55,7 @@ async function threadIn(cwd: string, sessionId: string) {
     },
     registerTool: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getThinkingLevel: () => "medium",
     getFlag: () => undefined,
     registerMcpServer: () => {},

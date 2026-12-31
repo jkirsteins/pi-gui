@@ -1,21 +1,13 @@
 import { useEffect, useState } from "react";
-import type {
-  DesktopAppState,
-  SessionExtensionDialogRecord,
-  SessionExtensionUiStateRecord,
-} from "../../../contracts/desktop-state";
+import type { DesktopAppState, TaskProgressView } from "../../../contracts/desktop-state";
+import type { LeadDecisionSettings } from "../../../contracts/lead-decisions";
+import type { WorkflowView } from "../../../contracts/workflows";
+import { relatedTasks } from "../../../contracts/workflow-order";
 import {
-  blockingDependencies,
-  type WorkflowNodeView,
-  type WorkflowView,
-} from "../../../contracts/workflows";
-import {
-  directBlockers,
-  relatedTasks,
-  sharedBlockers,
-  workflowSteps,
-  milestoneName,
-} from "../../../contracts/workflow-order";
+  workflowBoard,
+  type BoardModelStep,
+  type DesignApproval,
+} from "../../../contracts/workflow-board";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../../../plugins/lifecycle/src/approval-title";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { DESIGN_APPROVAL_ORIGIN, hostUiResponseKey } from "../../app/actions/action-keys";
@@ -30,53 +22,14 @@ import {
   useActiveActionKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
-import { workflowCounts, workflowNodeKind, type WorkflowNodeKind } from "../../../contracts/workflow-progress";
+import type { UiBySession, WorkflowNodeKind } from "../../../contracts/workflow-progress";
+import { progressByLead } from "../../../contracts/task-progress";
+import { TaskProgressLoop } from "../../ui/icons";
 import { MessageMarkdown } from "../conversation/message-markdown";
 
 interface LeadRef {
   readonly workspaceId: string;
   readonly sessionId: string;
-}
-
-export interface DesignApproval {
-  readonly lead: LeadRef;
-  readonly requestId: string;
-  readonly title: string;
-  readonly message: string;
-}
-
-type UiBySession = Readonly<Record<string, SessionExtensionUiStateRecord>>;
-
-const leadUi = (ui: UiBySession, lead: LeadRef) =>
-  ui[`${lead.workspaceId}:${lead.sessionId}`]?.pendingDialogs ?? [];
-
-interface NodeState {
-  readonly kind: WorkflowNodeKind;
-  readonly label: string;
-}
-
-export function nodeState(
-  node: WorkflowNodeView,
-  workflow: WorkflowView,
-  ui: UiBySession,
-  hidden: readonly string[],
-): NodeState {
-  const kind = workflowNodeKind(node, workflow, ui);
-  if (kind === "done") return { kind, label: "Done" };
-  if (kind === "failed") return { kind, label: "Failed" };
-  if (kind === "needs-you") return { kind, label: "Needs you" };
-  if (kind === "running") return { kind, label: "Running" };
-  if (kind === "queued") return { kind, label: "Ready - queued" };
-  const ended = blockingDependencies(node, workflow.nodes).filter(
-    (id) => workflow.nodes.find((entry) => entry.taskId === id)?.status === "failed",
-  );
-  if (ended.length > 0)
-    return { kind: "waiting", label: `Blocked: ${ended.join(", ")} ended without a merge` };
-  const blockers = directBlockers(node, workflow.nodes).filter((id) => !hidden.includes(id));
-  return {
-    kind: "waiting",
-    label: blockers.length > 0 ? `Waiting on ${blockers.join(", ")}` : "Waiting",
-  };
 }
 
 function StatusIcon({ kind }: { readonly kind: WorkflowNodeKind | "check" }) {
@@ -156,6 +109,20 @@ function StatusIcon({ kind }: { readonly kind: WorkflowNodeKind | "check" }) {
           />
         </svg>
       );
+    case "skipped":
+      return (
+        <svg {...common}>
+          <circle
+            cx="8"
+            cy="8"
+            r="6.2"
+            fill="none"
+            stroke="var(--muted-strong)"
+            strokeWidth="1.5"
+          />
+          <path d="M5 8h6" stroke="var(--muted-strong)" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      );
     default:
       return (
         <svg {...common}>
@@ -195,37 +162,23 @@ function ProgressBar({
   );
 }
 
-/** Every open "Approve design" confirm card of the workflow's running leads. */
-export function designApprovals(workflow: WorkflowView, ui: UiBySession): DesignApproval[] {
-  return workflow.nodes.flatMap((node) =>
-    node.status !== "running" || !node.lead
-      ? []
-      : leadUi(ui, node.lead)
-          .filter(
-            (dialog): dialog is Extract<SessionExtensionDialogRecord, { kind: "confirm" }> =>
-              dialog.kind === "confirm" && dialog.title.startsWith(DESIGN_APPROVAL_TITLE_PREFIX),
-          )
-          .map((dialog) => ({
-            lead: node.lead!,
-            requestId: dialog.requestId,
-            title: dialog.title,
-            message: dialog.message,
-          })),
-  );
-}
-
 function WorkflowBoard({
   workflow,
   sessionExtensionUiBySession,
+  progressByLead,
+  leadDecisions,
   onOpenLead,
   onApproveDesigns,
 }: {
   readonly workflow: WorkflowView;
   readonly sessionExtensionUiBySession: UiBySession;
+  readonly progressByLead: Readonly<Record<string, TaskProgressView>>;
+  readonly leadDecisions: LeadDecisionSettings | undefined;
   readonly onOpenLead: (lead: LeadRef) => void;
   readonly onApproveDesigns: (approvals: readonly DesignApproval[]) => void;
 }) {
-  const approvals = designApprovals(workflow, sessionExtensionUiBySession);
+  const board = workflowBoard(workflow, sessionExtensionUiBySession, leadDecisions, progressByLead);
+  const { approvals } = board;
   const approvalKey = (a: DesignApproval) =>
     hostUiResponseKey(a.lead.workspaceId, a.lead.sessionId, a.requestId);
   // The cards leave `approvals` while their answers are pending; the tracker still holds those
@@ -252,21 +205,16 @@ function WorkflowBoard({
   const [hoveredTask, setHoveredTask] = useState<string | null>(null);
   const [focusedTask, setFocusedTask] = useState<string | null>(null);
   const { nodes } = workflow;
-  const steps = workflowSteps(nodes);
-  const isExpanded = (step: readonly WorkflowNodeView[], number: number) =>
-    toggled.get(number) ?? !step.every((node) => node.status === "merged");
-  const doneCount = (step: readonly WorkflowNodeView[]) =>
-    step.filter((node) => node.status === "merged").length;
-  const hasFold = (step: readonly WorkflowNodeView[]) =>
-    doneCount(step) > 0 && doneCount(step) < step.length;
-  const visibleNodes = (step: readonly WorkflowNodeView[], number: number) =>
-    !isExpanded(step, number)
+  const { steps } = board;
+  const isExpanded = (step: BoardModelStep) => toggled.get(step.number) ?? !step.complete;
+  const visibleRows = (step: BoardModelStep) =>
+    !isExpanded(step)
       ? []
-      : hasFold(step) && !unfolded.get(number)
-        ? step.filter((node) => node.status !== "merged")
-        : step;
+      : step.hasFold && !unfolded.get(step.number)
+        ? step.rows.filter(({ node }) => node.status !== "merged")
+        : step.rows;
   const shownTasks = new Set(
-    steps.flatMap((step, index) => visibleNodes(step, index + 1).map((node) => node.taskId)),
+    steps.flatMap((step) => visibleRows(step).map(({ node }) => node.taskId)),
   );
   // A row that unmounts (its step collapsed) gets no blur or mouse leave.
   const activeTask =
@@ -286,26 +234,15 @@ function WorkflowBoard({
           : related.downstream.has(taskId)
             ? "downstream"
             : "other";
-  const kindOf = (node: WorkflowNodeView) =>
-    nodeState(node, workflow, sessionExtensionUiBySession, []).kind;
-  const { merged, running, needsYou, failed } = workflowCounts(
-    workflow,
-    sessionExtensionUiBySession,
-  );
-  const slots = nodes.filter((node) => node.status === "running").length;
-  const attention = ["failed", "needs-you"].flatMap((kind) =>
-    [...nodes]
-      .filter((node) => kindOf(node) === kind)
-      .sort((a, b) => a.ordinal - b.ordinal)
-      .map((node) => ({ node, kind })),
-  );
+  const { merged, running, needsYou, failed, skipped } = board.counts;
+  const { slots, attention } = board;
   return (
     <section
       className="workflow-board"
       data-testid="workflow-board"
       data-highlighting={related ? "true" : undefined}
     >
-      <h2 className="workflow-board__title">Workflow: {workflow.parentTask}</h2>
+      <h2 className="workflow-board__title">{board.title}</h2>
       <div className="workflow-board__summary" data-testid="workflow-summary">
         <span>
           <strong>
@@ -314,9 +251,20 @@ function WorkflowBoard({
           done
         </span>
         <ProgressBar label="Workflow progress" now={merged} max={nodes.length} />
-        {needsYou > 0 ? <span>{needsYou} needs you</span> : null}
-        {running > 0 ? <span>{running} running</span> : null}
-        {failed > 0 ? <span>{failed} failed</span> : null}
+        {(
+          [
+            [needsYou, "needs you"],
+            [running, "running"],
+            [failed, "failed"],
+            [skipped, "skipped"],
+          ] as const
+        ).map(([count, label]) =>
+          count > 0 ? (
+            <span key={label}>
+              {count} {label}
+            </span>
+          ) : null,
+        )}
         <span className="workflow-board__slots">
           {slots} of {workflow.concurrency} slots in use
         </span>
@@ -347,11 +295,8 @@ function WorkflowBoard({
       ) : null}
       <ol className="workflow-board__steps">
         {steps.map((step, index) => {
-          const number = index + 1;
-          const done = doneCount(step);
-          const complete = done === step.length;
-          const expanded = isExpanded(step, number);
-          const shared = sharedBlockers(step, nodes);
+          const { number, done, complete, shared } = step;
+          const expanded = isExpanded(step);
           return (
             <li
               key={number}
@@ -378,18 +323,18 @@ function WorkflowBoard({
                 aria-expanded={expanded}
                 onClick={() => setToggled(new Map(toggled).set(number, !expanded))}
               >
-                <strong>{milestoneName(workflow.milestones, index)}</strong>
+                <strong>{step.name}</strong>
                 {shared.length > 0 ? (
                   <span className="workflow-board__hint">after {shared.join(", ")}</span>
                 ) : null}
                 <span className="workflow-board__step-progress">
-                  {done} of {step.length} done
+                  {done} of {step.rows.length} done
                 </span>
-                <ProgressBar label={`Step ${number} progress`} now={done} max={step.length} />
+                <ProgressBar label={`Step ${number} progress`} now={done} max={step.rows.length} />
               </button>
               {expanded ? (
                 <ul className="workflow-board__rows">
-                  {hasFold(step) ? (
+                  {step.hasFold ? (
                     <li>
                       <button
                         type="button"
@@ -404,8 +349,7 @@ function WorkflowBoard({
                       </button>
                     </li>
                   ) : null}
-                  {visibleNodes(step, number).map((node) => {
-                    const state = nodeState(node, workflow, sessionExtensionUiBySession, shared);
+                  {visibleRows(step).map(({ node, state, loops, statusClass }) => {
                     return (
                       <li key={node.taskId}>
                         <button
@@ -425,7 +369,14 @@ function WorkflowBoard({
                           <StatusIcon kind={state.kind} />
                           <span className="workflow-board__id">{node.taskId}</span>
                           <span className="workflow-board__name">{node.title}</span>
-                          <span className="workflow-board__status" data-testid="workflow-status">
+                          {loops.map((text) => (
+                            <TaskProgressLoop key={text} text={text} testId="workflow-loop" />
+                          ))}
+                          <span
+                            className={statusClass}
+                            data-testid="workflow-status"
+                            title={state.detail}
+                          >
                             {state.label}
                           </span>
                         </button>
@@ -490,6 +441,8 @@ export function WorkflowPane({
       key={workflow.id}
       workflow={workflow}
       sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
+      progressByLead={progressByLead(snapshot.workspaces)}
+      leadDecisions={snapshot.leadDecisions}
       onOpenLead={onOpen}
       onApproveDesigns={(approvals) => {
         if (!api) return;

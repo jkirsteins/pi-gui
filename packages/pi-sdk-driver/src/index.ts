@@ -8,6 +8,13 @@ export type {
   ExtensionUiState,
   ExtensionUiWidgetState,
 } from "./extension-ui-state.js";
+export { createMcpAttentionExtension, REQUEST_MCP_SERVER_TOOL } from "./mcp-attention.js";
+export type {
+  McpAttentionHost,
+  McpServerRequestAnswer,
+  McpUseAnswer,
+  McpUseRequest,
+} from "./mcp-attention.js";
 export type { BuiltinExtension } from "./builtin-extensions.js";
 export { findBuiltinExtension } from "./builtin-extensions.js";
 export type {
@@ -73,3 +80,13 @@ export type {
 } from "./process/runtime-view-host.js";
 export type { PromptRefineQuestion, PromptRefineResult } from "./prompt-refiner.js";
 export { refinePrompt } from "./prompt-refiner.js";
+export { summarizeThreadActivity } from "./thread-activity-summarizer.js";
+export type { BillingType, ProviderApiKeyLookup, ThreadBilling } from "./billing-credentials.js";
+export {
+  BILLING_PROVIDER_IDS,
+  SECURE_API_KEY_PROVIDER_IDS,
+  createBillingCredentials,
+  defaultBilling,
+} from "./billing-credentials.js";
+export { createPiAuthStorage, deleteAuthEntryIf } from "./pi-auth-storage.js";
+export { readStoredCredential } from "@earendil-works/pi-coding-agent";

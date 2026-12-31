@@ -38,6 +38,7 @@ function messageOf(error: unknown): string {
 export function createRuntimeViewHost(services: RuntimeHostServices): {
   observer: PiDesktopExtensionObserver;
   handlers: Record<string, RuntimeRequestHandler>;
+  pendingRemovals: () => number;
 } {
   const generations = new Map<
     string,
@@ -47,6 +48,7 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
   const connections = new Map<string, ConnectionEntry>();
 
   const hostKeyOf = (generation: string, id: string): string => `${generation}:${id}`;
+  const removedDisposals = new Map<string, Promise<void>>();
 
   const disposeHost = async (key: string): Promise<void> => {
     const host = hosts.get(key);
@@ -92,8 +94,17 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
       }
       const wireIds = new Map([...current].map(([id, declaration]) => [declaration, id]));
       for (const id of previous?.keys() ?? []) {
-        if (!current.has(id))
-          void disposeHost(hostKeyOf(runtime.generation, id)).catch(() => undefined);
+        if (current.has(id)) continue;
+        const key = hostKeyOf(runtime.generation, id);
+        if (!hosts.has(key)) continue;
+        const disposal = disposeHost(key);
+        removedDisposals.set(key, disposal);
+        disposal.then(
+          () => {
+            if (removedDisposals.get(key) === disposal) removedDisposals.delete(key);
+          },
+          () => undefined,
+        );
       }
       generations.set(runtime.generation, { target: runtime.target, declarations: current });
       const payload: WireDesktopExtensionRuntime = {
@@ -139,7 +150,10 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
       return undefined;
     },
     "views.dispose": async ([generation, id]) => {
-      await disposeHost(hostKeyOf(generation as string, id as string));
+      const key = hostKeyOf(generation as string, id as string);
+      const removed = removedDisposals.get(key);
+      removedDisposals.delete(key);
+      await Promise.all([removed, disposeHost(key)]);
       return undefined;
     },
     "views.connect": async ([connectionId, generation, id]) => {
@@ -172,5 +186,5 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
     },
   };
 
-  return { observer, handlers };
+  return { observer, handlers, pendingRemovals: () => removedDisposals.size };
 }

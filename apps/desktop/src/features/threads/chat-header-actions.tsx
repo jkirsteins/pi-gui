@@ -1,4 +1,8 @@
-import type { SessionRecord } from "../../../contracts/desktop-state";
+import type { DesktopAppState, SessionRecord } from "../../../contracts/desktop-state";
+import type { PiDesktopApi } from "../../../contracts/ipc";
+import { runningText, windowCore } from "../../../contracts/client-core";
+import type { RunStateAction } from "../../app/actions/use-desktop-actions";
+import { DecisionsControl } from "./decisions-control";
 import { ThreadActionsMenu } from "./thread-actions";
 import type { ThreadMenuAction } from "./thread-actions";
 import type { ThreadMenuState } from "./hooks/use-thread-actions";
@@ -17,6 +21,9 @@ interface ChatHeaderActionsProps {
   readonly runningLabel: string;
   readonly threadMenu: ThreadMenuState;
   readonly actions: readonly ThreadMenuAction[] | undefined;
+  readonly snapshot: DesktopAppState;
+  readonly api: PiDesktopApi;
+  readonly runStateAction: RunStateAction;
 }
 
 /**
@@ -30,12 +37,22 @@ export function ChatHeaderActions({
   runningLabel,
   threadMenu,
   actions,
+  snapshot,
+  api,
+  runStateAction,
 }: ChatHeaderActionsProps) {
   const actionStatuses = useActionStatuses(threadActionKeys(workspaceId, session.id));
   return (
     <>
+      <DecisionsControl
+        snapshot={snapshot}
+        target={{ workspaceId, sessionId: session.id }}
+        {...{ api, runStateAction }}
+      />
       <div className="chat-header__status">
-        {session.status === "running" ? runningLabel : formatRelativeTime(session.updatedAt)}
+        {session.status === "running"
+          ? runningText(windowCore.stopping(workspaceId, session.id, true), runningLabel)
+          : formatRelativeTime(session.updatedAt)}
       </div>
       <div
         className="chat-header__menu-wrap"

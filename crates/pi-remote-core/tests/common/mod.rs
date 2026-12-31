@@ -17,10 +17,16 @@ pub struct Log {
     pub binaries: Vec<Vec<u8>>,
     pub closes: Vec<u32>,
     pub stores: Vec<StoreOperation>,
+    pub prefs: Vec<PrefsOperation>,
     pub timers: Vec<u32>,
     pub randoms: Vec<(u32, Vec<u8>)>,
     pub attests: Vec<AttestOperation>,
     pub renders: usize,
+    pub outcomes: Vec<NotificationOutcome>,
+    /// Every socket operation, in the order the shell got it.
+    pub socket_ops: Vec<SocketOperation>,
+    /// Every sign-in page operation, in the order the shell got it.
+    pub pages: Vec<SignInPageOperation>,
 }
 
 struct Timer {
@@ -29,20 +35,38 @@ struct Timer {
     request: Request<TimerOperation>,
 }
 
+#[allow(clippy::struct_excessive_bools, reason = "independent test switches")]
 pub struct Shell {
     pub core: Core<RemoteCore>,
     socket: Option<Request<SocketOperation>>,
+    /// The requests of replaced sockets, by connection number.
+    replaced: Vec<(u32, Request<SocketOperation>)>,
     attest: Option<Request<AttestOperation>>,
+    page: Option<Request<SignInPageOperation>>,
     timers: Vec<Timer>,
     timer_count: usize,
     pub now: u64,
     fill: u8,
     pub empty_random: bool,
+    /// Holds 16-byte random requests until `release_random`.
+    pub defer_random: bool,
+    held_random: Vec<Request<RandomOperation>>,
     pub jitter: VecDeque<u32>,
     pub store: Option<Vec<u8>>,
+    /// The preference bytes the phone keeps.
+    pub prefs: Option<Vec<u8>>,
     pub log: Log,
     pub defer_writes: bool,
     pub writes: Vec<Request<StoreOperation>>,
+    /// The images and diagrams the core handed to the shell.
+    pub images: Vec<ImageOperation>,
+    /// The store of the waiting messages, apart from the credentials.
+    pub waiting_store: Option<Vec<u8>>,
+    pub waiting_log: Vec<WaitingStoreOperation>,
+    pub fail_waiting_writes: bool,
+    pub fail_waiting_reads: bool,
+    pub defer_waiting: bool,
+    pub waiting_held: Vec<Request<WaitingStoreOperation>>,
 }
 
 impl Shell {
@@ -54,17 +78,29 @@ impl Shell {
         Self {
             core: Core::new(),
             socket: None,
+            replaced: Vec::new(),
             attest: None,
+            page: None,
             timers: Vec::new(),
             timer_count: 0,
             now: 0,
             fill: 0,
             empty_random: false,
+            defer_random: false,
+            held_random: Vec::new(),
             jitter: VecDeque::new(),
             store,
+            prefs: None,
             log: Log::default(),
             defer_writes: false,
             writes: Vec::new(),
+            images: Vec::new(),
+            waiting_store: None,
+            waiting_log: Vec::new(),
+            fail_waiting_writes: false,
+            fail_waiting_reads: false,
+            defer_waiting: false,
+            waiting_held: Vec::new(),
         }
     }
 
@@ -109,6 +145,26 @@ impl Shell {
         self.run(effects);
     }
 
+    /// The shell's answer to the open sign-in page.
+    pub fn page_ended(&mut self, output: SignInPageOutput) {
+        let mut request = self.page.take().expect("a sign-in page is open");
+        let effects = self.core.resolve(&mut request, output).expect("resolves");
+        self.run(effects);
+    }
+
+    /// An event of a socket that was replaced.
+    pub fn late(&mut self, conn: u32, event: SocketEvent) {
+        let at = self
+            .replaced
+            .iter()
+            .position(|(c, _)| *c == conn)
+            .expect("a replaced socket");
+        let (conn, mut request) = self.replaced.remove(at);
+        let effects = self.core.resolve(&mut request, event).expect("resolves");
+        self.replaced.push((conn, request));
+        self.run(effects);
+    }
+
     pub fn closed(&mut self, code: u16) {
         self.socket(SocketEvent::Closed { code });
     }
@@ -130,6 +186,26 @@ impl Shell {
             self.run(effects);
         }
         self.now = target;
+    }
+
+    /// The app is suspended for `ms`: no timer fires and no event arrives. On resume every overdue timer fires at once, in deadline order.
+    pub fn suspend(&mut self, ms: u64) {
+        self.sleep(ms);
+        self.advance(0);
+    }
+
+    /// Like `suspend`, but the event arrives on resume before the overdue timers fire.
+    pub fn suspend_then(&mut self, ms: u64, event: Event) {
+        self.sleep(ms);
+        self.send(event);
+        self.advance(0);
+    }
+
+    fn sleep(&mut self, ms: u64) {
+        self.now += ms;
+        for timer in &mut self.timers {
+            timer.deadline = timer.deadline.max(self.now);
+        }
     }
 
     /// Delivers the desktop's answer to the phone's last frame and returns what the desktop decided.
@@ -160,6 +236,22 @@ impl Shell {
         self.handshake(desktop)
     }
 
+    pub fn held_random_count(&self) -> usize {
+        self.held_random.len()
+    }
+
+    /// Answers the held random requests.
+    pub fn release_random(&mut self) {
+        self.defer_random = false;
+        for mut request in std::mem::take(&mut self.held_random) {
+            let len = request.operation.len;
+            let bytes = self.fill(len);
+            self.log.randoms.push((len, bytes.clone()));
+            let effects = self.core.resolve(&mut request, bytes).expect("resolves");
+            self.run(effects);
+        }
+    }
+
     fn fill(&mut self, len: u32) -> Vec<u8> {
         if self.empty_random {
             return Vec::new();
@@ -176,15 +268,22 @@ impl Shell {
         while let Some(effect) = queue.pop_front() {
             match effect {
                 Effect::Render(_) => self.log.renders += 1,
-                Effect::Socket(request) => match request.operation.clone() {
-                    SocketOperation::Connect { conn, url } => {
-                        self.log.connects.push((conn, url));
-                        self.socket = Some(request);
+                Effect::Socket(request) => {
+                    self.log.socket_ops.push(request.operation.clone());
+                    match request.operation.clone() {
+                        SocketOperation::Connect { conn, url } => {
+                            self.log.connects.push((conn, url));
+                            if let Some(old) = self.socket.replace(request)
+                                && let SocketOperation::Connect { conn, .. } = old.operation
+                            {
+                                self.replaced.push((conn, old));
+                            }
+                        }
+                        SocketOperation::SendText { text, .. } => self.log.texts.push(text),
+                        SocketOperation::SendBinary { bytes, .. } => self.log.binaries.push(bytes),
+                        SocketOperation::Close { conn } => self.log.closes.push(conn),
                     }
-                    SocketOperation::SendText { text, .. } => self.log.texts.push(text),
-                    SocketOperation::SendBinary { bytes, .. } => self.log.binaries.push(bytes),
-                    SocketOperation::Close { conn } => self.log.closes.push(conn),
-                },
+                }
                 Effect::Store(mut request) => {
                     let operation = request.operation.clone();
                     if self.defer_writes && !matches!(operation, StoreOperation::Load) {
@@ -207,11 +306,45 @@ impl Shell {
                     self.log.stores.push(operation);
                     queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
                 }
+                Effect::WaitingStore(request) if self.defer_waiting => {
+                    self.waiting_held.push(request);
+                }
+                Effect::WaitingStore(mut request) => {
+                    let output = self.answer_waiting(&request.operation);
+                    queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
+                }
+                Effect::Prefs(mut request) => {
+                    let operation = request.operation.clone();
+                    let output = match &operation {
+                        PrefsOperation::Load => PrefsOutput::Loaded {
+                            value: self.prefs.clone(),
+                        },
+                        PrefsOperation::Save { value } => {
+                            self.prefs = Some(value.clone());
+                            PrefsOutput::Done
+                        }
+                    };
+                    self.log.prefs.push(operation);
+                    queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
+                }
+                Effect::Random(request) if self.defer_random && request.operation.len == 16 => {
+                    self.held_random.push(request);
+                }
                 Effect::Random(mut request) => {
                     let len = request.operation.len;
                     let bytes = self.fill(len);
                     self.log.randoms.push((len, bytes.clone()));
                     queue.extend(self.core.resolve(&mut request, bytes).expect("resolves"));
+                }
+                Effect::Image(request) => self.images.push(request.operation.clone()),
+                Effect::NotificationOutcome(request) => {
+                    self.log.outcomes.push(request.operation.clone());
+                }
+                Effect::SignInPage(request) => {
+                    self.log.pages.push(request.operation.clone());
+                    if matches!(request.operation, SignInPageOperation::Open { .. }) {
+                        self.page = Some(request);
+                    }
                 }
                 Effect::Attest(request) => {
                     self.log.attests.push(request.operation.clone());
@@ -247,6 +380,33 @@ impl Shell {
             .core
             .resolve(&mut request, StoreOutput::Done)
             .expect("resolves");
+        self.run(effects);
+    }
+
+    fn answer_waiting(&mut self, operation: &WaitingStoreOperation) -> WaitingStoreOutput {
+        self.waiting_log.push(operation.clone());
+        match operation {
+            WaitingStoreOperation::Load if self.fail_waiting_reads => WaitingStoreOutput::Failed,
+            WaitingStoreOperation::Load => WaitingStoreOutput::Loaded {
+                value: self.waiting_store.clone(),
+            },
+            _ if self.fail_waiting_writes => WaitingStoreOutput::Failed,
+            WaitingStoreOperation::Save { value } => {
+                self.waiting_store = Some(value.clone());
+                WaitingStoreOutput::Done
+            }
+            WaitingStoreOperation::Delete => {
+                self.waiting_store = None;
+                WaitingStoreOutput::Done
+            }
+        }
+    }
+
+    /// Answers the oldest held operation on the waiting messages.
+    pub fn finish_waiting(&mut self) {
+        let mut request = self.waiting_held.remove(0);
+        let output = self.answer_waiting(&request.operation);
+        let effects = self.core.resolve(&mut request, output).expect("resolves");
         self.run(effects);
     }
 
@@ -339,8 +499,15 @@ impl FakeDesktop {
         }
     }
 
-    /// Decrypts every frame the phone sent since the last read.
+    /// Decrypts every frame the phone sent since the last read, except thread model options requests.
     pub fn read(&mut self, shell: &Shell) -> Vec<Message> {
+        let mut messages = self.read_all(shell);
+        messages.retain(|m| !matches!(m, Message::ThreadModelOptionsRequest { .. }));
+        messages
+    }
+
+    /// Decrypts every frame the phone sent since the last read.
+    pub fn read_all(&mut self, shell: &Shell) -> Vec<Message> {
         let session = self.session.as_mut().expect("the desktop has a session");
         let frames = &shell.log.binaries[self.read_upto..];
         self.read_upto = shell.log.binaries.len();
@@ -355,6 +522,11 @@ pub fn project(id: &str, name: &str) -> Project {
     Project {
         id: id.into(),
         name: name.into(),
+        offers_worktree: false,
+        offers_process: false,
+        icon: None,
+        offers_run: false,
+        offers_remove_worktree: false,
     }
 }
 
@@ -366,7 +538,20 @@ pub fn thread(id: &str, project: &str, title: &str, status: ThreadStatus) -> Thr
         status,
         stage: None,
         backlog_task: None,
+        model: None,
+        thinking_level: None,
         needs_you: false,
+        task_lead: None,
+        task_threads: Vec::new(),
+        rolled_up_running: false,
+        quiet_mark: None,
+        workflow_thread: None,
+        workflow_archived: false,
+        workflow_threads: Vec::new(),
+        workflow_progress: None,
+        merge_status: None,
+        pause: None,
+        pause_action: None,
     }
 }
 
@@ -377,6 +562,11 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         text: text.into(),
         streaming,
         question: None,
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
+        decision: None,
+        message_id: None,
     }
 }
 
@@ -400,6 +590,12 @@ pub fn snapshot(
         threads,
         transcript,
         cards: Vec::new(),
+        mcp_waits: Vec::new(),
+        queue: Vec::new(),
+        merge_queue: Vec::new(),
+        limits: Vec::new(),
+        intent: None,
+        workflow: None,
     })
 }
 
@@ -413,6 +609,12 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         thread_order: None,
         transcript: None,
         cards: None,
+        mcp_waits: None,
+        queue: None,
+        merge_queue: None,
+        limits: None,
+        intent: None,
+        workflow: None,
     }
 }
 
@@ -436,4 +638,53 @@ pub fn is_phone_id(id: &str) -> bool {
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The drawn transcript of a thread as (entry index, plain text, streaming) rows.
+pub fn drawn_rows(thread: &ThreadView) -> Vec<(u32, String, bool)> {
+    fn text(blocks: &[BlockView]) -> String {
+        blocks
+            .iter()
+            .filter_map(|block| match block {
+                BlockView::Paragraph { spans } | BlockView::Heading { spans, .. } => {
+                    Some(spans.iter().map(|s| s.text.as_str()).collect::<String>())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    let mut out = Vec::new();
+    for item in &thread.items {
+        match item {
+            ItemView::Message { index, blocks, .. } => out.push((*index, text(blocks), false)),
+            ItemView::Reply {
+                index,
+                streaming,
+                blocks,
+            } => out.push((*index, text(blocks), *streaming)),
+            ItemView::Tools { tools, .. } => {
+                for tool in tools {
+                    out.push((
+                        tool.index,
+                        tool.label.clone(),
+                        tool.status == ToolStatusView::Running,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The message id made from the last 16 random bytes the core asked for.
+pub fn message_id_sent(shell: &Shell) -> String {
+    let (_, bytes) = shell
+        .log
+        .randoms
+        .iter()
+        .rfind(|(len, _)| *len == 16)
+        .expect("random bytes for a message id");
+    format!("m-{}", data_encoding::HEXLOWER.encode(bytes))
 }

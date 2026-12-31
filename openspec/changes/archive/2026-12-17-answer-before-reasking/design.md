@@ -28,9 +28,9 @@ A reply to a card is either a returned option, or a user-typed `input` event aft
 All state is in the `lifecycle.ts` closure, next to `runs`:
 
 ```ts
-let typedInputs = 0;                // user-typed input events seen
-let replyAwaited = false;           // a closed card still waits for the user's typed reply
-let replyRun: number | undefined;   // the run that received an unanswered reply
+let typedInputs = 0; // user-typed input events seen
+let replyAwaited = false; // a closed card still waits for the user's typed reply
+let replyRun: number | undefined; // the run that received an unanswered reply
 ```
 
 A reply is pending when `replyRun === runs`.

@@ -18,7 +18,6 @@ A step SHALL be one model reply plus the tool calls it made. When a pause is req
 - **AND** the first session's queued message is still in its queue, and each run is reported as ended by the pause
 - **AND** in a third session whose held reply is a final text reply, a pause ends the run with that reply and the run is not reported as ended by the pause
 - **AND** in a fourth session with an extension that asks once at `agent_before_settle` to continue, a pause during a reply with one tool call gives exactly two model requests, the second reply's tool runs, and the run is reported as ended by the pause
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-pause.test.mts "a pause waits for the step and makes no next request"'`
 
 ### Requirement: Resume continues a run from its saved session
 
@@ -29,7 +28,6 @@ Resuming a thread whose run a pause ended SHALL start a run from its saved sessi
 - **WHEN** a driver session's run is ended by a pause after a step with two tool calls, and a new driver on the same files reopens the session and resumes it with the finished-step note
 - **THEN** the model gets exactly one request, whose messages are the user message, the assistant message, the two tool results and the note "Resumed after a pause.", each exactly once and in that order
 - **AND** when a second session's run is stopped during its tool calls and resumed with the cut-off note, its request holds one result for each tool call and the note "Paused: the current step was stopped before it finished." exactly once
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-pause.test.mts "a resumed run sends the saved step once, also after a restart"'`
 
 ### Requirement: Resume delivers waiting thread messages before queued messages
 
@@ -41,11 +39,10 @@ A thread message is a message from another thread, a child completion notice, or
 - **THEN** the model's first request after the resume ends with the tool result, "Resumed after a pause.", "T1" and "T2", in that order, and holds neither "u1" nor "s1"
 - **AND** the model's last request of the run holds "u1" and then "s1" after "T2", and each of the five texts appears in it exactly once
 - **AND** the transcript holds "T1" and "T2" as `custom` items of type `pi-gui.thread-message` with the details they were sent with, and the queue is empty at the end
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-pause.test.mts "resume sends waiting thread messages with the note and queued messages after them"'`
 
 ### Requirement: Pause and Resume on a top-level thread cover its whole tree
 
-A top-level thread has no parent thread and is no workflow's lead. Its tree SHALL be the thread and, recursively, its child threads and its workflow's leads. Pause SHALL ask every running thread of the tree to pause. Resume SHALL continue each thread whose run the pause ended, as the user's start. Only the top-level thread's header SHALL offer Pause, Stop now and Resume; a child's header SHALL link to it. A run a pause ended SHALL send no completion notice until its continued run ends.
+A top-level thread has no parent thread and is no workflow's lead. Its tree SHALL be the thread and, recursively, its child threads and its workflow's leads. Pause SHALL ask every running thread of the tree to pause. Resume SHALL continue each thread whose run the pause ended, as the user's start. Only the top-level thread SHALL offer Pause, Stop now and Resume; a child's header SHALL link to it. A run a pause ended SHALL send no completion notice until its continued run ends.
 
 #### Scenario: A parent and its child pause together and resume together
 
@@ -58,7 +55,6 @@ A top-level thread has no parent thread and is no workflow's lead. Its tree SHAL
 - **AND** A's transcript holds no completion notice for C
 - **AND** after the turn limit is set to 1, another thread D's model reply is held open so D holds the only slot, and the user clicks "Resume" in A's header, A, C and G each get exactly one next request while D's reply is still held, and each holds that thread's tool result exactly once and ends with the note "Resumed after a pause."
 - **AND** after C's continued run ends with the reply "C done 5R", A's transcript holds exactly one notice for C, and it contains "C done 5R"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "a parent and its child pause together and resume together"`
 
 #### Scenario: A pause on a workflow thread covers its running leads and starts no new lead
 
@@ -67,7 +63,6 @@ A top-level thread has no parent thread and is no workflow's lead. Its tree SHAL
 - **AND** after W's tree is paused, the owner has asked L and M to pause, L and M are pausing, and the workflow runner starts no subtask
 - **AND** after L's and M's runs are reported as ended by the pause, L and M are paused and not cut off
 - **AND** after W's tree is resumed, the owner continues L and M with the note "Resumed after a pause.", and the runner then starts both waiting subtasks in ordinal order
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "a pause on a workflow thread covers its running leads and starts no new lead"`
 
 ### Requirement: Every thread of a pausing or paused tree shows its pause state
 
@@ -81,7 +76,6 @@ Every thread of a pausing or paused tree SHALL show a pause state, whether it ra
 - **AND** the paused count is 0 while R is pausing and 1 after, and only R and C1 are continued on Resume
 - **AND** a new owner that loads the saved file with the same links gives R, C1, C2 and G1 the view paused, and after a link from C2 to a new child G2 is added, G2 is paused too
 - **AND** after Resume no thread of the tree has a view
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "idle threads of a paused tree show Paused at once and the top-level thread waits for all"`
 
 ### Requirement: A paused tree starts nothing until Resume
 
@@ -98,7 +92,6 @@ No thread of a pausing or paused tree SHALL start a run until Resume, also for t
 - **AND** after the user clicks "Resume" in A's header, the rows of A, C and G have no `data-sidebar-indicator` of `pausing` or `user-paused`, and A's requests hold "agent note A1" and then "user note 1", each exactly once
 - **AND** C's first request after Resume ends with "Resumed after a pause.", the notice with "G done 2W", and "agent note 2", in that order, and C's last request holds "Ping SCHED 3" after them, each of the four exactly once
 - **AND** C's transcript then has one `thread-message-row` whose preview reads "Run ended: completed" and one whose preview reads "agent note 2", A's has one whose preview reads "agent note A1", and no `.timeline-item__bubble` element contains "agent note 2" or "agent note A1"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "messages to a paused tree wait out of sight or as queued, and arrive once on Resume"`
 
 #### Scenario: The turn gate holds every start of a paused tree
 
@@ -107,7 +100,6 @@ No thread of a pausing or paused tree SHALL start a run until Resume, also for t
 - **AND** after the load turns normal and "Resume anyway" is asked for P, P's starts are still not granted
 - **AND** a main start for thread Q that waits for a slot is rejected as paused when Q's tree is paused
 - **AND** after P's tree is resumed and a slot frees, P's starts are granted in the order they asked
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/turn-gate.spec.ts -g "the turn gate holds every start of a paused tree"`
 
 ### Requirement: Stop now cuts the steps off and the tree stays resumable
 
@@ -118,7 +110,6 @@ No thread of a pausing or paused tree SHALL start a run until Resume, also for t
 - **WHEN** thread A's model reply is held, the user clicks "Pause" in A's header, sends "after stop 6" in A's composer, and clicks "Stop now"
 - **THEN** A's row has `data-sidebar-indicator="user-paused"`, A's header shows "Paused" and "Resume", and A's composer still shows "after stop 6" as queued
 - **AND** after the user clicks "Resume", A's next request holds "Paused: the current step was stopped before it finished." exactly once and not "Resumed after a pause.", and A's requests then hold "after stop 6" exactly once
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "stop now pauses at once and Resume says the step was cut off"`
 
 ### Requirement: Pause all and Resume all
 
@@ -131,7 +122,6 @@ The sidebar's Threads section SHALL show "Pause all" while any top-level tree th
 - **AND** after the click, A and B show "Pausing - finishing current step" and D shows no pause state
 - **AND** after both replies are released, the sidebar shows "2 paused threads" and "Resume all", and "Pause all" is gone
 - **AND** after the user clicks "Resume all", A and B each get exactly one next request, and the sidebar no longer shows "paused threads"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "pause all pauses running trees only and resume all resumes them"`
 
 ### Requirement: Pause state is saved and survives a restart
 
@@ -145,14 +135,12 @@ The app SHALL save each pausing or paused tree in `thread-pauses.json` on every 
 - **AND** the tree is pausing until the last of those runs ends, and then paused
 - **AND** the saved file then lists T1 as not cut off, T3, T4 and T5 as cut off, and does not list T2
 - **AND** a file saved while T1 was still running, loaded by a new owner, gives a paused tree with T1 cut off
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "a pausing tree records which runs to continue and how"`
 
 #### Scenario: The pause file decodes strictly and is never overwritten when bad
 
 - **WHEN** the pause store saves a paused tree and a new store loads it
 - **THEN** the new store returns the same tree
 - **AND** when the file holds an unknown field, and in a second run version 2, loading fails with an error that names `thread-pauses.json`, a pause request then fails with that error, and the file's bytes are unchanged
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "the pause file decodes strictly and is never overwritten when bad"`
 
 ### Requirement: A paused tree's queue is saved and survives a restart and a crash
 
@@ -165,21 +153,19 @@ The app SHALL save the waiting messages of every thread of a pausing or paused t
 - **AND** when T's thread also holds the thread message "fourth" that a Stop held for its next run before the pause, the saved queue lists "fourth" before "second" and "third", once
 - **AND** after T's queue is emptied by Resume, a new store loads no queue for T
 - **AND** when T's saved queue holds an unknown field, a new store still loads the tree, Resume of T's tree fails with an error that names T's queue file, the file's bytes are unchanged, and another tree still pauses and resumes
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "a saved queue keeps its attachments and is never overwritten when bad"`
 
 #### Scenario: A crash during a pause keeps the queue and Resume delivers it once
 
 - **WHEN** thread A has a child C made by `create_child_thread`, which runs in A's runtime process, C's model reply with one tool call is held, A's step runs the project extension tool `crash_on_signal`, and the test runs `send_message_to_thread` from another thread B to C with "held C 4", which returns the status `queued`
-- **AND** the user clicks "Stop run" in C's thread, C becomes idle, and then the user clicks "Pause" in A's header, after which C's row has `data-sidebar-indicator="user-paused"` at once and, with C selected, its header shows "Paused" and A's title as a link
+- **AND** the test runs `stop_child_thread` from A for C with the reason "test stop 4", C becomes idle, and then the user clicks "Pause" in A's header, after which C's row has `data-sidebar-indicator="user-paused"` at once and, with C selected, its header shows "Paused" and A's title as a link
 - **AND** C shows "Paused" while A still pauses, the test runs `send_message_to_thread` from B to C with "queued C 5", the user sends "queued 9" in A's composer, and the test then lets the tool abort A's runtime process
 - **THEN** A and C show "Paused", A's view shows exactly one `queued-composer-message` row, which reads "queued 9", C's view shows no `queued-composer-message` row, and neither composer holds "held C 4", "queued C 5" or "queued 9"
 - **AND** after the user clicks "Resume", A's next request holds "Interrupted: the pi runtime stopped unexpectedly" and "Paused: the current step was stopped before it finished." exactly once each, and A's requests hold "queued 9" exactly once
 - **AND** C's requests after Resume hold "held C 4" and then "queued C 5", each exactly once, and no "Interrupted: the pi runtime stopped unexpectedly", and C's transcript then has one `thread-message-row` whose preview reads "held C 4" and one whose preview reads "queued C 5"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "a crash during a pause keeps the queue and Resume delivers it once"`
 
 ### Requirement: Quitting while threads run offers to pause them
 
-A quit request while a thread runs SHALL show a prompt that names how many threads run, with Pause and quit (the default), Quit now and Cancel. Pause and quit SHALL pause every tree with a running thread, show a wait notice with Quit now, and quit once those threads stop running. Quit now during the wait SHALL quit at once and leave them cut off. With no thread running, quit SHALL show no prompt.
+A quit request while a thread is working SHALL show a prompt that names how many threads are working, with Pause and quit (the default), Quit now and Cancel. Pause and quit SHALL pause every tree with a working thread, show a wait notice with Quit now, and quit once those threads stop running. Quit now during the wait SHALL quit at once and leave them cut off. With no thread working, quit SHALL show no prompt.
 
 #### Scenario: Pause and quit waits for the step, and the tree comes back paused with its queue
 
@@ -191,7 +177,6 @@ A quit request while a thread runs SHALL show a prompt that names how many threa
 - **AND** after the app starts again with the same data, A and C show "Paused", the sidebar shows "1 paused thread", A's composer shows "while waiting 4" with its image as queued and its draft is empty, with C selected the view has no `queued-composer-message` row and the composer is empty, and the model gets no request for A or C within 3 seconds
 - **AND** after the user clicks "Resume" in A's header, A's requests hold A's tool result, then "Resumed after a pause.", then "while waiting 4", each exactly once, and C's first request after Resume ends with C's tool result, "Resumed after a pause." and "agent note 7", in that order, each exactly once in C's requests, and C's transcript then has one `thread-message-row` whose preview reads "agent note 7"
 - **AND** after A's and C's runs end, a quit request shows no prompt and the app exits within 5 seconds
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "pause and quit waits for the step, and the tree comes back paused with its queue"`
 
 #### Scenario: Quit now during the wait leaves the tree paused and cut off
 
@@ -200,4 +185,59 @@ A quit request while a thread runs SHALL show a prompt that names how many threa
 - **AND** after the app starts again with the same data, A and C show "Paused", and A's transcript holds no notice for C within 5 seconds
 - **AND** after the user clicks "Resume" in A's header, A's and C's next requests each hold "Paused: the current step was stopped before it finished." exactly once
 - **AND** after C's continued run ends with the reply "C back 8T", A's transcript holds exactly one notice for C, and it contains "Status: completed" and "C back 8T"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "quit now during the wait leaves the tree paused and cut off"`
+
+### Requirement: A thread waiting on a card does not count as working
+
+A thread SHALL count as working when it runs and has no open dialog. The quit prompt's count, the check whether a quit shows the prompt, and the threads Pause and quit pauses and waits for SHALL use only working threads.
+
+#### Scenario: Only running threads without an open dialog are working
+
+- **WHEN** the working threads are listed for a state with thread A running with no dialog, B running with an open confirmation, C running with an open text prompt, D idle with an open choice, and E idle with none
+- **THEN** the list is exactly A
+
+### Requirement: A card thread of a paused tree keeps its card and is not continued with a note
+
+Pause and quit SHALL pause only the trees of the working threads. After a launch, a thread of a paused tree that shows a card again SHALL be left out of the threads Resume continues with a note. The tree SHALL stay paused. The answer to its card SHALL wait in its queue until Resume, like any message to a paused tree.
+
+#### Scenario: Pause and quit pauses working trees only, and a card thread is not continued
+
+- **WHEN** a pause owner over a fake host has top-level thread A running with its child C running, and top-level thread B running, and pause-all is asked for the threads A and C only
+- **THEN** A's tree is pausing, B is not paused, and B was not asked to pause
+- **AND** when, while A and C still run, a new owner loads the saved file (as after a quit), C is forgotten, and A's tree is resumed, the file saved after the forget lists A and not C, A's tree is still paused before the resume, and the host was asked to continue A with "Paused: the current step was stopped before it finished." and was not asked to continue C
+
+### Requirement: The thread menu offers Pause and Resume
+
+The thread menu, in the sidebar row, the header and the command palette, SHALL offer "Pause thread" or "Resume thread" when the header offers Pause or Resume, and "Resume thread anyway" for a tree paused by a full disk. It SHALL offer none of them while the tree is pausing or for an archived thread. The sidebar row SHALL show the progress and the error of these actions.
+
+#### Scenario: The sidebar's thread menu pauses and resumes a thread that is not open
+
+- **WHEN** thread A's first model reply, with one tool call, is held, thread B is selected, and the user right-clicks A's sidebar row and clicks "Pause thread"
+- **THEN** A's row has `data-sidebar-indicator="pausing"`, B is still selected, and A's row menu has no "Pause thread" and no "Resume thread"
+- **AND** after the reply is released, A's row has `data-sidebar-indicator="user-paused"`, and with A selected the header's thread menu and A's row menu have the same titles, with "Resume thread" and no "Pause thread"
+- **AND** with A still selected, the command palette with the query "Resume thread" has the option "Resume thread"
+- **AND** after the user selects B and clicks "Resume thread" in A's row menu, the model gets exactly one next request for A, and it ends with the note "Resumed after a pause."
+
+#### Scenario: A slow pause from the menu shows progress on the row, and a failed one its error
+
+- **WHEN** main's pause handler is held, and the user clicks "Pause thread" in the row menu of running thread A while thread B is selected
+- **THEN** A's row shows a status named "Pausing..."
+- **AND WHEN** the handler then fails with "Pause broke"
+- **THEN** A's row shows no such status and shows an error that contains "Pause broke", and A's row menu has "Pause thread"
+- **AND** after the user selects A, the command palette with the query "Pause thread" has the option "Pause thread"
+
+#### Scenario: The menu names the resume of a thread that a full disk paused
+
+- **WHEN** the unit test builds the thread menu of a top-level thread paused with the cause `disk`, of one with the cause `disk-cleared`, and of the first one archived
+- **THEN** the first menu has "Resume thread anyway" and no "Resume thread", the second has "Resume thread" and no "Resume thread anyway", and the third has neither
+- **AND** clicking the entry of the first and of the second each calls the resume of that thread once
+
+### Requirement: A Resume that cannot start a run fails and keeps the pause
+
+When a thread's run cannot start on Resume, Resume SHALL fail with the reason and the tree SHALL stay paused with that thread still to continue. This SHALL hold for a Resume from the desktop and from the phone.
+
+#### Scenario: The driver reports a resume that did not start
+
+- **WHEN** a pause ended a thread's run, and the driver resumes it once while the thread's provider has no credential for its billing type, and in a second case while an extension makes the start of the run fail
+- **THEN** each resume rejects with the reason, and the model gets no request
+- **AND** the first case reports no failed run, and the second reports one that is marked as a resume that did not start
+- **AND** after the cause is gone, a second resume in each case resolves, and the model gets exactly one next request, which holds "Resumed after a pause." exactly once

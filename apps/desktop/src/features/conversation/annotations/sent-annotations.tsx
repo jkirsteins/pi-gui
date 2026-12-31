@@ -1,4 +1,4 @@
-import type { SentAnnotation } from "./annotation-prompt";
+import type { SentAnnotation } from "../../../../contracts/annotation-prompt";
 
 /** The quotes a sent message carried, each collapsed to one line until clicked open. */
 export function SentAnnotations({

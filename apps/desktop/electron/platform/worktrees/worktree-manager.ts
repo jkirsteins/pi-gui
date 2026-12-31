@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, realpath } from "node:fs/promises";
+import { mkdir, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type {
@@ -8,6 +9,7 @@ import type {
   WorktreeCatalogSnapshot,
 } from "@pi-gui/catalogs";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
+import { scratchDirOf } from "../../../../../plugins/lifecycle/src/scratch";
 
 const execFileAsync = promisify(execFile);
 
@@ -30,6 +32,20 @@ export interface CreateWorktreeOptions {
 
 interface RemoveWorktreeOptions {
   readonly force?: boolean;
+  readonly projectPath?: string;
+}
+
+export interface RemoveAppWorktreeInput {
+  /** Path of the project workspace the worktree was made from. The saved entry is tied to it. */
+  readonly projectPath: string;
+  /** A folder of the project's repository where git runs. Defaults to projectPath. */
+  readonly gitPath?: string;
+  readonly path: string;
+  readonly branchName?: string;
+  /** true: double force and `branch -D`, whatever work is held. false: plain removal and `branch -d`. */
+  readonly force: boolean;
+  /** With force false: pass a single `--force` so a dirty worktree goes, but keep `branch -d`. */
+  readonly forceDirty?: boolean;
 }
 
 export interface DestroyCreatedWorktreeInput {
@@ -158,14 +174,62 @@ export class GitWorktreeManager {
     const worktreePath = resolve(normalizedPath);
 
     await mkdir(dirname(worktreePath), { recursive: true });
-
-    const args = ["-C", repoRoot, "worktree", "add"];
-    if (input.branchName) {
-      args.push("-b", input.branchName);
+    // Claim the folder and the branch: each fails when it exists, so a rollback takes only
+    // what this call made.
+    await mkdir(worktreePath);
+    const branch = input.branchName;
+    const startPoint = input.startPoint?.trim() || "HEAD";
+    if (branch) {
+      try {
+        await runGit(["-C", repoRoot, "branch", branch, startPoint]);
+      } catch (error) {
+        await rmdir(worktreePath).catch(() => undefined);
+        throw error;
+      }
     }
-    args.push(worktreePath, input.startPoint?.trim() || "HEAD");
-    await runGit(args);
 
+    try {
+      // A failing post-checkout hook fails the command after the checkout is made.
+      await runGit(["-C", repoRoot, "worktree", "add", worktreePath, branch ?? startPoint]);
+      return await this.catalogCreatedWorktree(workspace, worktreePath, input.displayName);
+    } catch (error) {
+      await this.releaseClaims(workspace, repoRoot, await canonicalPath(worktreePath), branch);
+      await this.refreshWorktrees(workspace).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** Removes what a failed `createWorktree` claimed. Never throws. */
+  private async releaseClaims(
+    workspace: WorkspaceRef,
+    repoRoot: string,
+    path: string,
+    branch: string | undefined,
+  ) {
+    // Another creator may have used the claimed folder: a checkout is ours only on our branch.
+    const checkout = (await confirmPathMissing(join(path, ".git")).catch(() => true))
+      ? undefined
+      : await inspectLinkedWorktree(path).catch(() => undefined);
+    if (checkout && checkout.branchName === branch) {
+      await this.removeAppWorktree({
+        projectPath: workspace.path,
+        path,
+        branchName: branch,
+        force: Boolean(branch?.startsWith("pi/")),
+        forceDirty: true,
+      }).catch(() => undefined);
+    } else {
+      await rmdir(path).catch(() => undefined);
+    }
+    // Git refuses to delete a branch that a checkout still has.
+    if (branch) await runGit(["-C", repoRoot, "branch", "-D", branch]).catch(() => undefined);
+  }
+
+  private async catalogCreatedWorktree(
+    workspace: WorkspaceRef,
+    worktreePath: string,
+    displayName: string | undefined,
+  ): Promise<WorktreeCatalogEntry> {
     const canonicalWorktreePath = await canonicalPath(worktreePath);
     const snapshot = await this.refreshWorktrees(workspace, { claimPath: canonicalWorktreePath });
     const created = snapshot.worktrees.find((entry) => entry.worktreeId === canonicalWorktreePath);
@@ -174,8 +238,8 @@ export class GitWorktreeManager {
         `Worktree ${canonicalWorktreePath} was created but is missing from the catalog.`,
       );
     }
-    if (input.displayName?.trim()) {
-      const next = { ...created, displayName: input.displayName.trim() };
+    if (displayName?.trim()) {
+      const next = { ...created, displayName: displayName.trim() };
       await this.options.catalogStorage.worktrees.upsertWorktree(next);
       return next;
     }
@@ -187,7 +251,6 @@ export class GitWorktreeManager {
     worktreeId: string,
     options: RemoveWorktreeOptions = {},
   ): Promise<void> {
-    const repoRoot = await resolveRepositoryRoot(workspace.path);
     const resolvedId = await canonicalPath(worktreeId);
     const existing = await this.options.catalogStorage.worktrees.getWorktree(resolvedId);
     const targetPath = await canonicalPath(existing?.path ? existing.path : resolvedId);
@@ -198,29 +261,18 @@ export class GitWorktreeManager {
       throw new Error("The primary workspace cannot be removed as a git worktree.");
     }
     if (this.options.isAppWorktreePath && !(await this.isRemovableAppWorktree(targetPath))) {
-      throw new Error("Only worktrees created by pi-gui can be removed here.");
+      throw new Error("Only worktrees created by this app can be removed here.");
     }
 
-    try {
-      await runGit([
-        "-C",
-        repoRoot,
-        "worktree",
-        "remove",
-        ...(options.force ? ["--force"] : []),
-        targetPath,
-      ]);
-    } catch (error) {
-      const refreshed = await this.refreshWorktrees(workspace);
-      if (!refreshed.worktrees.some((entry) => entry.worktreeId === targetPath)) {
-        await deleteAppWorktreeBranch(repoRoot, existing?.branchName);
-        return;
-      }
-      throw error;
-    }
-
+    await this.removeAppWorktree({
+      projectPath: options.projectPath ?? workspace.path,
+      gitPath: workspace.path,
+      path: targetPath,
+      branchName: existing?.branchName,
+      force: false,
+      forceDirty: options.force ?? false,
+    });
     await this.refreshWorktrees(workspace);
-    await deleteAppWorktreeBranch(repoRoot, existing?.branchName);
   }
 
   /**
@@ -236,6 +288,79 @@ export class GitWorktreeManager {
   }
 
   /**
+   * The one place that runs `git worktree remove`. Removes the folder and the `pi/*` branch, then
+   * records the project on the folder's saved entry so its threads stay under that project.
+   * `force` removes whatever work the worktree holds (`--force --force`, `branch -D`) and succeeds
+   * only when the folder and the branch are both gone; without it git refuses a dirty worktree and
+   * an unmerged branch is kept. Never touches a remote or a session file.
+   */
+  async removeAppWorktree(input: RemoveAppWorktreeInput): Promise<void> {
+    const targetPath = await canonicalPath(input.path);
+    if (this.options.isAppWorktreePath && !(await this.options.isAppWorktreePath(targetPath))) {
+      throw new Error("Only worktrees created by this app can be removed here.");
+    }
+    const piBranch = input.branchName?.startsWith("pi/") ? input.branchName : undefined;
+    if (input.force && !piBranch) {
+      throw new Error("Only pi/* branches can be removed here.");
+    }
+    const repoRoot = await resolveRepositoryRoot(input.gitPath ?? input.projectPath);
+    try {
+      await runGit([
+        "-C",
+        repoRoot,
+        "worktree",
+        "remove",
+        ...(input.force ? ["--force", "--force"] : input.forceDirty ? ["--force"] : []),
+        targetPath,
+      ]);
+    } catch (error) {
+      if (!(await confirmPathMissing(targetPath))) {
+        throw error;
+      }
+    }
+    await runGit(["-C", repoRoot, "worktree", "prune"]).catch(() => undefined);
+    if (piBranch) {
+      if (input.force) {
+        await runGit(["-C", repoRoot, "branch", "-D", piBranch]).catch(() => undefined);
+      } else {
+        await deleteAppWorktreeBranch(repoRoot, piBranch);
+      }
+    }
+    if (!(await confirmPathMissing(targetPath))) {
+      throw new Error(`Worktree folder ${targetPath} still exists.`);
+    }
+    // The task's spikes and clones live outside the worktree; they go with it. Only for a path the
+    // app's own check accepted above: the scratch path is worked out from the worktree path alone.
+    const scratch = this.options.isAppWorktreePath ? scratchDirOf(targetPath) : undefined;
+    if (scratch) {
+      await removeTree(scratch).catch((error: unknown) =>
+        console.warn(`pi-gui: kept the scratch folder ${scratch}:`, error),
+      );
+    }
+    await this.tieRemovedWorktreeEntry(targetPath, input.projectPath);
+    if (input.force && piBranch && !(await confirmBranchMissing(repoRoot, piBranch))) {
+      throw new Error(`Branch ${piBranch} still exists.`);
+    }
+  }
+
+  private async tieRemovedWorktreeEntry(path: string, projectPath: string): Promise<void> {
+    const { workspaces } = await this.options.catalogStorage.workspaces.listWorkspaces();
+    let entry: (typeof workspaces)[number] | undefined;
+    for (const candidate of workspaces) {
+      if ((await canonicalPath(candidate.path)) === path) {
+        entry = candidate;
+        break;
+      }
+    }
+    if (entry && entry.removedWorktreeOf !== projectPath) {
+      await this.options.catalogStorage.workspaces.upsertWorkspace({
+        ...entry,
+        removedWorktreeOf: projectPath,
+      });
+    }
+  }
+
+  /**
    * Roll back a worktree that this app just created (fix: transactional thread
    * creation). Force-removes the worktree and deletes its branch — both are
    * brand-new artifacts owned by the failed call, so nothing pre-existing is
@@ -245,24 +370,15 @@ export class GitWorktreeManager {
     workspace: WorkspaceRef,
     input: DestroyCreatedWorktreeInput,
   ): Promise<void> {
-    let repoRoot: string;
     try {
-      repoRoot = await resolveRepositoryRoot(workspace.path);
+      await this.removeAppWorktree({
+        projectPath: workspace.path,
+        path: input.path,
+        branchName: input.branchName,
+        force: true,
+      });
     } catch {
-      return;
-    }
-    const targetPath = await canonicalPath(input.path);
-    try {
-      await runGit(["-C", repoRoot, "worktree", "remove", "--force", targetPath]);
-    } catch {
-      // The worktree may not have been fully materialized; fall through to prune + branch cleanup.
-    }
-    if (input.branchName) {
-      try {
-        await runGit(["-C", repoRoot, "branch", "-D", input.branchName]);
-      } catch {
-        // Branch may never have been created; ignore.
-      }
+      // The worktree may not have been fully materialized; there is nothing more to roll back.
     }
     await this.refreshWorktrees(workspace).catch(() => undefined);
   }
@@ -307,10 +423,14 @@ export class GitWorktreeManager {
       }
 
       try {
-        // No `--force`: git refuses to remove a dirty worktree, protecting user work.
-        await runGit(["-C", repoRoot, "worktree", "remove", candidatePath]);
+        // No force: git refuses to remove a dirty worktree, protecting user work.
+        await this.removeAppWorktree({
+          projectPath: repoRoot,
+          path: candidatePath,
+          branchName,
+          force: false,
+        });
         removed.push(candidatePath);
-        await deleteAppWorktreeBranch(repoRoot, branchName);
       } catch (error) {
         skipped.push(candidatePath);
         console.warn(`pi-gui: kept orphaned worktree ${candidatePath}: ${errorMessage(error)}`);
@@ -413,6 +533,40 @@ async function inspectLinkedWorktree(
     return undefined; // not a linked worktree
   }
   return { repoRoot, ...(branchName ? { branchName } : {}) };
+}
+
+/** True only when the path is confirmed absent (ENOENT); any other error is rethrown. */
+/**
+ * Deletes a folder with everything in it. Electron's own file calls treat an `.asar` file as a
+ * folder and cannot delete it, so inside Electron this uses the file module Electron left alone.
+ */
+async function removeTree(path: string): Promise<void> {
+  const remove = process.versions.electron
+    ? (createRequire(__filename)("original-fs") as typeof import("node:fs")).promises.rm
+    : rm;
+  await remove(path, { recursive: true, force: true });
+}
+
+export async function confirmPathMissing(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw error;
+  }
+}
+
+/** True only when git reports the branch ref missing (exit 1, nothing on stderr); any other failure is rethrown. */
+export async function confirmBranchMissing(repoRoot: string, branchName: string): Promise<boolean> {
+  try {
+    await runGit(["-C", repoRoot, "rev-parse", "--verify", "--quiet", `refs/heads/${branchName}`]);
+    return false;
+  } catch (error) {
+    const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
+    if ((error as { code?: unknown }).code === 1 && stderr === "") return true;
+    throw error;
+  }
 }
 
 function errorMessage(error: unknown): string {

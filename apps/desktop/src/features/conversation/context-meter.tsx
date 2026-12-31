@@ -1,10 +1,8 @@
 import { Fragment, useEffect, useId, useState } from "react";
-import type {
-  SessionPlanLimit,
-  SessionPromptCache,
-  SessionUsageSnapshot,
-} from "@pi-gui/session-driver";
+import type { SessionPromptCache, SessionUsageSnapshot } from "@pi-gui/session-driver";
 import { estimatePlanLimit, type PlanLimitEstimate } from "./plan-limit-estimate";
+import { threadCostRows } from "../../../contracts/client-core";
+import { formatDuration, planWindowLabel } from "../../../contracts/limit-status";
 
 interface ContextMeterProps {
   readonly usage: SessionUsageSnapshot | undefined;
@@ -94,7 +92,7 @@ export function ContextMeter({ usage }: ContextMeterProps) {
               {planLimits.limits.map((limit) => (
                 <Fragment key={limit.windowMinutes}>
                   <Row
-                    label={`${formatPercent(limit.usedPercent)} of ${windowLabel(limit)} limit`}
+                    label={`${formatPercent(limit.usedPercent)} of ${planWindowLabel(limit.windowMinutes)} limit`}
                     value={
                       limit.resetsAt
                         ? `resets in ${formatDuration(Date.parse(limit.resetsAt) - now)}`
@@ -119,10 +117,9 @@ export function ContextMeter({ usage }: ContextMeterProps) {
               label="Cache read / write"
               value={`${formatTokens(usage.totals.cacheRead)} / ${formatTokens(usage.totals.cacheWrite)}`}
             />
-            <Row
-              label="Cost"
-              value={usage.subscription ? "Subscription" : `$${usage.totals.cost.toFixed(2)}`}
-            />
+            {threadCostRows(usage).map((row) => (
+              <Row key={row.label} label={row.label} value={row.value} />
+            ))}
           </section>
         </div>
       ) : null}
@@ -204,13 +201,6 @@ function cacheHitPercent(turn: NonNullable<SessionUsageSnapshot["lastTurn"]>): n
   return prompt > 0 ? (turn.cacheRead / prompt) * 100 : 0;
 }
 
-function windowLabel(limit: SessionPlanLimit): string {
-  if (limit.windowMinutes === 7 * 24 * 60) return "weekly";
-  if (limit.windowMinutes === 24 * 60) return "daily";
-  if (limit.windowMinutes % 60 === 0) return `${limit.windowMinutes / 60}-hour`;
-  return `${limit.windowMinutes}-minute`;
-}
-
 function formatTokens(count: number): string {
   if (count >= 1_000_000) {
     const millions = count / 1_000_000;
@@ -233,15 +223,4 @@ function formatCountdown(ms: number): string {
   return hours > 0
     ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
     : `${minutes}:${seconds}`;
-}
-
-/** Coarse "1 d 16 h" / "2 hr 57 min" for plan-limit resets, like Claude's hover. */
-function formatDuration(ms: number): string {
-  const totalMinutes = Math.max(0, Math.round(ms / 60_000));
-  const days = Math.floor(totalMinutes / (24 * 60));
-  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
-  const minutes = totalMinutes % 60;
-  if (days > 0) return `${days} d ${hours} h`;
-  if (hours > 0) return `${hours} hr ${minutes} min`;
-  return `${minutes} min`;
 }

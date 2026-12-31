@@ -1,9 +1,21 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
+import { isAbsolute } from "node:path";
+import { isMessageId } from "../../contracts/message-id";
+import {
+  isDecisionPick,
+  isDecisionType,
+  isDecisionValue,
+  type LeadDecisionPick,
+  type LeadDecisionType,
+  type LeadDecisionValue,
+} from "../../contracts/lead-decisions";
 import {
   parseExtensionAction,
   type ExtensionFlagValues,
   type HostUiResponse,
 } from "@pi-gui/session-driver";
 import type {
+  McpWaitAction,
   Message,
   ThreadAction,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
@@ -16,7 +28,6 @@ import {
   type AppView,
   type ComposerAttachment,
   type CreateSessionInput,
-  type CreateWorktreeInput,
   type ForkThreadInput,
   type ModelSettingsScopeMode,
   type NotificationPreferences,
@@ -24,6 +35,7 @@ import {
   type SendChildThreadFollowUpInput,
   type SetChildSupervisionLoopInput,
   type StartThreadInput,
+  type CreateProjectInput,
   type ThemeMode,
   type ThemePresetId,
   type ThreadGrouping,
@@ -129,7 +141,7 @@ function expectOptionalBoolean(value: unknown, name: string): boolean | undefine
   return value === undefined ? undefined : expectBoolean(value, name);
 }
 
-function expectOptionalNonEmptyString(value: unknown, name: string): string | undefined {
+export function expectOptionalNonEmptyString(value: unknown, name: string): string | undefined {
   return value === undefined ? undefined : expectNonEmptyString(value, name);
 }
 
@@ -169,6 +181,7 @@ export function expectAppView(value: unknown, name = "view"): AppView {
   if (
     value !== "threads" &&
     value !== "new-thread" &&
+    value !== "new-project" &&
     value !== "scheduled" &&
     value !== "backlog" &&
     value !== "skills" &&
@@ -236,18 +249,6 @@ export function expectOptionalThinkingLevel(
   return value === undefined ? undefined : expectThinkingLevel(value, name);
 }
 
-export function expectCreateWorktreeInput(value: unknown): CreateWorktreeInput {
-  const record = expectRecord(value, "input");
-  return {
-    workspaceId: expectNonEmptyString(record.workspaceId, "input.workspaceId"),
-    fromSessionWorkspaceId: expectOptionalNonEmptyString(
-      record.fromSessionWorkspaceId,
-      "input.fromSessionWorkspaceId",
-    ),
-    fromSessionId: expectOptionalNonEmptyString(record.fromSessionId, "input.fromSessionId"),
-  };
-}
-
 export function expectRemoveWorktreeInput(value: unknown): RemoveWorktreeInput {
   const record = expectRecord(value, "input");
   return {
@@ -261,6 +262,34 @@ export function expectCreateSessionInput(value: unknown): CreateSessionInput {
   return {
     workspaceId: expectNonEmptyString(record.workspaceId, "input.workspaceId"),
     title: expectOptionalString(record.title, "input.title"),
+  };
+}
+
+function expectNonEmptyPath(value: unknown, name: string): string {
+  const parsed = expectString(value, name);
+  if (parsed === "") {
+    throw new TypeError(`${name} must not be empty`);
+  }
+  return parsed;
+}
+
+export function expectCreateProjectInput(value: unknown): CreateProjectInput {
+  const record = expectRecord(value, "input");
+  return {
+    baseFolder: expectNonEmptyPath(record.baseFolder, "input.baseFolder"),
+    name: expectString(record.name, "input.name"),
+    description: expectString(record.description, "input.description"),
+  };
+}
+
+export function expectNewProjectTargetRequest(value: unknown): {
+  readonly baseFolder: string;
+  readonly name: string;
+} {
+  const record = expectRecord(value, "input");
+  return {
+    baseFolder: expectNonEmptyPath(record.baseFolder, "input.baseFolder"),
+    name: expectString(record.name, "input.name"),
   };
 }
 
@@ -280,12 +309,23 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
         : expectComposerAttachments(record.attachments, "input.attachments"),
     provider: expectOptionalNonEmptyString(record.provider, "input.provider"),
     modelId: expectOptionalNonEmptyString(record.modelId, "input.modelId"),
+    billing: expectOptionalBilling(record.billing, "input.billing"),
     thinkingLevel: expectOptionalString(record.thinkingLevel, "input.thinkingLevel"),
     extensionFlags:
       record.extensionFlags === undefined
         ? undefined
         : expectExtensionFlags(record.extensionFlags, "input.extensionFlags"),
+    ...(record.freeform === undefined
+      ? {}
+      : { freeform: expectBoolean(record.freeform, "input.freeform") }),
   };
+}
+
+export function expectOptionalBilling(value: unknown, label: string): BillingType | undefined {
+  if (value === undefined || value === "plan" || value === "extra_usage" || value === "api") {
+    return value;
+  }
+  throw new TypeError(`${label} must be plan, extra_usage or api`);
 }
 
 /** Flag values keyed by flag name; which names and types are valid is checked against the runtime in main. */
@@ -374,7 +414,7 @@ export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings
     return field;
   };
   const settings: Partial<Record<keyof TurnSlotSettings, boolean | number>> = {};
-  for (const key of ["capEnabled", "loadPauseEnabled"] as const) {
+  for (const key of ["capEnabled", "loadPauseEnabled", "diskPauseEnabled"] as const) {
     if (Object.hasOwn(record, key)) settings[key] = expectBoolean(record[key], `settings.${key}`);
   }
   for (const key of [
@@ -383,6 +423,8 @@ export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings
     "resumeBelow",
     "resumeAfterSeconds",
     "loadFloor",
+    "diskLowGb",
+    "diskCriticalGb",
   ] as const) {
     if (Object.hasOwn(record, key)) settings[key] = number(key);
   }
@@ -615,20 +657,33 @@ export function expectComposerAttachments(
   return assertComposerAttachmentsAccepted([], attachments);
 }
 
-export function expectOptionalDeliverOptions(
-  value: unknown,
-): { readonly deliverAs?: "steer" | "followUp" } | undefined {
+export function expectOptionalDeliverOptions(value: unknown):
+  | {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly messageId?: string;
+      readonly editedMessageId?: string;
+    }
+  | undefined {
   if (value === undefined) {
     return undefined;
   }
   const record = expectRecord(value, "options");
-  if (record.deliverAs === undefined) {
-    return {};
-  }
-  if (record.deliverAs !== "steer" && record.deliverAs !== "followUp") {
+  const { deliverAs, messageId } = record;
+  if (deliverAs !== undefined && deliverAs !== "steer" && deliverAs !== "followUp") {
     throw new TypeError("options.deliverAs must be steer or followUp");
   }
-  return { deliverAs: record.deliverAs };
+  if (messageId !== undefined && !isMessageId(messageId)) {
+    throw new TypeError("options.messageId must be m- and 32 hex characters");
+  }
+  const editedMessageId = expectOptionalNonEmptyString(
+    record.editedMessageId,
+    "options.editedMessageId",
+  );
+  return {
+    ...(deliverAs ? { deliverAs } : {}),
+    ...(messageId ? { messageId } : {}),
+    ...(editedMessageId ? { editedMessageId } : {}),
+  };
 }
 
 export function expectCreateScheduledTaskInput(value: unknown): CreateScheduledTaskInput {
@@ -670,11 +725,110 @@ export function expectUpdateScheduledTaskInput(value: unknown): UpdateScheduledT
 export function expectExtensionActionRequest(raw: unknown): ExtensionActionRequest {
   const input = expectRecord(raw, "extension action request");
   const action = parseExtensionAction(input.action);
-  if (!action) throw new Error("pi-gui does not support this button's action");
+  if (!action) throw new Error("The app does not support this button's action");
   return { target: expectSessionTarget(input.target), action };
 }
 
 export type PhoneCommandInput = Extract<Message, { type: "command" }>["content"];
+
+function expectPhoneAttachmentIds(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new TypeError("attachments must be a list");
+  const ids = new Set<string>();
+  for (const id of value as unknown[]) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+      throw new TypeError("attachments must hold upload ids");
+    }
+    if (ids.has(id)) throw new TypeError("An attachment is listed twice");
+    ids.add(id);
+  }
+  return [...ids];
+}
+
+export type PhoneResumeLaneInput = Extract<Message, { type: "resume_merge_lane" }>["content"];
+
+export function expectPhoneResumeMergeLane(value: unknown): PhoneResumeLaneInput {
+  const record = expectRecord(value, "resume_merge_lane");
+  const id = expectString(record.id, "resume_merge_lane.id");
+  if (id === "") throw new TypeError("resume_merge_lane.id must not be empty");
+  return { id, lane: expectNonEmptyString(record.lane, "resume_merge_lane.lane") };
+}
+
+export type PhoneStartInput = Extract<Message, { type: "start_thread" }>["content"];
+
+export function expectPhoneStartThread(value: unknown): PhoneStartInput {
+  const record = expectRecord(value, "start_thread");
+  const id = expectString(record.id, "start_thread.id");
+  if (id === "") throw new TypeError("start_thread.id must not be empty");
+  const environment = record.environment;
+  if (environment !== "local" && environment !== "worktree") {
+    throw new TypeError("environment must be local or worktree");
+  }
+  const kind = record.kind;
+  if (kind !== "spec" && kind !== "freeform") {
+    throw new TypeError("kind must be spec or freeform");
+  }
+  const model = record.model;
+  let picked: PhoneStartInput["model"];
+  if (model !== undefined) {
+    const entry = expectRecord(model, "model");
+    picked = {
+      provider: expectNonEmptyString(entry.provider, "model.provider"),
+      model: expectNonEmptyString(entry.model, "model.model"),
+    };
+  }
+  const thinkingLevel =
+    record.thinking_level === undefined
+      ? undefined
+      : expectString(record.thinking_level, "thinking_level");
+  const attachments = expectPhoneAttachmentIds(record.attachments);
+  return {
+    id,
+    project: expectNonEmptyString(record.project, "project"),
+    environment: environment as PhoneStartInput["environment"],
+    kind: kind as PhoneStartInput["kind"],
+    text: expectString(record.text, "text"),
+    ...(picked ? { model: picked } : {}),
+    ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
+    ...(attachments.length > 0 ? { attachments } : {}),
+  };
+}
+
+export type PhoneCreateProjectInput = Extract<Message, { type: "create_project" }>["content"];
+
+export function expectPhoneCreateProject(value: unknown): PhoneCreateProjectInput {
+  const record = expectRecord(value, "create_project");
+  const id = expectString(record.id, "create_project.id");
+  if (id === "") throw new TypeError("create_project.id must not be empty");
+  const baseFolder = expectNonEmptyPath(record.base_folder, "base_folder");
+  if (!isAbsolute(baseFolder)) throw new TypeError("Pick a suggested location.");
+  return {
+    id,
+    base_folder: baseFolder,
+    name: expectString(record.name, "name"),
+    text: expectString(record.text, "text"),
+  };
+}
+
+/** The redirect holds an authorization code, so no error here may repeat a value. */
+function expectMcpWaitAction(value: unknown): McpWaitAction {
+  const record = expectRecord(value, "action");
+  switch (record.type) {
+    case "sign_in":
+    case "cancel_sign_in":
+    case "check_again":
+    case "skip":
+      return { type: record.type };
+    case "finish_sign_in": {
+      const content = expectRecord(record.content, "action.content");
+      const redirect = expectString(content.redirect, "redirect");
+      if (redirect === "") throw new TypeError("redirect must not be empty");
+      return { type: record.type, content: { redirect } };
+    }
+    default:
+      throw new TypeError("Unknown MCP action");
+  }
+}
 
 export function expectPhoneCommand(value: unknown): PhoneCommandInput {
   const record = expectRecord(value, "command");
@@ -690,13 +844,25 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
     case "steer":
     case "queue": {
       const content = expectRecord(action.content, "command.action.content");
+      const text = expectString(content.text, "text");
+      const attachments = expectPhoneAttachmentIds(content.attachments);
       return {
         ...base,
-        action: { type: action.type, content: { text: expectString(content.text, "text") } },
+        action: {
+          type: action.type,
+          content: { text, ...(attachments.length > 0 ? { attachments } : {}) },
+        },
       };
     }
     case "stop":
       return { ...base, action: { type: "stop" } };
+    case "archive":
+      return { ...base, action: { type: "archive" } };
+    case "pause":
+    case "resume":
+      return { ...base, action: { type: action.type } };
+    case "leave_merge_queue":
+      return { ...base, action: { type: "leave_merge_queue" } };
     case "answer": {
       const content = expectRecord(action.content, "command.action.content");
       const card = expectNonEmptyString(content.card, "card");
@@ -720,6 +886,19 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
         },
       };
     }
+    case "mcp": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "mcp",
+          content: {
+            wait: expectNonEmptyString(content.wait, "wait"),
+            action: expectMcpWaitAction(content.action),
+          },
+        },
+      };
+    }
     case "dismiss": {
       const content = expectRecord(action.content, "command.action.content");
       return {
@@ -727,7 +906,131 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
         action: { type: "dismiss", content: { card: expectNonEmptyString(content.card, "card") } },
       };
     }
+    case "set_model": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "set_model",
+          content: {
+            provider: expectNonEmptyString(content.provider, "provider"),
+            model: expectNonEmptyString(content.model, "model"),
+          },
+        },
+      };
+    }
+    case "steer_queued":
+    case "remove_queued": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: action.type,
+          content: { message: expectNonEmptyString(content.message, "message") },
+        },
+      };
+    }
+    case "edit_queued": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "edit_queued",
+          content: {
+            message: expectNonEmptyString(content.message, "message"),
+            text: expectString(content.text, "text"),
+          },
+        },
+      };
+    }
+    case "set_decision": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "set_decision",
+          content: {
+            decision_type: expectDecisionType(content.decision_type) as never,
+            value: expectDecisionPick(content.value) as never,
+          },
+        },
+      };
+    }
+    case "set_thinking_level": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "set_thinking_level",
+          content: { level: expectNonEmptyString(content.level, "level") },
+        },
+      };
+    }
     default:
       throw new TypeError("Unknown action");
   }
+}
+
+export type PhoneProjectCommandInput = Extract<Message, { type: "project_command" }>["content"];
+
+export function expectPhoneProjectCommand(value: unknown): PhoneProjectCommandInput {
+  const record = expectRecord(value, "project_command");
+  const id = expectString(record.id, "project_command.id");
+  if (id === "") throw new TypeError("project_command.id must not be empty");
+  const base = { id, project: expectNonEmptyString(record.project, "project") };
+  const action = expectRecord(record.action, "project_command.action");
+  const content = () => expectRecord(action.content, "project_command.action.content");
+  switch (action.type) {
+    case "rename":
+      return {
+        ...base,
+        action: { type: "rename", content: { name: expectString(content().name, "name") } },
+      };
+    case "hide_icon":
+    case "detect_icon":
+    case "remove_worktree":
+    case "remove":
+      return { ...base, action: { type: action.type } };
+    case "run_script":
+      return {
+        ...base,
+        action: {
+          type: "run_script",
+          content: { script: expectNonEmptyString(content().script, "script") },
+        },
+      };
+    case "stop_run":
+      return {
+        ...base,
+        action: { type: "stop_run", content: { run: expectNonEmptyString(content().run, "run") } },
+      };
+    case "set_decision_default":
+      return {
+        ...base,
+        action: {
+          type: "set_decision_default",
+          content: {
+            decision_type: expectDecisionType(content().decision_type) as never,
+            value: expectDecisionValue(content().value) as never,
+          },
+        },
+      };
+    default:
+      throw new TypeError("Unknown action");
+  }
+}
+
+export function expectDecisionType(value: unknown): LeadDecisionType {
+  if (!isDecisionType(value)) throw new TypeError("Unknown decision type");
+  return value;
+}
+
+export function expectDecisionValue(value: unknown): LeadDecisionValue {
+  if (!isDecisionValue(value)) throw new TypeError("Unknown decision value");
+  return value;
+}
+
+export function expectDecisionPick(value: unknown): LeadDecisionPick {
+  if (!isDecisionPick(value)) throw new TypeError("Unknown decision value");
+  return value;
 }

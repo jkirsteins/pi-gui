@@ -33,6 +33,17 @@ function indicatorVisible(status: ReturnType<ReturnType<typeof createActionTrack
   return status.phase === "pending" && status.indicatorVisible;
 }
 
+test("a quiet action is pending and keeps its error, and never shows the indicator", () => {
+  const clock = fakeTimers();
+  const tracker = createActionTracker({ timers: clock.timers });
+  const ticket = tracker.begin("a", "Removing...", { quiet: true })!;
+  clock.advanceTo(10_000);
+  expect(tracker.status("a")).toMatchObject({ phase: "pending", indicatorVisible: false });
+  expect(tracker.begin("a", "Removing...", { quiet: true })).toBeNull();
+  tracker.settle(ticket, { ok: false, error: new Error("refused") });
+  expect(tracker.status("a")).toMatchObject({ phase: "failed", error: "refused" });
+});
+
 test("an action that settles before the delay never shows its indicator", () => {
   const clock = fakeTimers();
   const tracker = createActionTracker({ timers: clock.timers });

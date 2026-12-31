@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import type { ModelSettingsScopeMode, PhoneAccessState } from "../../../contracts/desktop-state";
+import type {
+  DesktopAppState,
+  ModelSettingsScopeMode,
+  PhoneAccessState,
+} from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
 import {
   SETTINGS_MODEL_SCOPE_KEY,
@@ -8,6 +12,7 @@ import {
   settingsSkillCommandsKey,
 } from "../../app/actions/action-keys";
 import { isActionBusy } from "../../app/actions/action-feedback";
+import { useShownValue } from "../../app/actions/pending-values";
 import {
   logUnexpectedActionError,
   useActionStatuses,
@@ -22,6 +27,7 @@ interface SettingsGeneralSectionProps {
   readonly workspaceId?: string;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
+  readonly worktreeTotals: DesktopAppState["worktreeTotals"];
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
@@ -34,6 +40,7 @@ export function SettingsGeneralSection({
   workspaceId,
   modelSettingsScopeMode,
   integratedTerminalShell,
+  worktreeTotals,
   onSetModelSettingsScopeMode,
   onSetIntegratedTerminalShell,
   onToggleSkillCommands,
@@ -43,9 +50,15 @@ export function SettingsGeneralSection({
   const { t } = useTranslation();
   const [terminalShellDraft, setTerminalShellDraft] = useState(integratedTerminalShell);
   const scopeStatuses = useActionStatuses([SETTINGS_MODEL_SCOPE_KEY]);
-  const skillCommandsStatuses = useActionStatuses([settingsSkillCommandsKey(workspaceId ?? "")]);
+  const skillCommandsKey = settingsSkillCommandsKey(workspaceId ?? "");
+  const skillCommandsStatuses = useActionStatuses([skillCommandsKey]);
   const shellStatuses = useActionStatuses([SETTINGS_TERMINAL_SHELL_KEY]);
   const shellBusy = isActionBusy(shellStatuses);
+  const shownScopeMode = useShownValue(SETTINGS_MODEL_SCOPE_KEY, modelSettingsScopeMode);
+  const skillCommands = useShownValue(
+    skillCommandsKey,
+    runtime?.settings.enableSkillCommands ?? true,
+  );
 
   useEffect(() => {
     if (!shellBusy) setTerminalShellDraft(integratedTerminalShell);
@@ -71,8 +84,7 @@ export function SettingsGeneralSection({
               { value: "app-global", label: t("settings.general.modelScope.appGlobal") },
               { value: "per-repo", label: t("settings.general.modelScope.perRepo") },
             ]}
-            value={modelSettingsScopeMode}
-            disabled={isActionBusy(scopeStatuses)}
+            value={shownScopeMode}
             onChange={onSetModelSettingsScopeMode}
           />
         </SettingsRow>
@@ -82,8 +94,7 @@ export function SettingsGeneralSection({
           actionStatuses={skillCommandsStatuses}
         >
           <SettingsSwitch
-            checked={runtime?.settings.enableSkillCommands ?? true}
-            disabled={isActionBusy(skillCommandsStatuses)}
+            checked={skillCommands}
             label={t("settings.general.skillCommands.label")}
             onChange={onToggleSkillCommands}
           />
@@ -112,6 +123,21 @@ export function SettingsGeneralSection({
               }
             }}
           />
+        </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup title={t("settings.general.groupWorktrees")}>
+        <SettingsRow
+          title={t("settings.general.worktreesCreated.title")}
+          description={t("settings.general.worktreesCreated.description")}
+        >
+          <span data-testid="worktrees-created">{worktreeTotals.created}</span>
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.general.worktreesRemoved.title")}
+          description={t("settings.general.worktreesRemoved.description")}
+        >
+          <span data-testid="worktrees-removed">{worktreeTotals.removed}</span>
         </SettingsRow>
       </SettingsGroup>
 

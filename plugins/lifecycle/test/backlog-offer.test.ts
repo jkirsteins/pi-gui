@@ -103,12 +103,17 @@ function load(
   };
 }
 
-function stateFile(wt: string): string {
+function rawState(wt: string): string {
   return readFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), "utf8");
 }
 
+function stateFile(wt: string): string {
+  const { gateTries: _tries, ...rest } = JSON.parse(rawState(wt)) as Record<string, unknown>;
+  return JSON.stringify(rest);
+}
+
 function state(wt: string): TaskState {
-  return JSON.parse(stateFile(wt)) as TaskState;
+  return JSON.parse(rawState(wt)) as TaskState;
 }
 
 const FILE = "File a backlog task";
@@ -310,7 +315,7 @@ test("the backlog task card comes before the understanding card and its decline 
     [SKIP],
     () => {
       cardsSeen += 1;
-      if (cardsSeen === 2) writeState(switched, { ...state(switched), kind: "plan" });
+      if (cardsSeen === 2) writeState(switched, { ...state(switched), change: "other" });
     },
     ["No, needs changes"],
   );
@@ -318,6 +323,6 @@ test("the backlog task card comes before the understanding card and its decline 
   await other.setStage({ stage: "discuss", task_name: "Fix pnpm check" });
   await other.setStage({ stage: "design", change: "fix-x", understanding: UNDERSTANDING });
   assert.equal(cardsSeen, 2);
-  assert.equal(state(switched).kind, "plan");
+  assert.equal(state(switched).change, "other");
   assert.equal("backlogOffer" in state(switched), false);
 });

@@ -1,3 +1,4 @@
+import { modelLabel } from "./model-options";
 import type { SessionConfig } from "@pi-gui/session-driver";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 
@@ -128,9 +129,18 @@ function normalizeRuntimeCommandName(value: string): string {
   return value.trim().replace(/^\/+/, "");
 }
 
-export function formatSessionConfigStatus(config?: SessionConfig): string {
+export function formatSessionConfigStatus(
+  config: SessionConfig | undefined,
+  runtime: RuntimeSnapshot | undefined,
+): string {
   const parts = [
-    config?.provider && config?.modelId ? `Model ${config.provider}:${config.modelId}` : undefined,
+    config?.provider && config?.modelId
+      ? `Model ${modelLabel(runtime, {
+          provider: config.provider,
+          modelId: config.modelId,
+          ...(config.billing ? { billing: config.billing } : {}),
+        })}`
+      : undefined,
     config?.thinkingLevel ? `Thinking ${config.thinkingLevel}` : undefined,
   ].filter(Boolean);
 

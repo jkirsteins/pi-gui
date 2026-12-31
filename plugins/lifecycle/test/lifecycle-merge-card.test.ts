@@ -15,6 +15,7 @@ import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
 
 const TITLE = "PR #21 is ready. Merge it?";
 
@@ -25,8 +26,11 @@ interface SelectCall {
   options: string[];
   signal: AbortSignal | undefined;
   onNote: ((note: string) => void) | undefined;
-  /** Like the host: the note reaches `onNote` before `select` returns the choice. */
-  answer: (choice: string | undefined, note?: string) => void;
+  /**
+   * Like the host: the note reaches `onNote`, and an agent's mark `onAgentAnswer`, before
+   * `select` returns the choice.
+   */
+  answer: (choice: string | undefined, note?: string, byAgent?: boolean) => void;
 }
 
 interface Sent {
@@ -36,9 +40,12 @@ interface Sent {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function prJson(isDraft: boolean, checks: unknown[] = []): string {
+function prJson(isDraft: boolean, checks: unknown[] = [], mergeStateStatus?: string): string {
   return JSON.stringify({
     number: 21,
+    url: "https://github.com/acme/widgets/pull/21",
+    baseRefName: "jk",
+    ...(mergeStateStatus ? { mergeStateStatus } : {}),
     state: "OPEN",
     isDraft,
     mergeable: "MERGEABLE",
@@ -78,12 +85,9 @@ async function setUp(
     );
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-gh-")));
-  writeFileSync(join(bin, "reply.json"), prJson(draft, options.checks));
+  writeReplies(bin, prJson(draft, options.checks));
   const ghLog = join(bin, "calls.log");
-  writeFileSync(
-    join(bin, "gh"),
-    `#!/bin/sh\necho "$@" >> "${ghLog}"\ncat "${join(bin, "reply.json")}"\n`,
-  );
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$1 $2" >> "${ghLog}"\n${answerScript(bin)}`);
   chmodSync(join(bin, "gh"), 0o755);
 
   const handlers = new Map<string, Handler[]>();
@@ -94,6 +98,9 @@ async function setUp(
     { type: "custom", customType: "lifecycle-role", data: { kind: "role", role, task: "ship it" } },
   ];
   const bus = new Map<string, ((data: unknown) => void)[]>();
+  const events: { channel: string; data: unknown }[] = [];
+  const commands = new Map<string, (args: string, ctx: unknown) => Promise<void> | void>();
+  const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -103,6 +110,7 @@ async function setUp(
         return () => {};
       },
       emit: (channel: string, data: unknown) => {
+        events.push({ channel, data });
         for (const listener of bus.get(channel) ?? []) listener(data);
       },
     },
@@ -114,8 +122,12 @@ async function setUp(
       sent.push({ message, options: opts });
     },
     appendEntry: () => {},
-    registerTool: () => {},
+    registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
+      tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: (name: string, o: { handler: (args: string, ctx: unknown) => void }) => {
+      commands.set(name, o.handler);
+    },
     getFlag: (name: string) => options.flags?.[name],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
@@ -128,7 +140,11 @@ async function setUp(
       select: (
         title: string,
         opts: string[],
-        dialog?: { signal?: AbortSignal; onNote?: (note: string) => void },
+        dialog?: {
+          signal?: AbortSignal;
+          onNote?: (note: string) => void;
+          onAgentAnswer?: () => void;
+        },
       ) =>
         new Promise<string | undefined>((resolve) => {
           selects.push({
@@ -136,8 +152,9 @@ async function setUp(
             options: opts,
             signal: dialog?.signal,
             onNote: dialog?.onNote,
-            answer: (choice, note) => {
+            answer: (choice, note, byAgent) => {
               if (note) dialog?.onNote?.(note);
+              if (byAgent) dialog?.onAgentAnswer?.();
               resolve(choice);
             },
           });
@@ -166,7 +183,52 @@ async function setUp(
     lifecycle(fakePi as never);
     await fire("session_start");
   };
-  return { fire, selects, sent, restore, ghCalls, emit, reopen, wt };
+  const setReply = (json: string) => writeReplies(bin, json);
+  const sessionName = () => name;
+  const joins = () =>
+    events.filter((e) => e.channel === "pi-gui:merge-queue-join").map((e) => e.data);
+  const runCommand = async (name: string, args: string, idle = true) => {
+    const handler = commands.get(name);
+    assert.ok(handler, `${name} is registered`);
+    await handler(args, { ...ctx, isIdle: () => idle });
+    await tick();
+  };
+  const callTool = async (name: string, params: Record<string, unknown>): Promise<string> => {
+    const result = (await tools
+      .get(name)
+      ?.execute("c", params, new AbortController().signal, undefined, ctx)) as {
+      content: { text: string }[];
+    };
+    return result.content.map((c) => c.text).join("\n");
+  };
+  const setStage = (params: Record<string, unknown>) => callTool("set_stage", params);
+  const message = async (details: unknown, customType = "pi-gui.thread-message") => {
+    for (const handler of handlers.get("message_end") ?? []) {
+      await handler(
+        { message: { role: "custom", customType, content: "x", display: true, details } },
+        ctx,
+      );
+    }
+    await tick();
+  };
+  return {
+    message,
+    fire,
+    callTool,
+    setStage,
+    selects,
+    sent,
+    restore,
+    ghCalls,
+    emit,
+    reopen,
+    wt,
+    setReply,
+    sessionName,
+    events,
+    joins,
+    runCommand,
+  };
 }
 
 test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
@@ -202,52 +264,99 @@ test("no merge card when the pull request is not ready, outside monitor, for a w
   }
 });
 
+const JOIN = {
+  sessionId: "s",
+  pr: 21,
+  url: "https://github.com/acme/widgets/pull/21",
+  base: "jk",
+};
+
 test("the merge options record the approval, not yet removes it, and a note reaches the lead", async () => {
-  const t = await setUp();
+  const one = await setUp();
   try {
-    await t.fire("agent_settled");
-    t.selects[0]?.answer("Merge and archive");
+    await one.fire("agent_settled");
+    one.selects[0]?.answer("Merge and archive");
     await tick();
-    assert.equal(t.sent.length, 1);
-    const [first] = t.sent;
-    assert.equal(first?.message.customType, "merge-approved");
+    assert.deepEqual(one.joins(), [JOIN]);
+    assert.equal(one.sent.length, 1);
+    const [first] = one.sent;
+    assert.equal(first?.message.customType, "merge-queued");
     assert.equal(first?.message.display, true);
     assert.match(String(first?.message.content), /PR #21/);
-    assert.equal(first?.options?.triggerTurn, true);
-    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+    assert.match(String(first?.message.content), /merge queue/);
+    assert.ok(!first?.options?.triggerTurn);
+    assert.ok(!one.sent.some((m) => m.message.customType === "merge-approved"));
+    assert.deepEqual(readState(one.wt)?.mergeApproval, { pr: 21, archive: true });
+  } finally {
+    one.restore();
+  }
 
-    await t.fire("agent_settled");
-    assert.equal(t.selects.length, 2);
-    t.selects[1]?.answer("Merge, keep open", "bump the version");
+  const two = await setUp();
+  try {
+    await two.fire("agent_settled");
+    two.selects[0]?.answer("Merge, keep open", "bump the version");
     await tick();
-    assert.equal(t.sent.length, 2);
-    assert.equal(t.sent[1]?.message.customType, "merge-approved");
-    assert.match(String(t.sent[1]?.message.content), /The user added: bump the version$/);
-    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
+    assert.deepEqual(two.joins(), [JOIN]);
+    assert.equal(two.sent.length, 1);
+    assert.equal(two.sent[0]?.message.customType, "merge-queued");
+    assert.equal(two.sent[0]?.options?.triggerTurn, true);
+    assert.match(String(two.sent[0]?.message.content), /The user added: bump the version$/);
+    assert.deepEqual(readState(two.wt)?.mergeApproval, { pr: 21, archive: false });
+  } finally {
+    two.restore();
+  }
 
-    await t.fire("agent_settled");
-    assert.equal(t.selects.length, 3);
-    t.selects[2]?.answer("Not yet");
+  const three = await setUp({ state: { mergeApproval: { pr: 20, archive: false } } });
+  try {
+    await three.fire("agent_settled");
+    assert.equal(three.selects.length, 1);
+    three.selects[0]?.answer("Not yet");
     await tick();
-    assert.equal(t.sent.length, 2);
-    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+    assert.equal(three.sent.length, 0);
+    assert.equal(readState(three.wt)?.mergeApproval, undefined);
 
-    await t.fire("agent_settled");
-    assert.equal(t.selects.length, 4);
-    t.selects[3]?.answer("Not yet", "wait for QA");
+    await three.fire("agent_settled");
+    assert.equal(three.selects.length, 2);
+    three.selects[1]?.answer("Not yet", "wait for QA");
     await tick();
-    assert.equal(t.sent.length, 3);
-    const noted = t.sent[2];
+    assert.equal(three.sent.length, 1);
+    const noted = three.sent[0];
     assert.equal(noted?.message.display, true);
     assert.equal(noted?.options?.triggerTurn, true);
     assert.match(String(noted?.message.content), /Not yet/);
     assert.match(String(noted?.message.content), /wait for QA/);
 
-    await t.fire("agent_settled");
-    assert.equal(t.selects.length, 5);
-    t.selects[4]?.answer(undefined);
+    await three.fire("agent_settled");
+    assert.equal(three.selects.length, 3);
+    three.selects[2]?.answer(undefined);
     await tick();
-    assert.equal(t.sent.length, 3);
+    assert.equal(three.sent.length, 1);
+    assert.deepEqual(three.joins(), []);
+  } finally {
+    three.restore();
+  }
+});
+
+test("a queued approval shows nothing more, and leaving monitor clears it", async () => {
+  const t = await setUp();
+  try {
+    await t.fire("agent_settled");
+    t.selects[0]?.answer("Merge and archive");
+    await tick();
+    await t.fire("agent_settled");
+    await t.fire("agent_settled");
+    await t.reopen();
+    await t.fire("agent_start");
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 1);
+    assert.equal(t.sent.filter((m) => m.message.customType === "merge-queued").length, 1);
+    assert.equal(t.joins().length, 1);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+
+    const result = await t.setStage({ stage: "review" });
+    assert.match(result, /Stage is now review/);
+    assert.equal(readState(t.wt)?.stage, "review");
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
   } finally {
     t.restore();
   }
@@ -290,7 +399,7 @@ test("the merge card shows the pull request link and the summary", async () => {
     const title = pushed.selects[0]?.title ?? "";
     assert.equal(title.split("\n")[0], TITLE);
     assert.equal(rest(title), "[#21](https://github.com/o/r/pull/21)\n\nShips it.");
-    assert.equal(pushed.ghCalls().length, 1);
+    assert.deepEqual(pushed.ghCalls(), ["pr view", "api graphql"]);
   } finally {
     pushed.restore();
   }
@@ -313,53 +422,119 @@ test("the merge card shows the pull request link and the summary", async () => {
   }
 });
 
-test("a workflow lead's ready, green pull request is merged with no card, and a blocked one is not", async () => {
+test("the merge card records an agent's answer, and other text reaches the lead", async () => {
   const flags = { "pi-gui-workflow-lead": "wf-1" };
-  const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
-  const closed = "- [x] BLOCKING: fixed\n";
-
-  const ready = await setUp({ flags, checks: [passed], reviewLog: closed });
-  try {
-    await ready.fire("agent_settled");
-    await ready.fire("agent_settled");
-    assert.equal(ready.sent.length, 1);
-    await ready.reopen();
-    await ready.fire("agent_start");
-    await ready.fire("agent_settled");
-    assert.equal(ready.sent.length, 1, "no second message after the session is reopened");
-    const [only] = ready.sent;
-    assert.equal(only?.message.customType, "merge-approved");
-    assert.equal(only?.message.display, true);
-    assert.match(String(only?.message.content), /PR #21/);
-    assert.equal(only?.options?.triggerTurn, true);
-    assert.equal(ready.selects.length, 0);
-  } finally {
-    ready.restore();
-  }
-
-  const blocked = [
-    { checks: [{ status: "COMPLETED", conclusion: "FAILURE" }], reviewLog: closed },
-    { checks: [{ status: "IN_PROGRESS", conclusion: "" }], reviewLog: closed },
-    { checks: [passed], reviewLog: "- [ ] BLOCKING: broken\n" },
-  ];
-  for (const options of blocked) {
-    const t = await setUp({ flags, ...options });
+  const approval = { pr: 21, archive: false };
+  const run = async (answer: (t: Awaited<ReturnType<typeof setUp>>) => Promise<void>) => {
+    const t = await setUp({ flags });
     try {
-      await t.fire("agent_settled");
-      assert.equal(t.sent.length, 0, JSON.stringify(options));
-      assert.equal(t.selects.length, 0, JSON.stringify(options));
+      await answer(t);
+      return { state: readState(t.wt), joins: t.joins(), sent: t.sent };
     } finally {
       t.restore();
     }
+  };
+  const live = (choice: string, byAgent: boolean) =>
+    run(async (t) => {
+      await t.fire("agent_settled");
+      assert.equal(t.selects.length, 1);
+      assert.equal(t.selects[0]?.title.split("\n")[0], TITLE);
+      t.selects[0]?.answer(choice, undefined, byAgent);
+      await tick();
+    });
+  const agent = await live("Merge, keep open", true);
+  const user = await live("Merge, keep open", false);
+  const restored = await run(async (t) => {
+    await t.message({
+      id: "m1",
+      kind: "message",
+      appSender: { kind: "pi-gui" },
+      restoredAnswer: { title: TITLE, option: "Merge, keep open", byAgent: true },
+    });
+  });
+  for (const [result, by, who] of [
+    [agent, "agent", "The workflow lead"],
+    [restored, "agent", "The workflow lead"],
+    [user, undefined, "The user"],
+  ] as const) {
+    assert.deepEqual(result.state?.mergeApproval, by ? { ...approval, by } : approval);
+    assert.deepEqual(result.joins, [JOIN]);
+    assert.equal(result.sent.length, 1);
+    assert.equal(result.sent[0]?.message.customType, "merge-queued");
+    assert.ok(
+      String(result.sent[0]?.message.content).includes(`${who} approved merging PR #21`),
+      String(result.sent[0]?.message.content),
+    );
   }
 
-  const plain = await setUp({ checks: [passed], reviewLog: closed });
+  const other = await live("Wait for TASK-1.3 first.", true);
+  assert.equal(other.state?.mergeApproval, undefined);
+  assert.deepEqual(other.joins, []);
+  assert.equal(other.sent.length, 1);
+  assert.equal(other.sent[0]?.message.display, true);
+  assert.equal(other.sent[0]?.options?.triggerTurn, true);
+  assert.match(String(other.sent[0]?.message.content), /Wait for TASK-1\.3 first\./);
+  assert.match(String(other.sent[0]?.message.content), /the merge is not approved/);
+});
+
+test("a merge answer on a merge card shown again joins the merge queue", async () => {
+  const restored = (title: string, option: string) => ({
+    id: "m1",
+    kind: "message",
+    appSender: { kind: "pi-gui" },
+    restoredAnswer: { title, option },
+  });
+  const t = await setUp();
   try {
-    await plain.fire("agent_settled");
-    assert.equal(plain.selects.length, 1);
-    assert.equal(plain.selects[0]?.title, TITLE);
-    assert.equal(plain.sent.length, 0);
+    await t.message(restored(`${TITLE}\n\nPR body`, "Merge and archive"));
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+    assert.equal(t.joins().length, 1);
+    assert.equal((t.joins()[0] as { pr: number }).pr, 21);
+
+    await t.message(restored(TITLE, "Not yet"));
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+
+    await t.message(restored("Which database?", "Merge, keep open"));
+    await t.message({ id: "m2", kind: "message", appSender: { kind: "pi-gui" } });
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+    assert.equal(t.joins().length, 1);
   } finally {
-    plain.restore();
+    t.restore();
+  }
+
+  const worker = await setUp({ role: "implementer" });
+  try {
+    await worker.message(restored(TITLE, "Merge, keep open"));
+    assert.equal(readState(worker.wt)?.mergeApproval, undefined);
+    assert.equal(worker.joins().length, 0);
+  } finally {
+    worker.restore();
+  }
+});
+
+test("screenshots in the summary do not count toward its limit and reach the merge card unchanged", async () => {
+  const images =
+    "\n\n![Before the change, abc1234, 10:00](</tmp/scratch folder/before.png>)\n\n" +
+    "![After the change, abc1234, 10:01](/tmp/scratch/after.png)\n\n";
+  // The backtick before the images and the one after them are in separate paragraphs.
+  const tail = "[Live preview](http://localhost:5173/) `\n\n";
+  // Without the images and the white space after each, the text, `tail` and two backticks remain.
+  const summary = (length: number) => {
+    const head = `${"x".repeat(length - tail.length - 6)} \``;
+    return `${head}${images}${tail}\`![Example](/tmp/example.png)\``;
+  };
+  const t = await setUp({ state: { summary: "old" } });
+  try {
+    const long = await t.setStage({ stage: "monitor", summary: summary(801) });
+    assert.match(long, /801/);
+    assert.match(long, /800/);
+    assert.equal(readState(t.wt)?.summary, "old");
+
+    const ok = await t.setStage({ stage: "monitor", summary: summary(800) });
+    assert.match(ok, /Stage is now monitor/);
+    await t.fire("agent_settled");
+    assert.equal(t.selects[0]?.title, `${TITLE}\n\n${summary(800)}`);
+  } finally {
+    t.restore();
   }
 });

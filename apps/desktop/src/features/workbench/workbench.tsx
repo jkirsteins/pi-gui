@@ -4,12 +4,24 @@ import {
   getSidePanelTabShortcutLabel,
   SIDE_PANEL_TAB_SHORTCUT_SLOT_COUNT,
 } from "../../../contracts/ipc";
-import { toolRefId, type TaskWorkbenchTemplate, type ToolRef } from "../../../contracts/workbench";
+import {
+  isPinnedTool,
+  toolRefId,
+  type TaskWorkbenchTemplate,
+  type ToolRef,
+} from "../../../contracts/workbench";
 import type { DesktopExtensionViewInfo } from "../../../contracts/extension-views";
-import { CloseIcon, ExtensionIcon, PlusIcon, SidePanelIcon, StatusIcon } from "../../ui/icons";
+import {
+  CloseIcon,
+  ExtensionIcon,
+  PlusIcon,
+  SidePanelIcon,
+  StatusIcon,
+  TaskSummaryIcon,
+} from "../../ui/icons";
 import { BUILTIN_TOOL_ENTRIES, BUILTIN_TOOLS } from "./builtin-tools";
 import { WorkbenchResizeHandle } from "./workbench-resize-handle";
-import { activeWorkbenchTool, WORKFLOW_TOOL_ID } from "./workbench-state";
+import { activeWorkbenchTool } from "./workbench-state";
 
 interface WorkbenchProps {
   readonly view: TaskWorkbenchTemplate;
@@ -34,12 +46,14 @@ interface WorkbenchProps {
 
 export function workbenchToolLabel(tool: ToolRef): string {
   if (tool.kind === "workflow") return "Workflow";
+  if (tool.kind === "intent") return "Intent";
   return tool.kind === "extension" ? tool.viewId : BUILTIN_TOOLS[tool.kind].label;
 }
 
 function ToolIcon({ tool }: { readonly tool: ToolRef }) {
   if (tool.kind === "extension") return <ExtensionIcon />;
   if (tool.kind === "workflow") return <StatusIcon />;
+  if (tool.kind === "intent") return <TaskSummaryIcon />;
   const { Icon } = BUILTIN_TOOLS[tool.kind];
   return <Icon />;
 }
@@ -103,7 +117,7 @@ export function Workbench({
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, toolId: string) => {
     if (event.key === "Delete" || event.key === "Backspace") {
-      if (toolId === WORKFLOW_TOOL_ID) return;
+      if (view.tools.some((tool) => toolRefId(tool) === toolId && isPinnedTool(tool))) return;
       event.preventDefault();
       closeAndFocus(toolId);
       return;
@@ -185,7 +199,7 @@ export function Workbench({
                   )}
                   <span>{label}</span>
                 </button>
-                {tool.kind === "workflow" ? null : (
+                {isPinnedTool(tool) ? null : (
                   <button
                     aria-label={`Close ${label} tab`}
                     className="workbench__tab-close icon-button"

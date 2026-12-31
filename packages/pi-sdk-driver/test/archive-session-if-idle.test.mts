@@ -21,12 +21,15 @@ function fixture() {
     runningRunId: undefined as string | undefined,
     promptStarting: false,
     extensionCommandsRunning: 0,
+    billingHolder: {},
     queuedStartScheduled: false,
+    restoredRequestIds: new Set<string>(),
     queuedStartRecheck: false,
     sendsSettling: 0,
     queueStepsPending: 0,
     piQueueSync: Promise.resolve() as Promise<unknown>,
     startedQueuedMessageIds: new Set<string>(),
+    taken: [],
     unhandedLiteralIds: new Set<string>(),
     acceptedQueuedMessageIds: new Set<string>(),
     reloadInFlight: undefined as Promise<void> | undefined,
@@ -51,7 +54,16 @@ function fixture() {
         content: string;
       }[],
       getSteeringMessages: () => [],
-      getFollowUpMessages: () => [],
+      getFollowUpMessages: (): string[] => [],
+      // pi's agent holds the newest messages of the record that pi's own queue still counts.
+      get agent() {
+        const count = this.getFollowUpMessages().length;
+        const held = count ? (record.queuedMessages as { id: string }[]).slice(-count) : [];
+        return {
+          steeringQueue: { messages: [] },
+          followUpQueue: { messages: held.map(({ id }) => ({ clientMessageId: id })) },
+        };
+      },
       clearQueue: () => undefined,
       sessionManager: {
         getBranch: () => [{ type: "message", id: "reply-1", message: { role: "assistant" } }],

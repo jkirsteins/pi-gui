@@ -14,7 +14,10 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
-import { readState, writeState, type TaskState } from "../src/state.ts";
+import { readState as readFullState, writeState, type TaskState } from "../src/state.ts";
+import { withoutTimes } from "./support/harness.ts";
+
+const readState = (root: string) => withoutTimes(readFullState(root));
 
 type GhReply = { state: "OPEN" | "MERGED" | "CLOSED" } | "none" | "auth";
 
@@ -30,7 +33,12 @@ function ghScript(gh: GhReply, log: string, delay = false): string {
   );
 }
 
-async function setup(gh: GhReply, taskName = "drop it") {
+async function setup(
+  gh: GhReply,
+  taskName = "drop it",
+  /** The thread runs an epic workflow and never left discuss. */
+  epic = false,
+) {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-close-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git(main, "init", "-q", "-b", "main");
@@ -41,7 +49,7 @@ async function setup(gh: GhReply, taskName = "drop it") {
   git(main, "worktree", "add", "-q", wt, "-b", "pi/drop");
   mkdirSync(join(wt, "openspec"), { recursive: true });
   writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
-  writeState(wt, { stage: "build", taskName });
+  writeState(wt, { stage: epic ? "discuss" : "build", taskName });
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-gh-")));
   const ghLog = join(bin, "calls.log");
@@ -62,15 +70,23 @@ async function setup(gh: GhReply, taskName = "drop it") {
     },
     appendEntry: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     events: {
       on: () => () => {},
-      emit: (channel: string, data: unknown) => emitted.push({ channel, data }),
+      emit: (channel: string, data: unknown) => {
+        if (channel !== "pi-gui:decision-policy") emitted.push({ channel, data });
+        else if (epic)
+          (data as { reply: (answer: Promise<unknown>) => void }).reply(
+            Promise.resolve({ values: {}, workflowThread: true, queued: false }),
+          );
+      },
     },
   };
   const ctx = {
@@ -155,6 +171,33 @@ test("completing a task moves it to done after the user approves the card", asyn
     });
     assert.equal(t.name(), "[Done] look into it");
     assert.match(reply, /root cause found/);
+    assert.deepEqual(t.emitted, [{ channel: "pi-gui:task-done", data: { sessionId: "lead-1" } }]);
+  } finally {
+    t.done();
+  }
+});
+
+test("a thread that runs an epic workflow ends from discuss on the Done card", async () => {
+  const t = await setup("none", "Faster app", true);
+  try {
+    const reply = await t.call({
+      stage: "done",
+      outcome: "completed",
+      reason: "Every subtask is merged and the goal is met.",
+      summary: "The epic is finished.",
+    });
+    assert.equal(t.asked.length, 1);
+    assert.equal(t.asked[0]?.title.split("\n")[0], "End Faster app as completed?");
+    assert.deepEqual(t.asked[0]?.options, ["Done and archive", "Done, keep open"]);
+    assert.deepEqual(readState(t.wt), {
+      stage: "done",
+      taskName: "Faster app",
+      outcome: "completed",
+      summary: "The epic is finished.",
+      reason: "Every subtask is merged and the goal is met.",
+    });
+    assert.equal(t.name(), "[Done] Faster app");
+    assert.match(reply, /Every subtask is merged/);
     assert.deepEqual(t.emitted, [{ channel: "pi-gui:task-done", data: { sessionId: "lead-1" } }]);
   } finally {
     t.done();

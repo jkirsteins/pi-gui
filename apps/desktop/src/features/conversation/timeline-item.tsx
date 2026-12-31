@@ -1,4 +1,6 @@
-import { useMemo, useRef } from "react";
+import { createContext, useContext, useMemo, useRef } from "react";
+import { runningText } from "../../../contracts/client-core";
+import { DecisionEntry } from "./decision-entry";
 import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptMessage,
@@ -20,7 +22,7 @@ import {
   type AnnotationMarker,
   type OpenAnnotation,
 } from "./annotations/annotation-markers";
-import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
+import { parseAnnotatedPrompt } from "../../../contracts/annotation-prompt";
 import { SentAnnotations } from "./annotations/sent-annotations";
 import { QuestionRecord } from "./question-record";
 import { ExtensionCardItem, type RunExtensionAction } from "./extension-card";
@@ -30,6 +32,9 @@ import { ShellCard } from "./shell-card";
 import { MessageMarkdown } from "./message-markdown";
 import { senderThreadId } from "../../../contracts/thread-message";
 import { ThreadMessageRow } from "./thread-message-row";
+import { EventBox } from "./event-box";
+import { ToolEventBox } from "./tool-event-box";
+import { customEvent, toolEvent } from "./timeline-events";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
 import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
@@ -45,12 +50,13 @@ import {
 } from "../../ui/icons";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 
+/** Whether the shown thread's run is being stopped; a context, so it reaches the memoised rows. */
+export const StoppingContext = createContext(false);
+
 export function TimelineItem({
   item,
-  expandedToolCallIds,
-  onToggleToolCall,
-  expandedThreadMessageIds,
-  onToggleThreadMessage,
+  expandedIds,
+  onToggleExpanded,
   openableThreadIds,
   onOpenThread,
   onViewFileInDiff,
@@ -66,10 +72,8 @@ export function TimelineItem({
   onOpenAnnotation,
 }: {
   readonly item: DisplayTimelineItem;
-  readonly expandedToolCallIds?: ReadonlySet<string>;
-  readonly onToggleToolCall?: (callId: string) => void;
-  readonly expandedThreadMessageIds?: ReadonlySet<string>;
-  readonly onToggleThreadMessage?: (id: string) => void;
+  readonly expandedIds?: ReadonlySet<string>;
+  readonly onToggleExpanded?: (id: string) => void;
   readonly openableThreadIds?: ReadonlySet<string>;
   readonly onOpenThread?: (threadId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
@@ -84,6 +88,7 @@ export function TimelineItem({
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
 }) {
+  const expanded = expandedIds?.has(item.id) === true;
   switch (item.kind) {
     case "turn-marker":
       return <TimelineTurnMarkerItem item={item} />;
@@ -106,29 +111,71 @@ export function TimelineItem({
       );
     case "activity":
       return <TimelineActivityItem item={item} />;
-    case "tool":
+    case "tool": {
+      const event = toolEvent(item);
+      if (event) {
+        return (
+          <ToolEventBox
+            item={item}
+            event={event}
+            expanded={expanded}
+            onToggle={() => onToggleExpanded?.(item.id)}
+          />
+        );
+      }
       return (
         <TimelineToolCallItem
           item={item}
-          expanded={expandedToolCallIds?.has(item.callId) ?? false}
-          onToggle={onToggleToolCall}
+          expanded={expanded}
+          onToggle={onToggleExpanded}
           onViewFileInDiff={onViewFileInDiff}
         />
       );
+    }
     case "summary":
       return <TimelineSummaryItem item={item} />;
     case "custom": {
+      const event = customEvent(item);
+      if (!event) return <TimelineCustomMessage item={item} />;
+      const toggle = () => onToggleExpanded?.(item.id);
+      if (item.decision) {
+        return (
+          <DecisionEntry
+            decision={item.decision}
+            event={event}
+            expanded={expanded}
+            onToggle={toggle}
+          />
+        );
+      }
       const sender = item.threadMessage;
-      if (!sender) return <TimelineCustomMessage item={item} />;
+      if (sender) {
+        return (
+          <ThreadMessageRow
+            details={sender}
+            event={event}
+            text={item.text}
+            expanded={expanded}
+            onToggle={toggle}
+            canOpenThread={openableThreadIds?.has(senderThreadId(sender) ?? "") ?? false}
+            onOpenThread={onOpenThread}
+          />
+        );
+      }
       return (
-        <ThreadMessageRow
-          details={sender}
-          text={item.text}
-          expanded={expandedThreadMessageIds?.has(item.id) ?? false}
-          onToggle={() => onToggleThreadMessage?.(item.id)}
-          canOpenThread={openableThreadIds?.has(senderThreadId(sender) ?? "") ?? false}
-          onOpenThread={onOpenThread}
-        />
+        <EventBox
+          {...event}
+          expanded={expanded}
+          onToggle={toggle}
+          attributes={{
+            "data-testid": "timeline-custom-message",
+            "data-custom-type": item.customType,
+          }}
+        >
+          <div className="event-box__body">
+            <MessageMarkdown text={item.text} />
+          </div>
+        </EventBox>
       );
     }
     case "question":
@@ -234,7 +281,9 @@ function TimelineMessage({
               </div>
             ) : null}
             {annotated ? <SentAnnotations annotations={annotated.annotations} /> : null}
-            {annotated && !body.trim() ? null : <MessageMarkdown annotationRoot text={body} />}
+            {annotated && !body.trim() ? null : (
+              <MessageMarkdown annotationRoot pathImages text={body} />
+            )}
           </div>
         </div>
         {markers}
@@ -260,6 +309,7 @@ function TimelineMessage({
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
       <MessageMarkdown
         annotationRoot
+        pathImages
         onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
         text={item.text}
         workspacePath={workspacePath}
@@ -545,7 +595,7 @@ function TimelineTurnMarkerItem({ item }: { readonly item: TimelineTurnMarker })
 }
 
 function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator }) {
-  const label = useRunningLabel(item.startedAt);
+  const label = runningText(useContext(StoppingContext), useRunningLabel(item.startedAt));
   return (
     <div className="timeline-working" data-testid="timeline-working">
       <span className="timeline-working__label">{label}</span>

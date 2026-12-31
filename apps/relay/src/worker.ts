@@ -7,9 +7,24 @@ import {
   HEARTBEAT_CHECK_MS,
   HEARTBEAT_TIMEOUT_MS,
   MAX_FRAME_BYTES,
+  PHONE_IDLE_MS,
+  BADGE_BURST,
+  PUSH_BURST,
   RATE_BURST,
   RATE_PER_SECOND,
+  spendBadgeToken,
+  spendPushToken,
 } from "./limits.ts";
+import {
+  apnsSettings,
+  sendBadge,
+  sendPush,
+  validBadge,
+  validDone,
+  validPushToken,
+  validSealed,
+  validThread,
+} from "./push.ts";
 
 interface Client {
   role: "desktop" | "phone";
@@ -30,6 +45,11 @@ interface Client {
 interface RelayVars {
   RELAY_MODE?: string;
   APP_ATTEST_TEST_ROOT?: string;
+  APNS_KEY?: string;
+  APNS_KEY_ID?: string;
+  APNS_ENVIRONMENT?: string;
+  APNS_ORIGIN?: string;
+  PHONE_IDLE_MS?: string;
 }
 
 type PhoneRow = {
@@ -82,6 +102,11 @@ export default {
 
 export class Room extends DurableObject<Env> {
   private readonly buckets = new Map<string, { tokens: number; at: number }>();
+  // The room's push bucket, in memory like the message buckets: it refills when the object sleeps.
+  private readonly pushBucket = { tokens: PUSH_BURST, at: Date.now() };
+  // Pushes are answered in the order they came, one after another.
+  private readonly badgeBucket = { tokens: BADGE_BURST, at: Date.now() };
+  private pushChain: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -100,6 +125,51 @@ export class Room extends DurableObject<Env> {
     this.ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS phone (id INTEGER PRIMARY KEY CHECK (id = 1), phone TEXT NOT NULL, key TEXT NOT NULL, public_key BLOB, counter INTEGER NOT NULL)",
     );
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS seen (id INTEGER PRIMARY KEY CHECK (id = 1), phone TEXT NOT NULL, at INTEGER NOT NULL)",
+    );
+  }
+
+  private touch(phone: string): void {
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO seen VALUES (1, ?, ?)", phone, Date.now());
+  }
+
+  // A stored phone with no seen time of its own (an older relay stored it) counts as seen now.
+  private seenAt(row: PhoneRow): number {
+    const seen = this.ctx.storage.sql
+      .exec<{ phone: string; at: number }>("SELECT phone, at FROM seen WHERE id = 1")
+      .toArray()[0];
+    if (seen && seen.phone === row.phone) return seen.at;
+    this.touch(row.phone);
+    return Date.now();
+  }
+
+  private idleMs(): number {
+    const given = Number(this.vars.PHONE_IDLE_MS);
+    if (this.development && Number.isSafeInteger(given) && given > 0) return given;
+    return PHONE_IDLE_MS;
+  }
+
+  private forgetRow(row: PhoneRow): void {
+    this.buckets.delete(row.key);
+    this.ctx.storage.sql.exec("DELETE FROM phone WHERE id = 1");
+    this.ctx.storage.sql.exec("DELETE FROM seen WHERE id = 1");
+  }
+
+  private async expire(): Promise<void> {
+    if (!this.hasTable()) return;
+    this.ensureTable();
+    const row = this.row();
+    if (!row || this.seenAt(row) + this.idleMs() >= Date.now()) return;
+    if (
+      this.clients("phone").some(
+        (ws) => this.attachment(ws)?.proven && this.attachment(ws)?.phone === row.phone,
+      )
+    ) {
+      return;
+    }
+    this.forgetRow(row);
+    this.send(this.desktop(), JSON.stringify({ type: "known", known: null }));
   }
 
   private hasTable(): boolean {
@@ -150,6 +220,7 @@ export class Room extends DurableObject<Env> {
     const role = parts[4] as "desktop" | "phone";
     const phoneId = parts[5] ?? "";
     await this.sweep();
+    await this.expire();
     const pair = new WebSocketPair();
     const server = pair[1];
     if (role === "phone") {
@@ -214,6 +285,7 @@ export class Room extends DurableObject<Env> {
     }
     if (typeof message === "string") {
       if (client.role === "desktop") await this.control(ws, client, message);
+      else await this.phoneControl(ws, client, message);
       return;
     }
     this.send(client.role === "phone" ? this.desktop() : this.phone(), message);
@@ -393,6 +465,7 @@ export class Room extends DurableObject<Env> {
       await this.closeClient(ws, CLOSE.notPaired);
       return;
     }
+    this.touch(client.phone);
     ws.serializeAttachment({ ...this.attachment(ws)!, proven: true, device: proof.key, nonce: "" });
     if (liveClient && live) {
       await this.closeClient(
@@ -410,14 +483,56 @@ export class Room extends DurableObject<Env> {
     return proof.dev ? row.public_key === null : row.public_key !== null;
   }
 
+  private async phoneControl(ws: WebSocket, client: Client, text: string): Promise<void> {
+    let control: { type?: unknown };
+    try {
+      control = JSON.parse(text) as typeof control;
+    } catch {
+      return;
+    }
+    if (typeof control !== "object" || control === null || control.type !== "unpair") return;
+    const row = this.hasTable() ? this.row() : undefined;
+    if (row && row.phone === client.phone && row.key === client.device) {
+      this.forgetRow(row);
+      this.send(this.desktop(), JSON.stringify({ type: "known", known: null }));
+    }
+    await this.closeClient(ws, CLOSE.dropped);
+  }
+
   private async control(ws: WebSocket, client: Client, text: string): Promise<void> {
-    let control: { type?: unknown; phone?: unknown; ms?: unknown };
+    let control: {
+      type?: unknown;
+      phone?: unknown;
+      ms?: unknown;
+      token?: unknown;
+      thread?: unknown;
+      sealed?: unknown;
+      badge?: unknown;
+      done?: unknown;
+    };
     try {
       control = JSON.parse(text) as typeof control;
     } catch {
       return;
     }
     if (typeof control !== "object" || control === null) return;
+    await this.expire();
+    if (control.type === "push") {
+      const { token, thread, sealed, badge } = control;
+      this.pushChain = this.pushChain
+        .then(() => this.push(ws, token, thread, sealed, badge))
+        .catch(() => {});
+      await this.pushChain;
+      return;
+    }
+    if (control.type === "badge") {
+      const { token, badge, done } = control;
+      this.pushChain = this.pushChain
+        .then(() => this.silentPush(ws, token, badge, done))
+        .catch(() => {});
+      await this.pushChain;
+      return;
+    }
     const id = control.phone;
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(id)) return;
     if (control.type === "admit") {
@@ -433,12 +548,65 @@ export class Room extends DurableObject<Env> {
       }
       if (this.hasTable()) {
         const row = this.row();
-        if (row && row.phone === id) this.buckets.delete(row.key);
-        this.ctx.storage.sql.exec("DELETE FROM phone WHERE phone = ?", id);
+        if (row && row.phone === id) this.forgetRow(row);
       }
       const live = this.phone();
       if (live && this.attachment(live)!.phone === id) await this.closeClient(live, CLOSE.dropped);
     }
+  }
+
+  private async push(
+    ws: WebSocket,
+    token: unknown,
+    thread: unknown,
+    sealed: unknown,
+    badge: unknown,
+  ): Promise<void> {
+    const answer = (result: { status: number; reason?: string }) =>
+      this.send(ws, JSON.stringify({ type: "push-result", ...result }));
+    if (
+      !validPushToken(token) ||
+      !validThread(thread) ||
+      (sealed !== undefined && !validSealed(sealed)) ||
+      (badge !== undefined && !validBadge(badge))
+    ) {
+      answer({ status: 400, reason: "invalid" });
+      return;
+    }
+    if (!spendPushToken(this.pushBucket, Date.now())) {
+      answer({ status: 429, reason: "rate limited" });
+      return;
+    }
+    const settings = await apnsSettings(this.vars);
+    if (!settings) {
+      answer({ status: 503, reason: "not configured" });
+      return;
+    }
+    answer(await sendPush(settings, token, thread, sealed, badge));
+  }
+
+  private async silentPush(
+    ws: WebSocket,
+    token: unknown,
+    badge: unknown,
+    done: unknown,
+  ): Promise<void> {
+    const answer = (result: { status: number; reason?: string }) =>
+      this.send(ws, JSON.stringify({ type: "push-result", ...result }));
+    if (!validPushToken(token) || !validBadge(badge) || (done !== undefined && !validDone(done))) {
+      answer({ status: 400, reason: "invalid" });
+      return;
+    }
+    if (!spendBadgeToken(this.badgeBucket, Date.now())) {
+      answer({ status: 429, reason: "rate limited" });
+      return;
+    }
+    const settings = await apnsSettings(this.vars);
+    if (!settings) {
+      answer({ status: 503, reason: "not configured" });
+      return;
+    }
+    answer(await sendBadge(settings, token, badge, done));
   }
 
   private async authenticate(
@@ -470,7 +638,11 @@ export class Room extends DurableObject<Env> {
     const old = this.desktop(ws);
     ws.serializeAttachment({ ...this.attachment(ws)!, authed: true, nonce: "" });
     if (old) await this.closeClient(old, CLOSE.replaced);
-    this.send(ws, JSON.stringify({ type: "ready", phone: this.phone() !== undefined, version: 2 }));
+    const known = this.hasTable() ? (this.row()?.phone ?? null) : null;
+    this.send(
+      ws,
+      JSON.stringify({ type: "ready", phone: this.phone() !== undefined, known, version: 2 }),
+    );
     this.send(this.phone(), this.presence());
     await this.updateAlarm();
   }
@@ -488,6 +660,7 @@ export class Room extends DurableObject<Env> {
       this.send(this.phone(), this.presence());
     }
     if (client.role === "phone" && client.proven && !this.phone(ws)) {
+      if (this.hasTable() && this.row()?.phone === client.phone) this.touch(client.phone);
       this.send(this.desktop(), JSON.stringify({ type: "phone-left" }));
     }
     await this.updateAlarm();

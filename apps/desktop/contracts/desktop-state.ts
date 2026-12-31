@@ -1,4 +1,9 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
+import { applyTranscriptPatch } from "./client-core";
+import type { MergeQueueLaneView, MergeQueueMergedRecord } from "./merge-queue";
 import type { WorkflowView } from "./workflows";
+import type { LeadDecisionSettings } from "./lead-decisions";
+import type { WorkerRole } from "./task-threads";
 import type {
   ExtensionFlagValues,
   HostUiRequest,
@@ -18,6 +23,8 @@ export type { SessionRole, TimelineToolCall, TranscriptMessage } from "./timelin
 import type { TranscriptMessage } from "./timeline-types";
 import type { ScheduledTaskRecord } from "./scheduled-tasks";
 import type { ScriptRunRecord } from "./project-runs";
+import type { ProviderLimitStatus } from "./limit-status";
+import type { ThreadStartRecord } from "./thread-start";
 export type {
   CreateScheduledTaskInput,
   ScheduledTaskFilter,
@@ -29,7 +36,16 @@ export type {
 } from "./scheduled-tasks";
 
 export type AppView =
-  "threads" | "run" | "new-thread" | "scheduled" | "backlog" | "skills" | "extensions" | "settings";
+  | "threads"
+  | "run"
+  | "thread-start"
+  | "new-thread"
+  | "new-project"
+  | "scheduled"
+  | "backlog"
+  | "skills"
+  | "extensions"
+  | "settings";
 export type WorkspaceKind = "primary" | "worktree";
 export type WorktreeStatus = "ready" | "missing" | "error";
 export type NewThreadEnvironment = "local" | "worktree";
@@ -62,6 +78,7 @@ export function isThemePresetId(value: unknown): value is ThemePresetId {
 export type ComposerDraftSyncSource =
   | "state"
   | "selection"
+  | "pending-selection"
   | "persist"
   | "remote-persist"
   | "command"
@@ -81,6 +98,9 @@ export interface TurnSlotSettings {
   readonly resumeBelow: number;
   readonly resumeAfterSeconds: number;
   readonly loadFloor: number;
+  readonly diskPauseEnabled: boolean;
+  readonly diskLowGb: number;
+  readonly diskCriticalGb: number;
 }
 
 export const DEFAULT_TURN_SLOT_SETTINGS: TurnSlotSettings = {
@@ -91,6 +111,9 @@ export const DEFAULT_TURN_SLOT_SETTINGS: TurnSlotSettings = {
   resumeBelow: 1.5,
   resumeAfterSeconds: 60,
   loadFloor: 1,
+  diskPauseEnabled: true,
+  diskLowGb: 50,
+  diskCriticalGb: 10,
 };
 
 /** Returns the reason the settings cannot be saved, or undefined when they are valid. */
@@ -116,6 +139,19 @@ export function validateTurnSlotSettings(value: TurnSlotSettings): string | unde
   }
   if (!Number.isInteger(value.loadFloor) || value.loadFloor < 1 || value.loadFloor > 50) {
     return "Always allow at least must be a whole number from 1 to 50";
+  }
+  if (!Number.isInteger(value.diskLowGb) || value.diskLowGb < 1 || value.diskLowGb > 10000) {
+    return "Low disk space below must be a whole number of GB from 1 to 10000";
+  }
+  if (
+    !Number.isInteger(value.diskCriticalGb) ||
+    value.diskCriticalGb < 1 ||
+    value.diskCriticalGb > 10000
+  ) {
+    return "Disk almost full below must be a whole number of GB from 1 to 10000";
+  }
+  if (value.diskCriticalGb >= value.diskLowGb) {
+    return "Disk almost full below must be lower than Low disk space below";
   }
   return undefined;
 }
@@ -156,6 +192,22 @@ export interface QueuedComposerMessage {
   readonly updatedAt: string;
 }
 
+export interface TaskProgressView {
+  /** The full line, as in the task thread's status line. */
+  readonly line: string;
+  /** Short form without the stage, for the sidebar row. */
+  readonly short: string;
+  /** Short form with the stage, for the epic panel row. */
+  readonly stageShort: string;
+  /** The loop text; set only while the loop signal is on. */
+  readonly loop?: string;
+}
+
+export interface ThreadActivity {
+  readonly text: string;
+  readonly source: "output" | "summary";
+}
+
 export interface SessionRecord {
   readonly id: string;
   readonly title: string;
@@ -164,6 +216,8 @@ export interface SessionRecord {
   readonly lastViewedAt?: string;
   readonly lastInteractedAt?: string;
   readonly archivedAt?: string;
+  /** Set while the thread is being archived or waits for its run to end before it is archived. Thread lists leave it out. */
+  readonly archivePending?: true;
   /** Absent means unknown; empty means none. */
   readonly pullRequests?: readonly PullRequestRecord[];
   readonly preview: string;
@@ -176,10 +230,18 @@ export interface SessionRecord {
   /** Set while the pi runtime process of the thread's family is not ready; see RuntimeStatus. */
   readonly runtimeStatus?: RuntimeStatus;
   /** Set while an agent start for this thread waits at the turn gate. */
-  readonly turnWait?: "slot" | "load";
+  readonly turnWait?: "slot" | "load" | "disk-low" | "disk-critical";
+  /** Set on a lead thread whose task has facts to show. */
+  readonly taskProgress?: TaskProgressView;
+  /** One-line "what the agent is doing" text for the sidebar; not saved. */
+  readonly activity?: ThreadActivity;
+  /** Set on the lead of a task that the silence watch reports as stalled. */
+  readonly stalled?: true;
   /** Set on a thread of a pausing or paused tree; `root` names the top-level thread, on any other. */
   readonly pause?: {
     readonly state: "pausing" | "paused";
+    /** Set only for a tree the disk pause paused; "disk-cleared" once the level is no longer critical. */
+    readonly cause?: "disk" | "disk-cleared";
     readonly root?: {
       readonly workspaceId: string;
       readonly sessionId: string;
@@ -188,6 +250,8 @@ export interface SessionRecord {
   };
   /** Set on a top-level thread whose tree has running work and is not paused: Pause shows. */
   readonly pauseAvailable?: true;
+  /** Set on a thread that is not top-level (`isTopLevel` in thread-pause/pause-tree.ts): no Stop. */
+  readonly subThread?: true;
 }
 
 /**
@@ -282,7 +346,12 @@ export interface OrchestrationChildThread {
    * Set while the parent is owed a notice for a run it started in this child. `runSeen` turns
    * true once the child is seen running, so a stale idle event is not read as the run's end.
    */
-  readonly noticeDue?: { readonly requestedAt: string; readonly runSeen: boolean };
+  readonly noticeDue?: {
+    /** The parent request this marker belongs to; a newer request gets a new id. */
+    readonly id: string;
+    readonly requestedAt: string;
+    readonly runSeen: boolean;
+  };
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -299,12 +368,15 @@ export interface ChildThreadLink {
   readonly childSessionId: string;
   readonly title: string;
   readonly status: OrchestrationChildThreadStatus;
+  /** Set only for a child whose brief names a worker role; main fills it. */
+  readonly role?: WorkerRole;
 }
 
 /** Derives the links, returning `previous` when nothing the window draws has changed. */
 export function childThreadLinksOf(
   children: readonly OrchestrationChildThread[],
-  previous: readonly ChildThreadLink[] = [],
+  previous: readonly ChildThreadLink[],
+  roleOf: (child: OrchestrationChildThread) => WorkerRole | undefined,
 ): readonly ChildThreadLink[] {
   const same =
     children.length === previous.length &&
@@ -317,19 +389,24 @@ export function childThreadLinksOf(
         link.childWorkspaceId === child.childWorkspaceId &&
         link.childSessionId === child.childSessionId &&
         link.title === child.title &&
-        link.status === child.status
+        link.status === child.status &&
+        link.role === roleOf(child)
       );
     });
   if (same) return previous;
-  return children.map((child) => ({
-    id: child.id,
-    parentWorkspaceId: child.parentWorkspaceId,
-    parentSessionId: child.parentSessionId,
-    childWorkspaceId: child.childWorkspaceId,
-    childSessionId: child.childSessionId,
-    title: child.title,
-    status: child.status,
-  }));
+  return children.map((child) => {
+    const role = roleOf(child);
+    return {
+      id: child.id,
+      parentWorkspaceId: child.parentWorkspaceId,
+      parentSessionId: child.parentSessionId,
+      childWorkspaceId: child.childWorkspaceId,
+      childSessionId: child.childSessionId,
+      title: child.title,
+      status: child.status,
+      ...(role ? { role } : {}),
+    };
+  });
 }
 
 export interface SendChildThreadFollowUpInput {
@@ -407,23 +484,7 @@ export function applySelectedTranscriptPatch(
   record: SelectedTranscriptRecord | null,
   patch: SelectedTranscriptPatch,
 ): SelectedTranscriptRecord | undefined {
-  if (
-    !record ||
-    record.workspaceId !== patch.workspaceId ||
-    record.sessionId !== patch.sessionId ||
-    record.transcript.length !== patch.baseLength ||
-    patch.start + patch.deleteCount > patch.baseLength
-  ) {
-    return undefined;
-  }
-  return {
-    ...record,
-    transcript: [
-      ...record.transcript.slice(0, patch.start),
-      ...patch.rows,
-      ...record.transcript.slice(patch.start + patch.deleteCount),
-    ],
-  };
+  return applyTranscriptPatch(record, patch);
 }
 
 export interface WorktreeRecord {
@@ -503,15 +564,26 @@ export interface WorkspaceRecord {
   readonly isGitRepository: boolean;
   /** The folder has `openspec/config.yaml`, so its worktree threads can run under the task lifecycle. */
   readonly usesOpenSpec: boolean;
+  /** A linked worktree whose threads run no lifecycle. */
+  readonly freeform?: true;
   readonly rootWorkspaceId?: string;
   readonly branchName?: string;
+  /** The worktree was removed after its owner thread was archived; its threads are read-only. */
+  readonly worktreeRemoved?: true;
+  /** Counts changes of the lifecycle task state file of this folder; readers refresh on it. */
+  readonly taskStateRevision?: number;
   readonly sessions: readonly SessionRecord[];
 }
 
-export interface CreateWorktreeInput {
-  readonly workspaceId: string;
-  readonly fromSessionWorkspaceId?: string;
-  readonly fromSessionId?: string;
+export interface NewProjectTarget {
+  readonly path: string;
+  readonly blocked: boolean;
+}
+
+export interface CreateProjectInput {
+  readonly baseFolder: string;
+  readonly name: string;
+  readonly description: string;
 }
 
 export type StartThreadInput = {
@@ -521,6 +593,8 @@ export type StartThreadInput = {
   readonly attachments?: readonly ComposerAttachment[];
   readonly provider?: string;
   readonly modelId?: string;
+  /** The picked billing type; unset leaves the default rule to the first send. */
+  readonly billing?: BillingType;
   readonly thinkingLevel?: string;
   /**
    * The flag values chosen for this thread, `false` and empty strings included so
@@ -528,6 +602,8 @@ export type StartThreadInput = {
    * the flags the workspace's extensions registered before pi sees them.
    */
   readonly extensionFlags?: ExtensionFlagValues;
+  /** Marks the new worktree Freeform, so its threads run no lifecycle. */
+  readonly freeform?: boolean;
 };
 
 export type ForkThreadPosition = "before" | "at" | "after";
@@ -604,6 +680,17 @@ export interface PhonePairingCode {
   readonly id: string;
 }
 
+/** One server a thread's run waits for on its MCP card. */
+export interface DesktopMcpWait {
+  /** `mcp-wait:<uuid>`, made when the thread starts to wait for this server. */
+  readonly id: string;
+  readonly server: string;
+  readonly state: "needs-sign-in" | "starting" | "sign-in-open" | "on-mac" | "failed" | "checking";
+  readonly error?: string;
+  /** Only in state `sign-in-open`. */
+  readonly signIn?: { readonly url: string; readonly redirect: string };
+}
+
 export interface DesktopAppState {
   readonly workspaces: readonly WorkspaceRecord[];
   readonly worktreesByWorkspace: Readonly<Record<string, readonly WorktreeRecord[]>>;
@@ -616,6 +703,12 @@ export interface DesktopAppState {
   readonly composerAttachments: readonly ComposerAttachment[];
   readonly queuedComposerMessages: readonly QueuedComposerMessage[];
   readonly editingQueuedMessageId?: string;
+  /** The last edit of the selected thread that a delivery overtook. */
+  readonly overtakenQueuedEdit?: {
+    readonly messageId: string;
+    readonly queuedText: string;
+    readonly earlierDraft: string;
+  };
   readonly runtimeByWorkspace: Readonly<Record<string, RuntimeSnapshot>>;
   readonly sessionCommandsBySession: Readonly<Record<string, readonly RuntimeCommandRecord[]>>;
   /** Context, cache and usage for open sessions; absent until pi reports it. */
@@ -639,13 +732,29 @@ export interface DesktopAppState {
   readonly scriptRuns: readonly ScriptRunRecord[];
   /** The run the run view shows; empty when none. */
   readonly selectedRunId: string;
+  /** Threads being set up, newest first. In memory only. */
+  readonly threadStarts: readonly ThreadStartRecord[];
+  /** The starting thread the thread-start view shows; empty when none. */
+  readonly selectedStartId: string;
   readonly workflows: readonly WorkflowView[];
+  /** The local merge queue, one lane per repository and base branch. */
+  readonly mergeQueue: readonly MergeQueueLaneView[];
+  /** The last merges that went through the merge queue, newest first. */
+  readonly mergeQueueMerged: readonly MergeQueueMergedRecord[];
+  /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
+  readonly worktreeTotals: { readonly created: number; readonly removed: number };
   readonly notificationPreferences: NotificationPreferences;
+  /** App-wide provider limit status, in memory only. */
+  readonly providerLimits: readonly ProviderLimitStatus[];
   readonly turnSlotSettings: TurnSlotSettings;
   readonly integratedTerminalShell: string;
+  /** Base folder of the last project made with New project; empty before the first. */
+  readonly newProjectBaseFolder: string;
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
   readonly lastInteractedAtBySession: Readonly<Record<string, string>>;
   readonly pinnedAtBySession: Readonly<Record<string, string>>;
+  /** The MCP servers each thread's run waits for; a thread that waits for none has no key. */
+  readonly mcpWaitsBySession: Readonly<Record<string, readonly DesktopMcpWait[]>>;
   readonly pinnedSessionOrder: readonly string[];
   readonly workspaceOrder: readonly string[];
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
@@ -657,6 +766,10 @@ export interface DesktopAppState {
   /** Folder groups the user collapsed in the sidebar, by workspace id. */
   readonly collapsedWorkspaceIds: readonly string[];
   readonly enableTransparency: boolean;
+  /** Quick answers on sidebar rows and phone notifications. Experimental, off by default. */
+  readonly quickAnswers: boolean;
+  /** Lead decision defaults per project and pins per thread; see `resolveDecisions`. */
+  readonly leadDecisions: LeadDecisionSettings;
   /** Set only on macOS, where Settings shows the Phone access row. */
   readonly phoneAccess?: PhoneAccessState;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
@@ -668,12 +781,20 @@ export interface DesktopAppState {
   readonly pauseAllAvailable: boolean;
   /** Set while quit waits for running threads to finish their step. */
   readonly quitWait?: { readonly threads: number };
+  /** Set only while the disk level is low or critical. */
+  readonly diskSpace?: {
+    readonly level: "low" | "critical";
+    readonly freeBytes: number;
+    readonly resumeAtGb: number;
+  };
   readonly revision: number;
   readonly lastError?: string;
   /** True only in the window whose own request reported lastError; that window's action helper shows it inline. */
   readonly lastErrorShownInline?: boolean;
   /** Set only on the answer to the request whose own work failed; never stored or pushed. */
   readonly actionError?: string;
+  /** Set only on the answer to a composer send whose message was not taken; never stored or pushed. */
+  readonly sendError?: string;
 }
 
 export interface CreateSessionInput {
@@ -710,16 +831,24 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     scheduledTasks: [],
     scriptRuns: [],
     selectedRunId: "",
+    threadStarts: [],
+    selectedStartId: "",
     workflows: [],
+    mergeQueue: [],
+    mergeQueueMerged: [],
+    worktreeTotals: { created: 0, removed: 0 },
     notificationPreferences: {
       backgroundFailure: true,
       attentionNeeded: true,
     },
+    providerLimits: [],
     turnSlotSettings: DEFAULT_TURN_SLOT_SETTINGS,
     integratedTerminalShell: "",
+    newProjectBaseFolder: "",
     lastViewedAtBySession: {},
     lastInteractedAtBySession: {},
     pinnedAtBySession: {},
+    mcpWaitsBySession: {},
     pinnedSessionOrder: [],
     workspaceOrder: [],
     modelSettingsScopeMode: "app-global",
@@ -732,6 +861,8 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     threadGrouping: "time",
     collapsedWorkspaceIds: [],
     enableTransparency: false,
+    quickAnswers: false,
+    leadDecisions: { defaultsByWorkspace: {}, pinsBySession: {} },
     pausedThreadCount: 0,
     pauseAllAvailable: false,
     startupDiagnostics: [],
@@ -748,6 +879,7 @@ export interface DesktopAppViewState {
   readonly selectedSessionId?: string;
   readonly activeView?: AppView;
   readonly selectedRunId?: string;
+  readonly selectedStartId?: string;
   readonly sidebarCollapsed?: boolean;
 }
 

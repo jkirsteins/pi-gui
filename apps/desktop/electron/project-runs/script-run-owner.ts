@@ -218,7 +218,7 @@ export class ScriptRunOwner {
     await writeFile(this.logPath(id), "");
     if (this.closing) {
       await unlink(this.logPath(id)).catch(() => undefined);
-      throw new Error("pi-gui is quitting");
+      throw new Error("The app is quitting");
     }
     const record: ScriptRunRecord = {
       id,

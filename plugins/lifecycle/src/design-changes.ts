@@ -10,9 +10,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { specOutline, type BadgeTone, type DesignOutline, type DesignTab } from "./ask.ts";
+import {
+  designSummary,
+  specOutline,
+  type BadgeTone,
+  type DesignOutline,
+  type DesignTab,
+} from "./ask.ts";
 import { changeDir } from "./gates.ts";
-import { reviewBar, specFiles } from "./spec.ts";
+import { checksSection, reviewBar, specFiles } from "./spec.ts";
 import { taskDir } from "./state.ts";
 
 type Kind = "Added" | "Removed" | "Changed";
@@ -41,7 +47,7 @@ export function approvedCopyDir(root: string, change: string): string {
   return join(taskDir(root), "approved", change);
 }
 
-/** The contract files of the change by path under the change folder: each spec, and the review bar as design.md. */
+/** The contract files of the change by path under the change folder: each spec, the review bar as design.md and the scenario checks as tasks.md. */
 export function readContractTexts(root: string, change: string): Map<string, string> {
   const dir = changeDir(root, change);
   const specsDir = join(dir, "specs");
@@ -52,6 +58,8 @@ export function readContractTexts(root: string, change: string): Map<string, str
   );
   const bar = reviewBar(dir);
   if (bar !== undefined) texts.set("design.md", `## Review bar\n\n${bar}\n`);
+  const checks = checksSection(dir);
+  if (checks !== undefined) texts.set("tasks.md", `## Scenario checks\n\n${checks}\n`);
   return texts;
 }
 
@@ -123,6 +131,11 @@ export function snapshotChange(root: string, change: string): string {
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 const same = (a: string, b: string) => squash(a) === squash(b);
+const CHECK_LINE = /^- \*\*Check:\*\* /;
+const checkLines = (text: string) => text.split("\n").filter((line) => CHECK_LINE.test(line));
+/** Like same, but check lines must match exactly: whitespace inside a command can change its result. */
+const sameText = (a: string, b: string) =>
+  same(a, b) && checkLines(a).join("\n") === checkLines(b).join("\n");
 
 function diffBlock(oldText: string, newText: string, indent = ""): string {
   const a = oldText.split("\n");
@@ -137,7 +150,7 @@ function diffBlock(oldText: string, newText: string, indent = ""): string {
   );
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--)
-      lcs[i]![j] = same(a[i]!, b[j]!)
+      lcs[i]![j] = sameText(a[i]!, b[j]!)
         ? lcs[i + 1]![j + 1]! + 1
         : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
   const body: string[] = [];
@@ -151,7 +164,7 @@ function diffBlock(oldText: string, newText: string, indent = ""): string {
     added = [];
   };
   while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && same(a[i]!, b[j]!)) {
+    if (i < a.length && j < b.length && sameText(a[i]!, b[j]!)) {
       flush();
       body.push(` ${b[j]}`);
       i++;
@@ -231,7 +244,7 @@ function compare(approvedDir: string, current: string): Compared {
       const changed: Change[] = [];
       for (const [scenario, was] of scenarios.current) {
         if (!was) changed.push(whole("Added")(scenario));
-        else if (!same(was.markdown, scenario.markdown))
+        else if (!sameText(was.markdown, scenario.markdown))
           changed.push({
             kind: "Changed",
             title: scenario.title,
@@ -354,7 +367,6 @@ export function designChanges(
   change: string,
   reason: string | undefined,
   current: string = changeDir(root, change),
-  summary = "",
 ): { message: string; tab: DesignTab } | undefined {
   const approved = approvedCopyDir(root, change);
   if (!existsSync(join(approved, "specs"))) return undefined;
@@ -387,7 +399,7 @@ export function designChanges(
       : []),
   ];
   return {
-    message: summary ? `${head}\n\n${summary}` : head,
+    message: `${head}\n\n${designSummary(current, change)}`,
     tab: {
       label: "Changes",
       markdown: head,

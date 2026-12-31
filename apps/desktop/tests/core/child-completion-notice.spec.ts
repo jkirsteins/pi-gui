@@ -54,6 +54,11 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
+const startsWithChild = (request: ScriptedChatRequest) =>
+  firstUser(request)
+    .replace(/^Role:[^\n]*\n/, "")
+    .startsWith(CHILD);
+
 /** Child requests carry a brief that starts with CHILD:; everything else is the parent. */
 async function startModelServer(handlers: {
   readonly child: (request: ScriptedChatRequest) => Reply;
@@ -61,7 +66,7 @@ async function startModelServer(handlers: {
 }) {
   return startScriptedOpenAiServer((request) => {
     if (!request.toolNames.includes("send_message_to_thread")) return { text: "Thread title" };
-    if (firstUser(request).startsWith(CHILD)) return handlers.child(request);
+    if (startsWithChild(request)) return handlers.child(request);
     const scripted = handlers.parent?.(request);
     if (scripted) return scripted;
     return { text: bodyOf(lastUser(request)).startsWith(NOTICE) ? "Noted." : "ok" };
@@ -268,7 +273,7 @@ test("a follow-up run the parent started gets its own notice", async () => {
   });
   const rig = await startRig(server);
   try {
-    await createChild(rig, `${CHILD} follow-up 3K`);
+    await createChild(rig, `Role: implementer | Task: t\n${CHILD} follow-up 3K`);
     await expectOneNoticeWith(rig, "First 3K");
     const child = await theChild(rig);
     await messageChild(rig, child, "Round two, please.");
@@ -324,7 +329,7 @@ test("a scheduled run in the worker sends no notice", async () => {
   });
   const rig = await startRig(server);
   try {
-    await createChild(rig, `${CHILD} scheduled run 8V`);
+    await createChild(rig, `Role: implementer | Task: t\n${CHILD} scheduled run 8V`);
     await expectOneNoticeWith(rig, "First 8V");
     await expect.poll(() => parentText(rig)).toContain("Noted.");
     const child = await theChild(rig);
@@ -343,8 +348,7 @@ test("a scheduled run in the worker sends no notice", async () => {
     await expect
       .poll(() =>
         server.requests.some(
-          (request) =>
-            firstUser(request).startsWith(CHILD) && lastUser(request).includes("Scheduled wake 8V"),
+          (request) => startsWithChild(request) && lastUser(request).includes("Scheduled wake 8V"),
         ),
       )
       .toBe(true);
@@ -378,9 +382,7 @@ test("a worker that reports gets no extra notice", async () => {
     await expect.poll(() => childStatus(rig, child), { timeout: 30_000 }).toBe("idle");
     await expect
       .poll(() =>
-        server.requests.some(
-          (request) => firstUser(request).startsWith(CHILD) && endsWithToolResult(request),
-        ),
+        server.requests.some((request) => startsWithChild(request) && endsWithToolResult(request)),
       )
       .toBe(true);
     await rig.window.waitForTimeout(5_000);
@@ -464,8 +466,9 @@ test("a stopped worker run is reported as stopped", async () => {
     await createChild(rig, `${CHILD} stop 1S`);
     await expect.poll(() => server.pendingRequestCount()).toBeGreaterThan(0);
     const child = await theChild(rig);
-    await select(rig, childRef(child));
-    await rig.window.getByRole("button", { name: "Stop run" }).click();
+    await rig.window.evaluate(async (childThreadId) => {
+      await globalThis.window.piApp?.setChildSupervisionLoop({ childThreadId, gate: "stop" });
+    }, child.id);
     await expectOneNoticeWith(rig, "Status: stopped");
   } finally {
     await rig.close();

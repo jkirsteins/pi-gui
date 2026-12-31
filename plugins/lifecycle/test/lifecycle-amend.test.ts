@@ -4,18 +4,15 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { approvedPlanPath } from "../src/amend.ts";
 import { designChanges, approvedCopyDir } from "../src/design-changes.ts";
 import { folderFingerprint, specFingerprint } from "../src/gates.ts";
 import { readLedger } from "../src/ledger.ts";
 import { checksPath, writeState, type TaskState } from "../src/state.ts";
-import { goodPlan, harness, PASS, type Options } from "./support/harness.ts";
+import { splitChecks } from "./support/scenario-checks.ts";
+import { harness, PASS, type Options } from "./support/harness.ts";
 
 const REPLACED = "Replaced";
 const scenario = (name: string, when: string, check: string) =>
-  `#### Scenario: ${name}\n\n- **WHEN** ${when}\n- **THEN** it works\n- **Verified by:** \`${check}\`\n- **Takes:** about 1 s\n`;
-
-const bare = (name: string, when: string, check: string) =>
   `#### Scenario: ${name}\n\n- **WHEN** ${when}\n- **THEN** it works\n- **Verified by:** \`${check}\`\n`;
 
 const spec = (...scenarios: string[]) =>
@@ -23,6 +20,15 @@ const spec = (...scenarios: string[]) =>
 
 const PROPOSAL = "## Why\n\nGreet people.\n\n## What Changes\n\n- Greeting\n";
 const SPEC_PATH = "openspec/changes/greeting/specs/greeting/spec.md";
+const TASKS_PATH = "openspec/changes/greeting/tasks.md";
+
+const specFiles = (text: string): Record<string, string> => {
+  const split = splitChecks({ greeting: text });
+  return { [SPEC_PATH]: split.specs.greeting!, [TASKS_PATH]: split.tasks };
+};
+const writeSpec = (h: { write: (rel: string, text: string) => void }, text: string) => {
+  for (const [rel, content] of Object.entries(specFiles(text))) h.write(rel, content);
+};
 
 const FAIL_AMENDMENT = JSON.stringify({
   pass: false,
@@ -44,7 +50,7 @@ async function approved(
     state: { stage: "design", taskName: "Greeting", change: "greeting" },
     files: {
       "openspec/changes/greeting/proposal.md": PROPOSAL,
-      [SPEC_PATH]: spec(...scenarios),
+      ...specFiles(spec(...scenarios)),
     },
     confirm: (title, message) => {
       const next = answers.shift() ?? true;
@@ -75,7 +81,7 @@ test("an amendment runs only the checks of added and changed scenarios and asks 
   const edited = spec(
     scenario("Hello on arrival", "a guest arrives", "test -f reworded"),
     scenario("Nod on entry", "a guest enters", "exit 1"),
-    bare("Wave on return", "a guest returns", "test -f added"),
+    scenario("Wave on return", "a guest returns", "test -f added"),
   );
   const checkSeen: number[] = [];
   let tamper = false;
@@ -100,7 +106,7 @@ test("an amendment runs only the checks of added and changed scenarios and asks 
   const reason = "The greeting changed after review";
   const before = h.state()!;
   const copyBefore = copyFp(h.root);
-  h.write(SPEC_PATH, edited);
+  writeSpec(h, edited);
   const expected = designChanges(h.root, "greeting", reason)!.tab;
   const askedBefore = h.asked.length;
   const validatedFirst = calls(h.openspecCalls()).length;
@@ -137,8 +143,8 @@ test("an amendment runs only the checks of added and changed scenarios and asks 
     assert.deepEqual((card.options as { tabs: unknown }).tabs, [expected]);
     assert.equal(card.message, expected.markdown);
     assert.ok(card.message.startsWith(`**Why it changes**\n\n${reason}`));
-    assert.match(card.message, /^\s*-- \*\*Verified by:\*\* `true`/m);
-    assert.match(card.message, /^\s*\+- \*\*Verified by:\*\* `test -f reworded`/m);
+    assert.match(card.message, /^\s*-- \*\*Check:\*\* `true`/m);
+    assert.match(card.message, /^\s*\+- \*\*Check:\*\* `test -f reworded`/m);
     assert.match(card.message, /Added scenario: Wave on return/);
     assert.match(card.message, /Removed scenario: Goodbye on leaving/);
     assert.doesNotMatch(card.message, /Nod on entry/);
@@ -172,8 +178,8 @@ test("a spec edited while the amendment card is open is not approved", async () 
   });
   const before = h.state()!;
   const copyBefore = copyFp(h.root);
-  h.write(
-    SPEC_PATH,
+  writeSpec(
+    h,
     spec(scenario("Hello on arrival", "a guest arrives", "true")).replace(
       "a guest arrives",
       "a guest comes",
@@ -192,8 +198,8 @@ test("a failed amendment check shows no card and gives the lead its findings", a
     amendment: FAIL_AMENDMENT,
   });
   const before = h.state()!;
-  h.write(
-    SPEC_PATH,
+  writeSpec(
+    h,
     spec(
       scenario("Hello on arrival", "a guest arrives", "true"),
       scenario("Wave on return", "a guest returns", "touch ran.txt"),
@@ -211,6 +217,8 @@ test("a failed amendment check shows no card and gives the lead its findings", a
   const prompt = h.prompts.at(-1)!;
   assert.ok(prompt.includes("Greet people."));
   assert.ok(prompt.includes("Hello on arrival"));
+  assert.ok(prompt.includes("approved/tasks.md"));
+  assert.ok(prompt.includes("- Hello on arrival: `true`"));
   assert.ok(prompt.includes("Wave on return"));
   assert.ok(prompt.includes("serves something proposal.md says will change"));
   assert.ok(prompt.includes("with a weaker check"));
@@ -229,7 +237,7 @@ test("an amendment is refused for another role, another stage, or a missing or e
   assert.equal(designer.prompts.length, 0);
 
   const h = await approved(scenarios);
-  h.write(SPEC_PATH, spec(...scenarios, scenario("Wave on return", "a guest returns", "true")));
+  writeSpec(h, spec(...scenarios, scenario("Wave on return", "a guest returns", "true")));
   const asked = h.asked.length;
   const prompts = h.prompts.length;
   const expectUnchanged = (state: TaskState | undefined) => {
@@ -261,55 +269,6 @@ test("an amendment is refused for another role, another stage, or a missing or e
   expectUnchanged(atReview);
 });
 
-test("a Plan task amendment shows only the plan diff", async () => {
-  const answers = [true, false, true];
-  let refuse = true;
-  const h = harness({
-    state: { stage: "design", taskName: "Fix flaky tests", kind: "plan" },
-    plan: goodPlan(),
-    confirm: () => {
-      if (refuse) {
-        refuse = false;
-        writeState(h.root, { ...h.state()!, stage: "build" });
-        return true;
-      }
-      return answers.shift() ?? true;
-    },
-  });
-  assert.match(
-    await h.call("set_stage", { stage: "build" }),
-    /The task changed while this call was running/,
-  );
-  assert.ok(!existsSync(approvedPlanPath(h.root)));
-  writeState(h.root, { ...h.state()!, stage: "design" });
-  assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
-  writeState(h.root, { ...h.state()!, stage: "review" });
-  const planFile = join(h.root, ".pi-gui/bundled-plugins/lifecycle/plan.md");
-  writeFileSync(
-    planFile,
-    `${readFileSync(planFile, "utf8").replace("Parallelise the slow files.", "Split the slow files into shards.")}\n## Review fix round 1\n\n- [ ] RF1.1 Fix the retry.\n`,
-  );
-  const prompts = h.prompts.length;
-  const declined = await h.call("amend_contract", { reason: "Shard the files" });
-  assert.match(declined, /did not approve/);
-  assert.equal(h.state()!.stage, "review");
-  await h.call("amend_contract", { reason: "Shard the files" });
-  const again = await h.call("amend_contract", { reason: "Shard the files" });
-  assert.match(again, /nothing to amend/i);
-
-  assert.equal(h.asked.length, 4);
-  for (const card of h.asked.slice(2)) {
-    assert.equal(card.title, "Approve plan change: Fix flaky tests?");
-    assert.ok(card.message.includes("Shard the files"));
-    assert.ok(card.message.includes("-Parallelise the slow files."));
-    assert.ok(card.message.includes("+Split the slow files into shards."));
-    assert.ok(!card.message.includes("The unit suite takes too long."));
-    assert.ok(!card.message.includes("Review fix round"));
-  }
-  assert.equal(h.prompts.length, prompts);
-  assert.equal(h.state()!.stage, "review");
-});
-
 test("an amendment that changes only the review bar shows its diff and records it", async () => {
   const h = await approved([scenario("Hello on arrival", "a guest arrives", "true")]);
   assert.equal(copyFp(h.root), h.state()!.approvedSpec);
@@ -326,47 +285,4 @@ test("an amendment that changes only the review bar shows its diff and records i
   assert.equal(h.state()!.approvedSpec, specFingerprint(h.root, "greeting"));
   assert.equal(copyFp(h.root), h.state()!.approvedSpec);
   assert.equal(h.state()!.stage, "review");
-});
-
-test("a Plan task amendment card carries the plan change as a Changes tab", async () => {
-  const h = harness({
-    state: { stage: "design", taskName: "Fix flaky tests", kind: "plan" },
-    plan: goodPlan(),
-  });
-  assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
-  writeState(h.root, { ...h.state()!, stage: "review" });
-  const planFile = join(h.root, ".pi-gui/bundled-plugins/lifecycle/plan.md");
-  writeFileSync(
-    planFile,
-    `${readFileSync(planFile, "utf8").replace("Parallelise the slow files.", "Split the slow files into shards.")}\n## Review fix round 1\n\n- [ ] RF1.1 Fix the retry.\n`,
-  );
-  await h.call("amend_contract", { reason: "Shard the files" });
-  const card = h.asked.at(-1)!;
-  type Group = {
-    title: string;
-    markdown: string;
-    change?: { before: string; after: string };
-    items: unknown[];
-  };
-  const tabs = (
-    card.options as { tabs: { label: string; markdown: string; outline: { groups: Group[] } }[] }
-  ).tabs;
-  assert.equal(tabs.length, 1);
-  assert.equal(tabs[0]!.label, "Changes");
-  assert.equal(tabs[0]!.markdown, card.message);
-  const [why, plan] = tabs[0]!.outline.groups;
-  assert.equal(tabs[0]!.outline.groups.length, 2);
-  assert.equal(why!.title, "Why it changes");
-  assert.equal(why!.markdown, "Shard the files");
-  assert.deepEqual(why!.items, []);
-  assert.equal(plan!.title, "Plan");
-  assert.deepEqual(plan!.items, []);
-  assert.match(plan!.markdown, /^`{3,}diff\n/);
-  assert.ok(plan!.markdown.split("\n").includes("-Parallelise the slow files."));
-  assert.ok(plan!.markdown.split("\n").includes("+Split the slow files into shards."));
-  assert.equal(plan!.change!.before, goodPlan());
-  assert.equal(
-    plan!.change!.after,
-    goodPlan().replace("Parallelise the slow files.", "Split the slow files into shards."),
-  );
 });

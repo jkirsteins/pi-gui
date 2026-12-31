@@ -69,7 +69,6 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
       status: options.status,
       ...(options.archived ? { archivedAt: "2026-09-21T00:00:00.000Z" } : {}),
     }),
-    mcpSendBlock: () => undefined,
     hasPendingQuestion: () => false,
     pendingDialog: (_ref: SessionRef, requestId: string) =>
       requestId === "r"
@@ -83,6 +82,9 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     passTurnGate: () => Promise.resolve(),
     waitForStartingPrompt: () => Promise.resolve(),
     isThreadPaused: () => false,
+    isStoppedForBilling: () => false,
+    hasRestoredCard: () => false,
+    diskLevel: () => "normal" as const,
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,
@@ -90,6 +92,7 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
     closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
     recordUserMessageRecency: () => true,
     publishSelectedTranscriptFor: () => undefined,
     publishComposerAttachments: () => undefined,
@@ -152,6 +155,7 @@ test("idle card text is sent to the driver as literal", async () => {
   expect(calls.find((call) => call.kind === "respond")?.response).toEqual({
     requestId: "r",
     cancelled: true,
+    replied: true,
   });
   const sends = calls.filter((call) => call.kind === "send");
   expect(sends).toHaveLength(1);

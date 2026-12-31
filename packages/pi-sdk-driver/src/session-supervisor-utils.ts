@@ -1,8 +1,14 @@
 import { basename } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { messageIdOf } from "./compat/pi-message-id.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import {
   SENT_FROM_CUSTOM_TYPE,
+  DECISION_CUSTOM_TYPE,
+  cardLinkOf,
+  decisionTypeOf,
   THREAD_MESSAGE_CUSTOM_TYPE,
+  readDecisionDetails,
   readThreadMessageDetails,
 } from "@pi-gui/session-driver";
 import {
@@ -423,13 +429,18 @@ type DisplaySource =
     }
   | { readonly kind: "question"; readonly entry: CustomEntry };
 
+const agentMark = (value: { readonly byAgent?: unknown }) =>
+  value.byAgent === true ? { byAgent: true as const } : {};
+
 /** How a question ended, from the response the host sent. */
 export function questionOutcome(response: HostUiResponse): QuestionRecordOutcome {
-  if ("value" in response) return { type: "picked", option: response.value };
+  if ("value" in response) {
+    return { type: "picked", option: response.value, ...agentMark(response) };
+  }
   if ("confirmed" in response) {
     return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
   }
-  return { type: "closed" };
+  return response.replied ? { type: "replied" } : { type: "closed" };
 }
 
 export function isQuestionRecordEntry(entry: { readonly type: string }): entry is CustomEntry {
@@ -440,12 +451,19 @@ export function isQuestionRecordEntry(entry: { readonly type: string }): entry i
 }
 
 /** Rebuilds a saved question from its known fields only. */
-function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | undefined {
+export function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | undefined {
   if (!isRecord(value) || typeof value.title !== "string") return undefined;
   if (value.kind === "select") {
     const { options } = value;
     return Array.isArray(options) && options.every((option) => typeof option === "string")
-      ? { kind: "select", title: value.title, options: [...(options as string[])] }
+      ? {
+          kind: "select",
+          title: value.title,
+          options: [...(options as string[])],
+          ...(value.askUser === true ? { askUser: true as const } : {}),
+          ...decisionTypeOf(value.decisionType),
+          ...cardLinkOf(value),
+        }
       : undefined;
   }
   if (value.kind === "confirm" && typeof value.message === "string") {
@@ -455,6 +473,7 @@ function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | u
       title: value.title,
       message: value.message,
       ...(tabs ? { tabs } : {}),
+      ...decisionTypeOf(value.decisionType),
     };
   }
   return undefined;
@@ -471,9 +490,11 @@ function parseQuestionRecordSubtask(value: unknown): QuestionRecordSubtask | und
 function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | undefined {
   if (!isRecord(value)) return undefined;
   if (value.type === "picked") {
-    return typeof value.option === "string" ? { type: "picked", option: value.option } : undefined;
+    return typeof value.option === "string"
+      ? { type: "picked", option: value.option, ...agentMark(value) }
+      : undefined;
   }
-  return value.type === "closed" ? { type: "closed" } : undefined;
+  return value.type === "closed" || value.type === "replied" ? { type: value.type } : undefined;
 }
 
 export function transcriptFromMessages(
@@ -557,6 +578,7 @@ function transcriptFromSources(
         if (!question) continue;
         const outcome = parseQuestionRecordOutcome(data.outcome);
         const subtask = parseQuestionRecordSubtask(data.subtask);
+        const from = typeof data.from === "string" && data.from ? data.from : undefined;
         questionIndexByRequestId.set(data.requestId, transcript.length);
         const item: SessionTranscriptQuestion = {
           kind: "question",
@@ -565,6 +587,7 @@ function transcriptFromSources(
           createdAt: entry.timestamp || fallbackTimestamp,
           question,
           ...(subtask ? { subtask } : {}),
+          ...(from ? { from } : {}),
           ...(outcome ? { outcome } : {}),
         };
         transcript.push(item);
@@ -633,6 +656,7 @@ function transcriptFromSources(
 
     const text = messageText(message);
     const attachments = messageAttachments(message);
+    const messageId = messageIdOf(message);
     if (text || attachments.length > 0) {
       transcript.push({
         kind: "message",
@@ -640,6 +664,7 @@ function transcriptFromSources(
         ...(typeof message.id === "string" ? { sourceMessageId: message.id } : {}),
         role,
         text,
+        ...(role === "user" && messageId !== undefined ? { messageId } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         createdAt,
       });
@@ -694,6 +719,12 @@ export function customMessageTranscriptItem(
     message.customType === THREAD_MESSAGE_CUSTOM_TYPE
       ? readThreadMessageDetails(message.details)
       : undefined;
+  const decision =
+    message.customType === DECISION_CUSTOM_TYPE ? readDecisionDetails(message.details) : undefined;
+  const toolCallId =
+    message.customType === DECISION_CUSTOM_TYPE || message.customType === "workflow-answer"
+      ? (message.details as { toolCallId?: unknown } | undefined)?.toolCallId
+      : undefined;
   return {
     kind: "custom",
     id,
@@ -701,6 +732,8 @@ export function customMessageTranscriptItem(
     customType: typeof message.customType === "string" ? message.customType : "custom",
     text,
     ...(threadMessage ? { threadMessage } : {}),
+    ...(decision ? { decision } : {}),
+    ...(typeof toolCallId === "string" ? { toolCallId } : {}),
   };
 }
 
@@ -1161,4 +1194,183 @@ export function singleFlight<T>(
   });
   inFlight.set(key, promise);
   return promise;
+}
+
+type BranchEntry = ReturnType<SessionManager["getBranch"]>[number];
+
+/**
+ * The marked questions, in transcript order, that no user message follows and that have no
+ * outcome entry: the ones a card can be shown for again.
+ */
+export function restorableQuestionIds(
+  branch: readonly BranchEntry[],
+  requestIds: readonly string[],
+): string[] {
+  const answered = new Set<string>();
+  const picked: string[] = [];
+  let userMessageSeen = false;
+  for (let index = branch.length - 1; index >= 0; index -= 1) {
+    const entry = branch[index]!;
+    if (entry.type === "message") {
+      if ((entry.message as { role?: unknown }).role === "user") userMessageSeen = true;
+      continue;
+    }
+    if (!isQuestionRecordEntry(entry)) continue;
+    const data: unknown = entry.data;
+    if (!isRecord(data) || typeof data.requestId !== "string") continue;
+    if (data.outcome !== undefined) {
+      answered.add(data.requestId);
+      continue;
+    }
+    if (
+      !userMessageSeen &&
+      !answered.has(data.requestId) &&
+      requestIds.includes(data.requestId) &&
+      parseQuestionRecordQuestion(data.question)
+    ) {
+      picked.unshift(data.requestId);
+    }
+  }
+  return picked;
+}
+
+/** The saved asked half of a question, rebuilt, or undefined when the branch has none. */
+export function askedQuestionOf(
+  branch: readonly BranchEntry[],
+  requestId: string,
+): QuestionRecordQuestion | undefined {
+  for (const entry of branch) {
+    if (!isQuestionRecordEntry(entry)) continue;
+    const data: unknown = entry.data;
+    if (isRecord(data) && data.requestId === requestId && data.question !== undefined) {
+      return parseQuestionRecordQuestion(data.question);
+    }
+  }
+  return undefined;
+}
+
+/** The parts that decide whether two cards are the same: kind, title, options, message and tabs. */
+function normalQuestion(question: QuestionRecordQuestion): QuestionRecordQuestion | undefined {
+  const parsed = parseQuestionRecordQuestion(JSON.parse(JSON.stringify(question)));
+  if (!parsed) return undefined;
+  const {
+    decisionType: _type,
+    askUser: _ask,
+    aboutThread: _about,
+    passOn: _pass,
+    ...same
+  } = parsed as QuestionRecordQuestion & {
+    askUser?: true;
+    aboutThread?: unknown;
+    passOn?: unknown;
+  };
+  return same as QuestionRecordQuestion;
+}
+
+/**
+ * The option a user picked on a card shown again that the same card, asked now, takes: the newest
+ * such answer that no identical card was asked after. Each answer is taken by one card.
+ */
+export function restoredAnswerOption(
+  branch: readonly BranchEntry[],
+  question: QuestionRecordQuestion,
+): { option: string; byAgent?: true } | undefined {
+  const wanted = normalQuestion(question);
+  if (!wanted) return undefined;
+  const asked = new Map<string, QuestionRecordQuestion>();
+  const askedAt: { question: QuestionRecordQuestion; index: number }[] = [];
+  const candidates: {
+    question: QuestionRecordQuestion;
+    option: string;
+    byAgent?: true;
+    index: number;
+  }[] = [];
+  for (const [index, entry] of branch.entries()) {
+    if (!isQuestionRecordEntry(entry)) continue;
+    const data: unknown = entry.data;
+    if (!isRecord(data) || typeof data.requestId !== "string") continue;
+    if (data.question !== undefined) {
+      const parsed = parseQuestionRecordQuestion(data.question);
+      if (parsed && !asked.has(data.requestId)) {
+        asked.set(data.requestId, parsed);
+        askedAt.push({ question: parsed, index });
+      }
+      continue;
+    }
+    const outcome = parseQuestionRecordOutcome(data.outcome);
+    const question = asked.get(data.requestId);
+    if (data.restored === true && outcome?.type === "picked" && question) {
+      candidates.push({ question, option: outcome.option, ...agentMark(outcome), index });
+    }
+  }
+  const same = (a: QuestionRecordQuestion, b: QuestionRecordQuestion) =>
+    isDeepStrictEqual(normalQuestion(a), normalQuestion(b));
+  for (let c = candidates.length - 1; c >= 0; c -= 1) {
+    const candidate = candidates[c]!;
+    if (
+      askedAt.some(
+        (half) => half.index > candidate.index && same(half.question, candidate.question),
+      )
+    ) {
+      continue;
+    }
+    if (same(candidate.question, wanted)) {
+      return { option: candidate.option, ...agentMark(candidate) };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The marked questions whose answer, given on a card shown again, is not in the session yet: the
+ * last outcome entry is a restored pick and no thread message with that answer follows it.
+ */
+export function pendingRestoredAnswers(
+  branch: readonly BranchEntry[],
+  requestIds: readonly string[],
+): { requestId: string; title: string; option: string; byAgent?: true }[] {
+  const found: { requestId: string; title: string; option: string; byAgent?: true }[] = [];
+  for (const requestId of requestIds) {
+    let answerAt = -1;
+    let option: string | undefined;
+    let byAgent: { byAgent?: true } = {};
+    for (const [index, entry] of branch.entries()) {
+      if (!isQuestionRecordEntry(entry)) continue;
+      const data: unknown = entry.data;
+      if (!isRecord(data) || data.requestId !== requestId || data.outcome === undefined) continue;
+      const outcome = parseQuestionRecordOutcome(data.outcome);
+      if (data.restored === true && outcome?.type === "picked") {
+        answerAt = index;
+        option = outcome.option;
+        byAgent = agentMark(outcome);
+      } else {
+        answerAt = -1;
+        option = undefined;
+      }
+    }
+    if (answerAt < 0 || option === undefined) continue;
+    const delivered = branch.slice(answerAt + 1).some((entry) => {
+      const custom = entry as { type?: string; customType?: string; details?: unknown };
+      return (
+        custom.type === "custom_message" &&
+        custom.customType === THREAD_MESSAGE_CUSTOM_TYPE &&
+        readThreadMessageDetails(custom.details)?.restoredAnswer?.requestId === requestId
+      );
+    });
+    if (delivered) continue;
+    const question = askedQuestionOf(branch, requestId);
+    if (!question) continue;
+    found.push({ requestId, title: question.title, option, ...byAgent });
+  }
+  return found;
+}
+
+/**
+ * The queue with every answer to a card shown again first: an answer goes before every message
+ * that waited behind its card. Order within both groups is kept.
+ */
+export function answersFirst(messages: readonly SessionQueuedMessage[]): SessionQueuedMessage[] {
+  const answers = messages.filter((message) => message.threadMessage?.restoredAnswer);
+  const rest = messages.filter((message) => !message.threadMessage?.restoredAnswer);
+  return [...answers, ...rest];
 }

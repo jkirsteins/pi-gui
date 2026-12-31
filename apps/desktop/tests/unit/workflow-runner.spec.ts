@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { createEmptyDesktopAppState } from "../../contracts/desktop-state";
+import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import {
   changePlan,
   type PlanChange,
@@ -19,11 +20,12 @@ import {
   type WorkflowView,
 } from "../../contracts/workflows";
 import { planShape } from "../../contracts/workflow-order";
-import { notificationTarget, threadCards } from "../../contracts/workflow-cards";
+import { cardRoute, notificationTarget, threadCards } from "../../contracts/workflow-cards";
 import {
   createWorkflowOwner,
   type WorkflowOwnerHost,
 } from "../../electron/workflows/app-store-workflows";
+import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import { fakeHost, git, makeRepo, node, record } from "../helpers/workflow-runner-fixture";
 
 const ref = (sessionId: string): SessionRef => ({ workspaceId: "ws", sessionId });
@@ -57,7 +59,7 @@ test("a lead start cut off by a restart fails the subtask and starts no second l
   expect(starts).toBe(1);
   const saved = second.state.workflows[0]!.nodes[0]!;
   expect(saved.status).toBe("failed");
-  expect(saved.error).toContain("pi-gui stopped while starting this lead");
+  expect(saved.error).toContain("The app stopped while starting this lead");
 });
 
 test("a workflow archived during a start starts no further lead", async () => {
@@ -196,7 +198,7 @@ test("a failed subtask wakes the workflow thread once", async () => {
     "update_epic_plan",
   ])
     expect(about("TASK-1.2")).toContain(word);
-  expect(about("TASK-1.3")).toContain("pi-gui stopped while starting this lead");
+  expect(about("TASK-1.3")).toContain("The app stopped while starting this lead");
   expect(about("TASK-1.4")).toContain("no worktree");
   for (const word of ["could not start", "session closed"])
     expect(about("TASK-1.5")).toContain(word);
@@ -214,6 +216,37 @@ test("a failed subtask wakes the workflow thread once", async () => {
   expect(briefs).toEqual([
     { appSender: { kind: "workflow", parentTask: "TASK-1" }, thread: ref("wf") },
   ]);
+});
+
+test("a failed subtask's message tells a thread that decides its plan changes to decide", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  const fake = fakeHost(
+    [
+      record([
+        started("TASK-1.2", 1, { stage: "done", outcome: "closed", reason: "fixed elsewhere" }),
+        node("TASK-1.6", 2, ["TASK-1.2"]),
+      ]),
+    ],
+    project,
+    {
+      decidesPlanChanges: () => true,
+      deliver: async (to, text) => {
+        if (to.sessionId === "wf") messages.push(text);
+      },
+    },
+  );
+  await createWorkflowOwner(fake.host).tick();
+  expect(messages).toHaveLength(1);
+  for (const word of [
+    "closed",
+    "fixed elsewhere",
+    "TASK-1.6",
+    "update_epic_plan",
+    "lead_decisions.design",
+  ])
+    expect(messages[0]).toContain(word);
+  expect(messages[0]).not.toContain("ask_user");
 });
 
 test("a completed subtask counts as merged, also in a record saved before", async () => {
@@ -298,7 +331,7 @@ test("a lead cut off before it has its first message fails after a restart", asy
   await createWorkflowOwner(second.host).tick();
   const saved = second.state.workflows[0]!.nodes[0]!;
   expect(saved.status).toBe("failed");
-  expect(saved.error).toContain("pi-gui stopped while starting this lead");
+  expect(saved.error).toContain("The app stopped while starting this lead");
   expect(starts).toBe(1);
   expect(messages).toHaveLength(1);
   expect(messages[0]).toMatch(/^Subtask TASK-1\.2 /);
@@ -340,8 +373,14 @@ test("a lead belongs to its workflow before its first run", async () => {
     },
   };
   expect(threadCards(state, ref("lead-1"))).toEqual([]);
-  expect(threadCards(state, ref("wf")).map((card) => card.owner)).toEqual([ref("lead-1")]);
-  expect(notificationTarget(state, ref("lead-1"), confirm)).toEqual(ref("wf"));
+  expect(cardRoute(state, ref("lead-1"), confirm)).toMatchObject({
+    entry: ref("wf"),
+    toAgent: true,
+    agentDecides: false,
+    subtask: { taskId: "TASK-1.2" },
+  });
+  expect(threadCards(state, ref("wf"))).toEqual([]);
+  expect(notificationTarget(state, ref("lead-1"), confirm)).toBeUndefined();
 });
 
 test("a hung remote fails the subtask instead of hanging", async () => {
@@ -425,4 +464,317 @@ test("an added subtask starts once its dependencies are merged", async () => {
   expect(byId("TASK-1.4").status).toBe("waiting");
   expect(byId("TASK-1.4").lead).toBeUndefined();
   expect(leads).toBe(1);
+});
+
+test("a skipped subtask stays skipped over later runs and its dependents start", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  const archived: SessionRef[] = [];
+  const overrides: Partial<WorkflowOwnerHost> = {
+    startLead: async () => ({ ref: ref("new-lead"), path: leadWith({ stage: "discuss" }).path }),
+    deliver: async (to, text) => {
+      if (to.sessionId === "wf") messages.push(text);
+    },
+    archiveLead: async (lead) => {
+      archived.push(lead);
+    },
+  };
+  const failed = {
+    ...started("TASK-1.2", 1, { stage: "done", outcome: "closed" }),
+    status: "failed" as const,
+    error: "closed",
+  };
+  const first = fakeHost([record([failed, node("TASK-1.3", 2, ["TASK-1.2"])])], project, overrides);
+  const owner = createWorkflowOwner(first.host);
+  const change = {
+    satisfied: [],
+    drop: [],
+    skip: ["TASK-1.2"],
+    seen: { "TASK-1.2": "failed", "TASK-1.3": "waiting" } as const,
+  };
+  const after = changePlan(first.state.workflows[0]!.nodes, change) as WorkflowNode[];
+  expect(
+    await owner.changeWorkflow(ref("wf"), { ...change, shown: planShape(after, undefined) }),
+  ).toEqual({ saved: true });
+  const expectSkipped = (state: { workflows: readonly WorkflowRecord[] }) => {
+    const [skipped, dependent] = state.workflows[0]!.nodes;
+    expect(skipped).toMatchObject({ status: "skipped", lead: failed.lead });
+    expect(skipped!.leadArchived).toBeUndefined();
+    expect(dependent!.lead).toBeDefined();
+  };
+  await owner.tick();
+  expectSkipped(first.state);
+
+  writeFileSync(
+    join(failed.lead!.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
+    JSON.stringify({ stage: "done", outcome: "completed" }),
+  );
+  await owner.tick();
+  expectSkipped(first.state);
+  const second = fakeHost(structuredClone(first.state.workflows), project, overrides);
+  await createWorkflowOwner(second.host).tick();
+  expectSkipped(second.state);
+  expect(archived).toEqual([]);
+  expect(messages.filter((text) => text.includes("TASK-1.2"))).toEqual([]);
+});
+
+test("the workflow thread is told that it can skip a subtask", async () => {
+  const { project } = makeRepo();
+  const message = async (decides: boolean) => {
+    const messages: string[] = [];
+    const fake = fakeHost(
+      [record([started("TASK-1.2", 1, { stage: "done", outcome: "closed" })])],
+      project,
+      {
+        decidesPlanChanges: () => decides,
+        deliver: async (to, text) => {
+          if (to.sessionId === "wf") messages.push(text);
+        },
+      },
+    );
+    await createWorkflowOwner(fake.host).tick();
+    expect(messages).toHaveLength(1);
+    return messages[0]!;
+  };
+  const asks = await message(false);
+  const decides = await message(true);
+  for (const text of [asks, decides]) {
+    expect(text).toContain("satisfied");
+    expect(text).toContain("skip");
+  }
+  expect(asks).toContain("ask_user");
+  expect(decides).not.toContain("ask_user");
+
+  const lines = workflowAgentInstructions(
+    { parentTask: "TASK-1", parentTitle: "Epic" },
+    defaultDecisionValues(),
+    false,
+  ).split("\n");
+  expect(
+    lines.filter((line) =>
+      ["skip", "update_epic_plan", "ask_user"].every((word) => line.includes(word)),
+    ),
+  ).toHaveLength(1);
+});
+
+/** A lead folder whose task is done with the given outcome. */
+function doneLead(sessionId: string, outcome: "completed" | "closed") {
+  const path = mkdtempSync(join(tmpdir(), "workflow-race-"));
+  const folder = join(path, ".pi-gui", "bundled-plugins", "lifecycle");
+  mkdirSync(folder, { recursive: true });
+  const finish = (next: string) =>
+    writeFileSync(join(folder, "state.json"), JSON.stringify({ stage: "done", outcome: next }));
+  finish(outcome);
+  return { ref: { ...ref(sessionId), path }, finish };
+}
+
+async function skipNow(
+  owner: ReturnType<typeof createWorkflowOwner>,
+  nodes: readonly WorkflowNode[],
+  taskId: string,
+) {
+  const change = {
+    satisfied: [],
+    drop: [],
+    skip: [taskId],
+    seen: Object.fromEntries(nodes.map((entry) => [entry.taskId, entry.status])),
+  };
+  const after = changePlan(nodes, change);
+  if (typeof after === "string") throw new Error(after);
+  expect(
+    await owner.changeWorkflow(ref("wf"), { ...change, shown: planShape(after, undefined) }),
+  ).toEqual({ saved: true });
+}
+
+test("a skip saved during a tick is not overwritten by that tick", async () => {
+  const target = doneLead("l2", "closed");
+  const fake = fakeHost(
+    [
+      record([
+        { ...node("TASK-1.1", 1), status: "running", lead: doneLead("l1", "completed").ref },
+        { ...node("TASK-1.2", 2), status: "failed", lead: target.ref },
+      ]),
+    ],
+    "",
+    { workspacePath: () => undefined },
+  );
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const save = fake.host.saveWorkflows;
+  let held = false;
+  fake.host.saveWorkflows = async (records) => {
+    await save(records);
+    if (held) return;
+    held = true;
+    entered.resolve();
+    await release.promise;
+  };
+  const owner = createWorkflowOwner(fake.host);
+  const tick = owner.tick();
+  await entered.promise;
+  try {
+    await skipNow(owner, fake.state.workflows[0]!.nodes, "TASK-1.2");
+    target.finish("completed");
+  } finally {
+    release.resolve();
+    await tick;
+  }
+  expect(fake.state.workflows[0]!.nodes[1]!.status).toBe("skipped");
+});
+
+test("a skip saved during a tick stops that tick from archiving the skipped lead", async () => {
+  const failed = (taskId: string, ordinal: number): WorkflowNode => ({
+    ...node(taskId, ordinal),
+    status: "failed",
+    lead: doneLead(taskId, "closed").ref,
+  });
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const archived: string[] = [];
+  const fake = fakeHost([record([failed("TASK-1.1", 1), failed("TASK-1.2", 2)])], "", {
+    workspacePath: () => undefined,
+    archiveLead: async (lead) => {
+      if (lead.sessionId === "TASK-1.1") {
+        entered.resolve();
+        await release.promise;
+      }
+      archived.push(lead.sessionId);
+    },
+  });
+  const owner = createWorkflowOwner(fake.host);
+  const tick = owner.tick();
+  await entered.promise;
+  try {
+    await skipNow(owner, fake.state.workflows[0]!.nodes, "TASK-1.2");
+  } finally {
+    release.resolve();
+    await tick;
+  }
+  expect(archived).toEqual(["TASK-1.1"]);
+  expect(fake.state.workflows[0]!.nodes[1]!.leadArchived).toBeUndefined();
+});
+
+test("the workflow thread is told once when no subtask is left to run", async () => {
+  const { project } = makeRepo();
+  const messages: { text: string; sender: Parameters<WorkflowOwnerHost["deliver"]>[2] }[] = [];
+  const deliver: WorkflowOwnerHost["deliver"] = async (to, text, sender) => {
+    if (to.sessionId === "wf") messages.push({ text, sender });
+  };
+  let busy = false;
+  const isRunning: WorkflowOwnerHost["isRunning"] = (ref) => busy && ref.sessionId === "wf";
+  const last = started("TASK-1.5", 4, { stage: "build" });
+  const first = fakeHost(
+    [
+      record([
+        { ...node("TASK-1.2", 1), status: "merged" },
+        { ...node("TASK-1.3", 2), status: "skipped" },
+        { ...node("TASK-1.4", 3), status: "failed" },
+        last,
+      ]),
+    ],
+    project,
+    { deliver, isRunning, archiveLead: async () => undefined },
+  );
+  const owner = createWorkflowOwner(first.host);
+
+  // One subtask still works: nothing is said.
+  await owner.tick();
+  expect(messages).toEqual([]);
+  expect(first.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+
+  // Its lead ends merged. One subtask ended without a merge, so the first pass only notes it.
+  writeFileSync(
+    join(last.lead!.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
+    JSON.stringify({ stage: "done" }),
+  );
+  await owner.tick();
+  expect(first.state.workflows[0]!.nodes.map((entry) => entry.status)).toEqual([
+    "merged",
+    "skipped",
+    "failed",
+    "merged",
+  ]);
+  expect(messages).toEqual([]);
+
+  // While the workflow thread runs, nothing is sent and nothing is marked.
+  busy = true;
+  await owner.tick();
+  expect(messages).toEqual([]);
+  expect(first.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+
+  // The thread is idle: it is told, with what the plan shows and no verdict.
+  busy = false;
+  await owner.tick();
+  expect(messages).toHaveLength(1);
+  expect(messages[0]!.text.split("\n")).toEqual([
+    "No subtask of the epic workflow for TASK-1 is left to run: 2 merged, 1 skipped, 1 ended without a merge (TASK-1.4).",
+    "A subtask that ended without a merge is still open in the plan. Find out for each one whether its work is still wanted. When the user put it off and did not drop it, ask them. Skip it with update_epic_plan only when its work is not wanted.",
+    "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
+    "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
+  ]);
+  expect(messages[0]!.sender).toEqual({ appSender: { kind: "workflow", parentTask: "TASK-1" } });
+  expect(first.state.workflows[0]!.toldNothingLeft).toBe(true);
+  expect(owner.views()[0]).not.toHaveProperty("toldNothingLeft");
+
+  // The thread skips the open subtask: still nothing left to run, so nothing more is said.
+  await skipNow(owner, first.state.workflows[0]!.nodes, "TASK-1.4");
+  await owner.tick();
+  expect(messages).toHaveLength(1);
+
+  // Later passes, and a new owner after a restart, say nothing more.
+  await owner.tick();
+  const second = fakeHost(structuredClone(first.state.workflows), project, { deliver });
+  const again = createWorkflowOwner(second.host);
+  await again.tick();
+  await again.tick();
+  expect(messages).toHaveLength(1);
+
+  // A plan change brings a subtask back: the next such moment counts again.
+  const retried = started("TASK-1.4", 3, { stage: "build" });
+  second.state.workflows = second.state.workflows.map((workflow) => ({
+    ...workflow,
+    nodes: workflow.nodes.map((entry) => (entry.taskId === "TASK-1.4" ? retried : entry)),
+  }));
+  await again.tick();
+  expect(second.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+  expect(messages).toHaveLength(1);
+  writeFileSync(
+    join(retried.lead!.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
+    JSON.stringify({ stage: "done" }),
+  );
+  // Every subtask is merged or skipped: no pass is waited.
+  await again.tick();
+  expect(messages).toHaveLength(2);
+  expect(messages[1]!.text.split("\n")).toEqual([
+    "No subtask of the epic workflow for TASK-1 is left to run: 3 merged, 1 skipped.",
+    "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
+    "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
+  ]);
+});
+
+test("an archived or ended workflow thread is not told that nothing is left to run", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  const deliver: WorkflowOwnerHost["deliver"] = async (_to, text) => {
+    messages.push(text);
+  };
+  const finished = () => [record([{ ...node("TASK-1.2", 1), status: "merged" as const }])];
+
+  const archived = fakeHost(finished(), project, { deliver, isArchived: () => true });
+  await createWorkflowOwner(archived.host).tick();
+  expect(archived.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+
+  // The thread already ended its own task: it is marked, so it is not looked at again.
+  const ended = fakeHost(finished(), project, {
+    deliver,
+    workspacePath: () => leadWith({ stage: "done", outcome: "completed" }).path,
+  });
+  await createWorkflowOwner(ended.host).tick();
+  expect(ended.state.workflows[0]!.toldNothingLeft).toBe(true);
+
+  // A workflow with no subtask has nothing to finish.
+  const empty = fakeHost([record([])], project, { deliver });
+  await createWorkflowOwner(empty.host).tick();
+  expect(empty.state.workflows[0]!.toldNothingLeft).toBeUndefined();
+  expect(messages).toEqual([]);
 });

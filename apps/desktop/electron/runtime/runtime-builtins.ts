@@ -1,6 +1,7 @@
 import { bundledClaudeBridge, type BuiltinExtension } from "@pi-gui/pi-sdk-driver";
 import { createGitForceGuardBuiltin } from "../extensions/git-force-guard";
 import { createLifecycleBuiltin } from "../extensions/lifecycle-builtin";
+import { createProjectBootstrapBuiltin } from "../extensions/project-bootstrap";
 import { createOrchestrationRuntimeExtension } from "../orchestration/orchestration-runtime";
 import { createScheduledTaskRuntimeExtension } from "../scheduled-tasks/scheduled-task-runtime";
 import { createWorkflowRuntimeExtension } from "../workflows/workflow-runtime";
@@ -23,14 +24,17 @@ import {
 
 /** pi-gui's built-in extensions, built inside the runtime process from its configuration. */
 export function buildRuntimeBuiltins(
-  config: Pick<RuntimeStaticConfig, "claudeBridgeBundled" | "lifecycleRoot" | "bundledTools">,
+  config: Pick<
+    RuntimeStaticConfig,
+    "claudeBridgeBundled" | "lifecycleRoot" | "bootstrapRoot" | "bundledTools"
+  >,
   services: { readonly callMain: CallMain; readonly notifyMain: NotifyMain },
 ): BuiltinExtension[] {
   return [
     {
       name: ORCHESTRATION_BUILTIN_NAME,
       displayName: "Thread orchestration",
-      description: "Lets pi start, read and message other pi-gui threads",
+      description: "Lets pi start, read and message other threads",
       factory: createOrchestrationRuntimeExtension(
         createRuntimeOrchestrationBridge(services.callMain, services.notifyMain),
       ),
@@ -38,7 +42,7 @@ export function buildRuntimeBuiltins(
     {
       name: SCHEDULED_TASKS_BUILTIN_NAME,
       displayName: "Scheduled tasks",
-      description: "Lets pi create and update local pi-gui scheduled tasks",
+      description: "Lets pi create and update local scheduled tasks",
       factory: createScheduledTaskRuntimeExtension(
         createRuntimeScheduledTaskBridge(services.callMain),
         scheduledTaskCallerOf,
@@ -58,6 +62,7 @@ export function buildRuntimeBuiltins(
       name: LIFECYCLE_BUILTIN_NAME,
     },
     createGitForceGuardBuiltin(),
+    createProjectBootstrapBuiltin(config.bootstrapRoot),
     ...(config.claudeBridgeBundled ? [bundledClaudeBridge()] : []),
   ];
 }

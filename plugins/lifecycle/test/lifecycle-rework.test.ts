@@ -11,7 +11,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checksTab, designSummary, designTabs } from "../src/ask.ts";
+import { designSummary, designTabs } from "../src/ask.ts";
+import { splitChecks } from "./support/scenario-checks.ts";
 import { harness, PASS, type Options } from "./support/harness.ts";
 
 const GREETING = (extra = "") => `## ADDED Requirements
@@ -25,7 +26,6 @@ The system SHALL greet.
 - **WHEN** Ann opens the app
 - **THEN** it says hello
 - **Verified by:** \`node --test greeting\`
-- **Takes:** about 1 s
 ${extra}`;
 
 const FAREWELL = `## ADDED Requirements
@@ -39,8 +39,9 @@ The system SHALL say goodbye.
 - **WHEN** Ann leaves
 - **THEN** it says bye
 - **Verified by:** \`node --test farewell\`
-- **Takes:** about 1 s
 `;
+
+const noChecks = (text: string) => splitChecks({ x: text }).specs.x!;
 
 const copy = (root: string, rel: string) =>
   join(root, ".pi-gui", "bundled-plugins", "lifecycle", "approved", "greeting", "specs", rel);
@@ -94,6 +95,7 @@ test("each approval saves a copy of the approved specs and replaces the last one
 
   await h.call("set_stage", { stage: "design", reason: "Drop farewell" });
   rmSync(join(h.root, "openspec/changes/greeting/specs/farewell"), { recursive: true });
+  h.write("openspec/changes/greeting/tasks.md", "");
   h.write(
     "openspec/changes/greeting/specs/greeting/spec.md",
     GREETING().replace("greet.", "greet warmly."),
@@ -121,7 +123,6 @@ test("a re-approval asks with the reason and the changes before the usual tabs",
 - **WHEN** nobody opens the app
 - **THEN** it says nothing
 - **Verified by:** \`node --test unknown\`
-- **Takes:** about 1 s
 `),
   );
   await h.call("set_stage", { stage: "build" });
@@ -152,7 +153,7 @@ test("a re-approval asks with the reason and the changes before the usual tabs",
     changed?.items[0]!.details.map((d) => [d.title, d.badge, d.badgeTone]),
     [["Unknown user", "Added", "added"]],
   );
-  assert.deepEqual(tabs.slice(1), [checksTab(dir, []), ...designTabs(dir)]);
+  assert.deepEqual(tabs.slice(1), designTabs(dir));
   assert.equal(h.state()?.stage, "build");
   assert.equal(h.state()?.reworkReason, undefined);
 });
@@ -240,7 +241,7 @@ test("a failed save of the approved copy keeps the task in design with its previ
     assert.match(reply, /The approved copy of the specs could not be saved/);
     assert.equal(h.state()?.stage, "design");
     assert.equal(h.state()?.reworkReason, "Review found a missing case");
-    assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), GREETING());
+    assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), noChecks(GREETING()));
   } finally {
     chmodSync(locked, 0o700);
   }
@@ -268,8 +269,8 @@ test("a failed save of the approved copy keeps the task in design with its previ
     assert.match(reply, /The approved copy of the specs could not be saved/);
     assert.equal(two.state()?.stage, "design");
     assert.equal(two.state()?.reworkReason, "Reword greeting");
-    assert.equal(readFileSync(copy(two.root, "greeting/spec.md"), "utf8"), GREETING());
-    assert.equal(readFileSync(copy(two.root, "farewell/spec.md"), "utf8"), FAREWELL);
+    assert.equal(readFileSync(copy(two.root, "greeting/spec.md"), "utf8"), noChecks(GREETING()));
+    assert.equal(readFileSync(copy(two.root, "farewell/spec.md"), "utf8"), noChecks(FAREWELL));
   } finally {
     chmodSync(stale, 0o700);
   }
@@ -297,7 +298,7 @@ test("a failed save of the approved copy keeps the task in design with its previ
   assert.match(reply, /The earlier approved copy was put back\./);
   assert.equal(three.state()?.stage, "design");
   assert.equal(three.state()?.reworkReason, "Reword greeting");
-  assert.equal(readFileSync(copy(three.root, "greeting/spec.md"), "utf8"), GREETING());
+  assert.equal(readFileSync(copy(three.root, "greeting/spec.md"), "utf8"), noChecks(GREETING()));
 });
 
 test("a locked file in the previous copy does not block the next approval", async () => {
@@ -327,51 +328,4 @@ test("a locked file in the previous copy does not block the next approval", asyn
   } finally {
     for (const path of [lockedNow, lockedLater]) if (existsSync(path)) chmodSync(path, 0o700);
   }
-});
-
-test("the Checks tab comes first, and right after Changes on a re-approval", async () => {
-  const UI = `${GREETING()}
-#### Scenario: Full UI
-
-- **WHEN** the suite runs
-- **THEN** it passes
-- **Verified by:** \`pnpm run-ui-suite\`
-- **Takes:** about 8 min
-`;
-  const h = setup({
-    "openspec/lifecycle.json": '{"base": "main", "expensiveChecks": ["run-ui-suite"]}',
-    "openspec/changes/greeting/specs/greeting/spec.md": UI,
-  });
-  type Tabs = { label: string; markdown: string }[];
-  await h.call("set_stage", { stage: "build" });
-  const first = h.asked[0]!;
-  const firstTabs = (first.options as { tabs: Tabs }).tabs;
-  assert.equal(firstTabs[0]!.label, "Checks (1 expensive)");
-  assert.equal(
-    firstTabs[0]!.markdown,
-    first.message.slice(0, first.message.indexOf("**What changes**")).trim(),
-  );
-
-  await h.call("set_stage", { stage: "design", reason: "Review found a missing case" });
-  h.write(
-    "openspec/changes/greeting/specs/greeting/spec.md",
-    `${UI}
-#### Scenario: Unknown user
-
-- **WHEN** nobody opens the app
-- **THEN** it says nothing
-- **Verified by:** \`node --test unknown\`
-- **Takes:** about 1 s
-`,
-  );
-  await h.call("set_stage", { stage: "build" });
-  const second = h.asked[1]!;
-  const secondTabs = (second.options as { tabs: Tabs }).tabs;
-  assert.deepEqual(
-    secondTabs.slice(0, 2).map((t) => t.label),
-    ["Changes", "Checks (1 expensive)"],
-  );
-  assert.ok(
-    second.message.includes("The project lists checks that contain `run-ui-suite` as expensive."),
-  );
 });

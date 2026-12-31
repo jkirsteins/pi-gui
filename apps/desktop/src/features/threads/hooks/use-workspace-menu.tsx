@@ -17,10 +17,10 @@ import {
   workspaceIconKey,
   workspaceRemoveKey,
   workspaceRenameKey,
-  worktreeCreateKey,
   worktreeRemoveKey,
 } from "../../../app/actions/action-keys";
-import { renameWorkspacePatch } from "../../../app/actions/state-patches";
+import { removalPatch, renameWorkspacePatch } from "../../../app/actions/state-patches";
+import { nameChanges, question } from "../../../../contracts/client-core";
 import {
   logUnexpectedActionError,
   type RunStateAction,
@@ -28,6 +28,7 @@ import {
 
 interface UseWorkspaceMenuParams {
   readonly api: PiDesktopApi | undefined;
+  readonly snapshot: DesktopAppState | null;
   readonly runStateAction: RunStateAction;
   readonly selectWorkspace: (workspaceId: string) => void;
 }
@@ -48,11 +49,6 @@ export interface WorkspaceMenuState {
   readonly removeWorkspace: (workspace: WorkspaceRecord) => void;
   readonly hideIcon: (workspace: WorkspaceRecord) => void;
   readonly detectIcon: (workspace: WorkspaceRecord) => void;
-  readonly createWorktree: (
-    workspaceId: string,
-    fromSessionWorkspaceId?: string,
-    fromSessionId?: string,
-  ) => void;
   readonly removeWorktree: (workspaceId: string, worktree: WorktreeRecord) => void;
   readonly selectWorkspace: (workspaceId: string) => void;
   readonly runWorkspaceMenuAction: (
@@ -62,7 +58,7 @@ export interface WorkspaceMenuState {
 }
 
 export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuState {
-  const { api, runStateAction, selectWorkspace } = params;
+  const { api, snapshot, runStateAction, selectWorkspace } = params;
 
   const [workspaceMenuId, setWorkspaceMenuId] = useState<string | null>(null);
   const [workspaceRenameId, setWorkspaceRenameId] = useState<string | null>(null);
@@ -131,7 +127,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     const nextName = workspaceRenameDraft.trim();
     setWorkspaceMenuId(null);
     setWorkspaceRenameId(null);
-    if (!nextName || nextName === workspace.name) {
+    if (!nameChanges(workspace.name, nextName)) {
       setWorkspaceRenameDraft("");
       return;
     }
@@ -153,9 +149,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
   };
 
   const removeWorkspace = (workspace: WorkspaceRecord) => {
-    const confirmed = window.confirm(
-      `Remove ${workspace.name} from pi-gui? This will not delete any files.`,
-    );
+    const confirmed = window.confirm(question("removeFromSidebar", workspace.name));
     setWorkspaceMenuId(null);
     setWorkspaceRenameId(null);
     if (!confirmed || !api) {
@@ -164,7 +158,9 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     void runStateAction({
       key: workspaceRemoveKey(workspace.id),
       label: "Removing...",
+      quiet: true,
       run: () => api.removeWorkspace(workspace.id),
+      optimistic: removalPatch(snapshot!, "project", workspace.id),
     }).catch(logUnexpectedActionError);
   };
 
@@ -190,33 +186,17 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     }).catch(logUnexpectedActionError);
   };
 
-  const createWorktree = (
-    workspaceId: string,
-    fromSessionWorkspaceId?: string,
-    fromSessionId?: string,
-  ) => {
-    setWorkspaceMenuId(null);
-    if (!api) {
-      return;
-    }
-    void runStateAction({
-      key: worktreeCreateKey(workspaceId),
-      label: "Creating worktree...",
-      run: () => api.createWorktree({ workspaceId, fromSessionWorkspaceId, fromSessionId }),
-    }).catch(logUnexpectedActionError);
-  };
-
   const removeWorktree = (workspaceId: string, worktree: WorktreeRecord) => {
-    const confirmed = window.confirm(
-      `Remove worktree ${worktree.name}? This removes the git worktree from disk.`,
-    );
+    const confirmed = window.confirm(question("removeWorktree", worktree.name));
     if (!confirmed || !api) {
       return;
     }
     void runStateAction({
       key: worktreeRemoveKey(worktree.id),
       label: "Removing worktree...",
+      quiet: true,
       run: () => api.removeWorktree({ workspaceId, worktreeId: worktree.id }),
+      optimistic: removalPatch(snapshot!, "worktree", worktree.id),
     }).catch(logUnexpectedActionError);
   };
 
@@ -243,7 +223,6 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     removeWorkspace,
     hideIcon,
     detectIcon,
-    createWorktree,
     removeWorktree,
     selectWorkspace,
     runWorkspaceMenuAction,

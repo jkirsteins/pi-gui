@@ -4,6 +4,8 @@ import type {
   PhoneRecord,
   RelayStatus,
 } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
+import { LIMIT_PUSH_THREAD, type PhonePush } from "../platform/thread-notifier";
+import type { PhoneBadgeUpdate } from "./phone-badge";
 import type { BridgeToMain } from "./bridge-messages";
 import type { BridgeProcess } from "./bridge-process";
 import type { RemoteIdentity } from "./remote-identity";
@@ -16,6 +18,9 @@ const RELAY_STATUS_TO_PHONE_ACCESS: Record<`${RelayStatus}`, PhoneAccessStatus> 
   unreachable: "unreachable",
   outdated: "outdated",
 };
+
+/** A limit warns once, so its push waits this long for the relay instead of getting lost. */
+const HELD_PUSH_MAX_AGE_MS = 5 * 60_000;
 
 /** The phone records main shows, and whether the paired phone's session is connected. */
 export interface ShownPhones {
@@ -47,10 +52,17 @@ export interface RemoteBridgeOwnerOptions {
   readonly log?: (message: string, error?: unknown) => void;
   /** The phone's connection and its messages; `disconnected` also follows a stop or a crash. */
   readonly phone?: {
-    connected(): void;
+    connected(version: number | undefined): void;
     disconnected(): void;
     received(message: Message): void;
   };
+}
+
+/** The thread notifier's phone sink: pushes through the running bridge, if any. */
+export function phonePushSink(
+  owner: () => RemoteBridgeOwner | undefined,
+): (push: PhonePush) => void {
+  return (push) => owner()?.pushToPhone(push);
 }
 
 /**
@@ -65,6 +77,10 @@ export class RemoteBridgeOwner {
   private stopped = false;
   private disposed = false;
   private phoneConnected = false;
+  private badgeCount: number | undefined;
+  /** The bridge drops a push while its relay connection is not ready. */
+  private relayReady = false;
+  private heldLimitPushes: { readonly push: PhonePush; readonly at: number }[] = [];
   private runningRelayUrl: string | undefined;
   private records: { phone?: PhoneRecord; awaiting?: PhoneRecord } | undefined;
   private saveQueue: Promise<void> = Promise.resolve();
@@ -115,9 +131,41 @@ export class RemoteBridgeOwner {
   }
 
   confirmPhone(key: string): void {
+    // The bridge pushes to the phone confirmed last, so an older push would reach the wrong one.
+    this.heldLimitPushes = [];
     this.child?.postMessage({
       type: "input",
       input: { type: "confirm", content: { device: key } },
+    });
+  }
+
+  /** Asks the bridge to push a notification for the thread to the confirmed phone. */
+  pushToPhone(push: PhonePush): void {
+    if (push.thread === LIMIT_PUSH_THREAD && !this.relayReady) {
+      if (this.options.settings().enabled) this.heldLimitPushes.push({ push, at: Date.now() });
+      return;
+    }
+    const { thread, title, body, quick } = push;
+    this.child?.postMessage({
+      type: "input",
+      input: {
+        type: "push",
+        content: {
+          thread,
+          title,
+          body,
+          ...(quick ? { quick: { ...quick, options: [...quick.options] } } : {}),
+        },
+      },
+    });
+  }
+
+  /** Tells the bridge the waiting count and the threads that stopped waiting. */
+  setBadge({ count, done }: PhoneBadgeUpdate): void {
+    this.badgeCount = count;
+    this.child?.postMessage({
+      type: "input",
+      input: { type: "badge", content: { count, done: [...done] } },
     });
   }
 
@@ -175,6 +223,12 @@ export class RemoteBridgeOwner {
             : { pairing_ttl_ms: this.options.pairingTtlMs }),
         },
       });
+      if (this.badgeCount !== undefined) {
+        child.postMessage({
+          type: "input",
+          input: { type: "badge", content: { count: this.badgeCount, done: [] } },
+        });
+      }
       this.publishPhones();
       this.options.setStatus("connecting");
     } catch (error) {
@@ -191,9 +245,12 @@ export class RemoteBridgeOwner {
     switch (output.type) {
       case "status":
         this.options.setStatus(RELAY_STATUS_TO_PHONE_ACCESS[output.content.status]);
+        this.relayReady =
+          output.content.status === "connected" || output.content.status === "outdated";
+        if (this.relayReady) this.sendHeldLimitPushes();
         return;
       case "phone":
-        this.setPhoneConnected(output.content.connected);
+        this.setPhoneConnected(output.content.connected, output.content.version);
         return;
       case "saved":
         this.save(child, output.content.saved);
@@ -208,6 +265,12 @@ export class RemoteBridgeOwner {
       case "received":
         this.receive(output.content.message);
         return;
+    }
+  }
+
+  private sendHeldLimitPushes(): void {
+    for (const { push, at } of this.heldLimitPushes.splice(0)) {
+      if (Date.now() - at <= HELD_PUSH_MAX_AGE_MS) this.pushToPhone(push);
     }
   }
 
@@ -239,10 +302,10 @@ export class RemoteBridgeOwner {
     );
   }
 
-  private setPhoneConnected(connected: boolean): void {
+  private setPhoneConnected(connected: boolean, version?: number): void {
     this.phoneConnected = connected;
     this.publishPhones();
-    if (connected) this.options.phone?.connected();
+    if (connected) this.options.phone?.connected(version);
     else this.options.phone?.disconnected();
   }
 
@@ -273,6 +336,7 @@ export class RemoteBridgeOwner {
   }
 
   private stop(): void {
+    this.heldLimitPushes = [];
     this.endChild();
     this.options.setStatus("off");
   }
@@ -287,6 +351,7 @@ export class RemoteBridgeOwner {
   }
 
   private clearPhones(): void {
+    this.relayReady = false;
     if (this.phoneConnected) {
       this.phoneConnected = false;
       this.options.phone?.disconnected();

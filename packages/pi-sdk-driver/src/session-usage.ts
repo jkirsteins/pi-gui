@@ -1,11 +1,19 @@
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type {
+  LimitBilling,
+  ProviderLimitState,
+  ResponseBilling,
   SessionPlanLimit,
   SessionPlanLimits,
   SessionPromptCache,
   SessionTokenCounts,
+  SessionRef,
   SessionUsageSnapshot,
+  Timestamp,
+  WorkspaceRef,
 } from "@pi-gui/session-driver";
+import { BILLED_PROVIDERS, classifyBilling, type BillingVerdict } from "./response-billing.js";
 
 /**
  * Reads context, cache and usage from pi at a turn boundary. pi owns every
@@ -14,6 +22,13 @@ import type {
 export function readSessionUsage(
   session: AgentSession,
   planLimits: SessionPlanLimits | undefined,
+  responseBilling:
+    | {
+        readonly sessionId: string;
+        readonly provider: string;
+        readonly billing: ResponseBilling;
+      }
+    | undefined,
 ): SessionUsageSnapshot | undefined {
   const model = session.model;
   if (!model) return undefined;
@@ -48,6 +63,15 @@ export function readSessionUsage(
     subscription:
       model.provider === "kimi-coding" || session.modelRuntime.isUsingSubscription(model.provider),
     ...(planLimits && planLimits.provider === model.provider ? { planLimits } : {}),
+    ...(BILLED_PROVIDERS.has(model.provider)
+      ? {
+          billing:
+            responseBilling?.sessionId === session.sessionManager.getSessionId() &&
+            responseBilling.provider === model.provider
+              ? responseBilling.billing
+              : "unknown",
+        }
+      : {}),
   };
 }
 
@@ -137,19 +161,75 @@ function latestCacheTouchMs(
 
 /**
  * Captures plan-limit headers from provider responses. pi fires
- * `after_provider_response` only on HTTP transports; Codex over WebSocket
- * (pi's default) never reports them.
+ * `after_provider_response` only on HTTP transports, and pi-gui sessions use SSE
+ * (`compat/pi-sse-transport.ts`), so Codex reports them too.
  */
 export function createPlanLimitsExtension(options: {
+  readonly workspace: WorkspaceRef;
   readonly readings: Map<string, SessionPlanLimits[]>;
   readonly onPlanLimits: (limits: SessionPlanLimits) => void;
+  readonly onProviderLimit: (
+    sessionRef: SessionRef,
+    provider: string,
+    report: ProviderLimitReport | undefined,
+  ) => void;
+  readonly onResponseBilling: (
+    sessionRef: SessionRef,
+    provider: string,
+    billing: ResponseBilling,
+  ) => void;
   readonly now?: () => number;
 }): ExtensionFactory {
   return (pi) => {
     pi.on("after_provider_response", (event, context) => {
       const provider = context.model?.provider;
       if (!provider) return;
+      const classified = classifyProviderResponse(
+        event.status,
+        event.headers,
+        (options.now ?? Date.now)(),
+      );
+      const verdict = BILLED_PROVIDERS.has(provider)
+        ? classifyBilling(provider, event.status, event.headers)
+        : undefined;
+      // pi types the context model as Model<any>.
+      const model = context.model as Model<Api> | undefined;
+      const billing = limitBilling(
+        provider,
+        verdict,
+        model ? context.modelRegistry.isUsingOAuth(model) : false,
+      );
       const limits = parsePlanLimitHeaders(event.headers);
+      const accountLimits = parsePlanLimitHeaders(event.headers, undefined, false);
+      options.onProviderLimit(
+        {
+          workspaceId: options.workspace.workspaceId,
+          sessionId: context.sessionManager.getSessionId(),
+        },
+        provider,
+        classified
+          ? {
+              provider,
+              model: context.model?.id ?? "",
+              modelName: context.model?.name || context.model?.id || "",
+              ...(billing ? { billing } : {}),
+              ...classified,
+              ...(accountLimits.length > 0 ? { limits: accountLimits } : {}),
+            }
+          : undefined,
+      );
+      if (verdict) {
+        if (verdict.billing !== "refused") {
+          options.onResponseBilling(
+            {
+              workspaceId: options.workspace.workspaceId,
+              sessionId: context.sessionManager.getSessionId(),
+            },
+            provider,
+            verdict.billing,
+          );
+        }
+      }
       if (limits.length === 0) return;
       const reportedAt = new Date((options.now ?? Date.now)()).toISOString();
       const { history, latest } = recordPlanReading(options.readings.get(provider) ?? [], {
@@ -163,9 +243,73 @@ export function createPlanLimitsExtension(options: {
   };
 }
 
+export interface ProviderResponseClass {
+  readonly state: ProviderLimitState;
+  readonly resetsAt?: Timestamp;
+}
+
+export interface ProviderLimitReport extends ProviderResponseClass {
+  readonly provider: string;
+  readonly model: string;
+  readonly modelName: string;
+  readonly billing?: LimitBilling;
+  readonly limits?: readonly SessionPlanLimit[];
+}
+
+/** The response decides the billing type; when it does not say, the sign-in does. */
+export function limitBilling(
+  provider: string,
+  verdict: BillingVerdict | undefined,
+  planSignIn: boolean,
+): LimitBilling | undefined {
+  if (provider === "claude-bridge") return "plan";
+  if (!verdict) return undefined;
+  if (verdict.billing === "plan" || verdict.billing === "extra_usage") return "plan";
+  if (verdict.billing === "api_key") return "apiKey";
+  return planSignIn ? "plan" : "apiKey";
+}
+
+/** Same extra-usage rules as the lifecycle plugin's `readUsage`; the plugin stays independent of the driver. */
+export function classifyProviderResponse(
+  status: number,
+  rawHeaders: Readonly<Record<string, string>> | undefined,
+  nowMs: number,
+): ProviderResponseClass | undefined {
+  const headers = new Map<string, string>();
+  for (const [name, value] of Object.entries(rawHeaders ?? {})) {
+    headers.set(name.toLowerCase(), String(value).trim().toLowerCase());
+  }
+  const prefix = "anthropic-ratelimit-unified-";
+  const unified = [...headers.keys()].some((name) => name.startsWith(prefix));
+  const unifiedStatus = headers.get(`${prefix}status`);
+  const overage = headers.get(`${prefix}overage-status`);
+  const overageAllowed = overage === "allowed" || overage === "allowed_warning";
+
+  if (status === 429 || (unifiedStatus === "rejected" && !overageAllowed)) {
+    const reset = Number(headers.get(`${prefix}reset`));
+    const retryAfter = Number(headers.get("retry-after"));
+    const resetMs =
+      headers.get(`${prefix}reset`) && Number.isFinite(reset) && reset > 0
+        ? reset * 1000
+        : headers.get("retry-after") && Number.isFinite(retryAfter) && retryAfter >= 0
+          ? nowMs + retryAfter * 1000
+          : undefined;
+    const resetsAt = resetMs === undefined ? undefined : isoTime(resetMs);
+    return { state: "refused", ...(resetsAt ? { resetsAt } : {}) };
+  }
+  if (headers.get(`${prefix}representative-claim`)?.startsWith("overage")) {
+    return { state: "extraUsage" };
+  }
+  if (unifiedStatus === "rejected" && overageAllowed) return { state: "extraUsage" };
+  if (unified) return { state: "plan" };
+  if (status < 400) return { state: "served" };
+  return undefined;
+}
+
 export function parsePlanLimitHeaders(
   rawHeaders: Readonly<Record<string, string>>,
   nowMs = Date.now(),
+  modelWeekAsWeekly = true,
 ): SessionPlanLimit[] {
   const headers = new Map(
     Object.entries(rawHeaders).map(([name, value]) => [name.toLowerCase(), value]),
@@ -213,7 +357,10 @@ export function parsePlanLimitHeaders(
 
   const claimed =
     headers.get("anthropic-ratelimit-unified-status")?.trim() === "rejected"
-      ? claimWindowMinutes(headers.get("anthropic-ratelimit-unified-representative-claim")?.trim())
+      ? claimWindowMinutes(
+          headers.get("anthropic-ratelimit-unified-representative-claim")?.trim(),
+          modelWeekAsWeekly,
+        )
       : undefined;
   if (claimed !== undefined) {
     const unifiedReset = epochSeconds("anthropic-ratelimit-unified-reset");
@@ -240,9 +387,13 @@ function isoTime(ms: number): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-function claimWindowMinutes(claim: string | undefined): number | undefined {
+function claimWindowMinutes(
+  claim: string | undefined,
+  modelWeekAsWeekly: boolean,
+): number | undefined {
   if (claim === "five_hour") return 5 * 60;
-  if (claim?.startsWith("seven_day")) return 7 * 24 * 60;
+  if (claim === "seven_day" || (modelWeekAsWeekly && claim?.startsWith("seven_day")))
+    return 7 * 24 * 60;
   return undefined;
 }
 

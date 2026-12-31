@@ -2,6 +2,7 @@
 @import "./styles/base.css";
 @import "./styles/sidebar.css";
 @import "./styles/project-runs.css";
+@import "./styles/thread-start.css";
 @import "./styles/actions.css";
 @import "./styles/topbar.css";
 @import "./styles/task-summary.css";
@@ -16,6 +17,7 @@
 @import "./styles/timeline.css";
 @import "./styles/scheduled-tasks.css";
 @import "./styles/workflows.css";
+@import "./styles/merge-queue.css";
 @import "./styles/runtime-status.css";
 @import "./styles/backlog.css";
 @import "./styles/thread-switch.css";

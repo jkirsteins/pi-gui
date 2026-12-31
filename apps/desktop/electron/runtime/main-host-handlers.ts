@@ -1,4 +1,4 @@
-import type { SessionRef, TurnCaptureBoundary } from "@pi-gui/session-driver";
+import type { SessionRef, SlowEndOfRunStep, TurnCaptureBoundary } from "@pi-gui/session-driver";
 import type { HostHandler } from "@pi-gui/pi-sdk-driver/process";
 import type { DesktopExtensionViewOwner } from "../extensions/extension-view-owner";
 import type { OrchestrationRuntimeBridge } from "../orchestration/orchestration-runtime";
@@ -15,6 +15,7 @@ import {
 export function createMainHostHandlers(options: {
   readonly recordBoundary: (boundary: TurnCaptureBoundary, signal: AbortSignal) => Promise<void>;
   readonly openUrl: (url: string) => void;
+  readonly recordSlowEndOfRunStep: (step: SlowEndOfRunStep) => void;
   readonly turnGate: {
     acquire(
       request: { readonly sessionRef: SessionRef; readonly messageId: string },
@@ -42,6 +43,7 @@ export function createMainHostHandlers(options: {
     ...Object.fromEntries(Object.entries(bridged).map(([name, handler]) => [name, wrap(handler)])),
     "turnCapture.boundary": ([boundary], { signal }) =>
       options.recordBoundary(boundary as TurnCaptureBoundary, signal),
+    "endOfRun.slowStep": ([step]) => options.recordSlowEndOfRunStep(step as SlowEndOfRunStep),
     "turnGate.acquire": ([request], { signal }) =>
       options.turnGate.acquire(request as { sessionRef: SessionRef; messageId: string }, signal),
     "turnGate.release": ([sessionRef, messageId]) =>

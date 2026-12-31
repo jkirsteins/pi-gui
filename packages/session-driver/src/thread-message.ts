@@ -19,6 +19,14 @@ export interface ThreadMessageDetails {
   readonly status?: string;
   /** Set when pi-gui sent the message itself. */
   readonly appSender?: AppSender;
+  /** The answer to a card shown again after pi-gui stopped; only with appSender. */
+  readonly restoredAnswer?: {
+    readonly requestId: string;
+    readonly title: string;
+    readonly option: string;
+    /** An agent decided the answer. */
+    readonly byAgent?: true;
+  };
 }
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
@@ -51,6 +59,20 @@ export function readThreadMessageDetails(details: unknown): ThreadMessageDetails
   if (record.appSender !== undefined) {
     const appSender = readAppSender(record.appSender);
     if (!appSender) return undefined;
+    const answer = record.restoredAnswer as Record<string, unknown> | null | undefined;
+    const restoredAnswer =
+      typeof answer === "object" &&
+      answer !== null &&
+      typeof answer.requestId === "string" &&
+      typeof answer.title === "string" &&
+      typeof answer.option === "string"
+        ? {
+            requestId: answer.requestId,
+            title: answer.title,
+            option: answer.option,
+            ...(answer.byAgent === true ? { byAgent: true as const } : {}),
+          }
+        : undefined;
     const hasWorkspace = nonEmpty(record.senderWorkspaceId);
     if (hasWorkspace !== nonEmpty(record.senderSessionId)) return undefined;
     return {
@@ -63,6 +85,7 @@ export function readThreadMessageDetails(details: unknown): ThreadMessageDetails
         : {}),
       ...(nonEmpty(record.project) ? { project: record.project } : {}),
       appSender,
+      ...(restoredAnswer ? { restoredAnswer } : {}),
     };
   }
   if (

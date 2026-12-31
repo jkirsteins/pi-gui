@@ -1,6 +1,7 @@
 import {
   createContext,
   forwardRef,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -12,12 +13,14 @@ import {
   type CSSProperties,
   type MutableRefObject,
 } from "react";
+import { LimitStatusStrip } from "./limit-status-strip";
+import type { ProviderLimitStatus } from "../../../contracts/limit-status";
 import { useRenderSection } from "../../lib/lag-probe";
 import { useRenderCount } from "../../lib/render-counts";
 import { RelativeTime } from "../../lib/relative-time";
 import { useStableList, useStableProps } from "../../lib/stable-props";
-import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "./model-mark-logos";
-import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
+import { ModelMarkBadge } from "./model-mark-glyph";
+import { modelMark } from "./model-mark";
 import { createPortal } from "react-dom";
 import {
   DndContext,
@@ -48,6 +51,7 @@ import type {
 import {
   ArchiveIcon,
   CheckIcon,
+  MoonIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   BacklogIcon,
@@ -55,12 +59,18 @@ import {
   CustomizeSidebarIcon,
   FolderIcon,
   PinIcon,
+  FolderPlusIcon,
+  MergeQueueIcon,
   PlusIcon,
   RestoreIcon,
   SettingsIcon,
+  WarningIcon,
+  TaskProgressLoop,
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
+import { activityRows } from "../../../contracts/thread-activity-rows";
+import { describedBy, taskProgressRows } from "../../../contracts/task-progress";
 import {
   claudeCodeNeedsAttention,
   useClaudeCodeStatus,
@@ -69,20 +79,44 @@ import { useMcpStatus } from "../mcp/use-mcp-status";
 import { WorkspaceProjectIcon, type ProjectIconState } from "./workspace-project-icon";
 import { usePupSkillsStatus } from "../skills/pup-skills";
 import type { SettingsSection } from "../settings/settings-sections";
-import { splitStageTitle, type ThreadStage } from "../../../contracts/stage-title";
+import {
+  isFinishedStage,
+  shownStage,
+  splitStageTitle,
+  type ShownStage,
+} from "../../../contracts/stage-title";
 import {
   getDesktopShortcutLabel,
   THREAD_SHORTCUT_SLOT_COUNT,
   type PiDesktopApi,
 } from "../../../contracts/ipc";
 import { RunMenuButton } from "../project-runs/run-menu";
+import { archiveAsks, question, stageBadgeView } from "../../../contracts/client-core";
+import { rowButton } from "../../../contracts/thread-action-facts";
+import { MergeQueueSection } from "../merge-queue/merge-queue-section";
+import type {
+  MergeQueueLaneView,
+  MergeQueuePlace,
+  MergeQueueMergedRecord,
+} from "../../../contracts/merge-queue";
 import {
   ScriptRunActionsContext,
   ScriptRunRow,
   type ScriptRunActions,
 } from "../project-runs/run-row";
-import { PAUSE_ALL_KEY, RESUME_ALL_KEY, scriptRunKey } from "../../app/actions/action-keys";
+import {
+  ThreadStartActionsContext,
+  ThreadStartRow,
+  type ThreadStartActions,
+} from "./thread-start-row";
+import {
+  PAUSE_ALL_KEY,
+  RESUME_ALL_KEY,
+  scriptRunKey,
+  threadStartKey,
+} from "../../app/actions/action-keys";
 import { threadGroupingRequest, workspaceCollapsedRequest } from "../../app/actions/layout-toggles";
+import { earlyPatch } from "../../app/actions/state-patches";
 import { PaneResizeHandle, type PaneWidthBounds } from "../../ui/pane-resize-handle";
 import { usePersistedPaneWidth } from "../../ui/use-persisted-pane-width";
 import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
@@ -96,18 +130,24 @@ import {
   sessionThreadKey,
   sidebarRowKey,
   threadIndicator,
+  runningSource,
+  ciSource,
+  quietMark,
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
+  listedThreadKeys,
+  rolledUpWorkers,
   type RecencyThreadSection,
   type ScriptRunListEntry,
   type SidebarListRow,
   type ThreadSidebarModel,
   type ThreadListEntry,
   type WorkspaceThreadGroup,
+  type ThreadIndicator,
 } from "../../../contracts/thread-groups";
+import { quietMarkTitle } from "../../../contracts/quiet-mark-title";
 import { useFolderActivity } from "./folder-activity-preference";
-import { useQuickAnswers } from "./quick-answers-preference";
 import {
   quickAnswerProgressText,
   splitQuestionTitle,
@@ -116,7 +156,8 @@ import {
 import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
 import type { ScriptRunRecord } from "../../../contracts/project-runs";
-import type { DesktopAppState } from "../../../contracts/desktop-state";
+import type { DesktopAppState, StartupDiagnostic } from "../../../contracts/desktop-state";
+import { StartupProblemsDialog } from "../startup-problems/startup-problems-dialog";
 import {
   ActionErrorAlert,
   ActionPendingIndicator,
@@ -124,7 +165,7 @@ import {
 } from "../../app/actions/action-feedback";
 import {
   quickAnswerKey,
-  threadActionKeys,
+  threadRowActionKeys,
   PICK_WORKSPACE_KEY,
   SIDEBAR_REORDER_KEY,
   THREAD_GROUPING_KEY,
@@ -135,7 +176,6 @@ import {
   workspaceCollapseKey,
   workspaceRemoveKey,
   workspaceRenameKey,
-  worktreeCreateKey,
   worktreeRemoveKey,
 } from "../../app/actions/action-keys";
 import {
@@ -149,13 +189,22 @@ import {
 interface SidebarProps {
   readonly activeView: AppView;
   readonly selectedRunId: string;
+  readonly selectedStartId: string;
   readonly scriptRuns: readonly ScriptRunRecord[];
+  readonly startupDiagnostics: readonly StartupDiagnostic[];
   readonly selectedWorkspace: WorkspaceRecord | undefined;
   readonly selectedSession: SessionRecord | undefined;
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
   readonly threadSidebarModel: ThreadSidebarModel;
   readonly threadGrouping: ThreadGrouping;
+  readonly quickAnswers: boolean;
   readonly pausedThreadCount: number;
+  /** The merge queue's lanes and its last merges, newest first. */
+  readonly mergeQueue: {
+    readonly lanes: readonly MergeQueueLaneView[];
+    readonly merged: readonly MergeQueueMergedRecord[];
+  };
+  readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
   readonly collapsedWorkspaceIds: readonly string[];
   readonly linkedWorktreeByWorkspaceId: ReadonlyMap<string, WorktreeRecord>;
@@ -192,6 +241,44 @@ type ExpandedThreadsState = readonly [
   Dispatch<SetStateAction<ReadonlySet<string>>>,
 ];
 
+type PausedMarkKey =
+  | "turnSlots.pausedHighLoad"
+  | "turnSlots.pausedLowDisk"
+  | "turnSlots.pausedDiskFull"
+  | "turnSlots.childPausedHighLoad"
+  | "turnSlots.childPausedLowDisk"
+  | "turnSlots.childPausedDiskFull";
+
+/** The title of the paused mark: the row's own reason, else the first nested child's. */
+function pausedMarkTitle(thread: ThreadListEntry): PausedMarkKey {
+  const reasonOf = (entry: ThreadListEntry) =>
+    entry.session.turnWait ?? (entry.session.pause?.cause === "disk" ? "disk-critical" : undefined);
+  const named = (reason: string | undefined, child: boolean): PausedMarkKey | undefined =>
+    reason === "disk-low"
+      ? child
+        ? "turnSlots.childPausedLowDisk"
+        : "turnSlots.pausedLowDisk"
+      : reason === "disk-critical"
+        ? child
+          ? "turnSlots.childPausedDiskFull"
+          : "turnSlots.pausedDiskFull"
+        : reason === "load"
+          ? child
+            ? "turnSlots.childPausedHighLoad"
+            : "turnSlots.pausedHighLoad"
+          : undefined;
+  const own = named(reasonOf(thread), false);
+  if (own) return own;
+  const visit = (entries: readonly ThreadListEntry[]): PausedMarkKey | undefined => {
+    for (const entry of entries) {
+      const found = named(reasonOf(entry), true) ?? visit(entry.children ?? []);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return visit(thread.children ?? []) ?? "turnSlots.childPausedHighLoad";
+}
+
 /**
  * The parents the user opened; every parent starts collapsed on launch. The caller owns it
  * so it survives the full-screen settings views, which unmount the sidebar.
@@ -199,6 +286,14 @@ type ExpandedThreadsState = readonly [
 export function useExpandedThreads(): ExpandedThreadsState {
   return useState<ReadonlySet<string>>(() => new Set());
 }
+
+/** Marks that are a dot with at most a fixed title. */
+const PLAIN_MARKS: ReadonlyMap<ThreadIndicator, string | undefined> = new Map([
+  ["waiting", "Waiting for your answer"],
+  ["stalled", "Task stalled: no activity"],
+  ["failed", undefined],
+  ["unseen", undefined],
+]);
 
 const SIDEBAR_WIDTH_RANGE = { min: 200, max: 520 } as const;
 
@@ -232,6 +327,7 @@ const ThreadListContext = createContext<
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
       readonly threadsViewActive: boolean;
+      readonly quickAnswersOn: boolean;
       readonly answering: ReadonlyMap<string, AnsweringQuickAnswer>;
       readonly sendQuickAnswer: (
         thread: ThreadListEntry,
@@ -268,11 +364,20 @@ export function Sidebar(props: SidebarProps) {
   const wsMenu = useStableProps(props.wsMenu);
   const threadMenu = useStableProps(props.threadMenu);
   const backlog = useStableProps(props.backlog);
+  const mergeQueue = useStableProps(props.mergeQueue);
   const {
     expandedThreads: [expanded, setExpanded],
     ...rest
   } = props;
-  const stable = useStableProps({ ...rest, wsMenu, threadMenu, backlog, expanded, setExpanded });
+  const stable = useStableProps({
+    ...rest,
+    wsMenu,
+    threadMenu,
+    backlog,
+    mergeQueue,
+    expanded,
+    setExpanded,
+  });
   return <SidebarBody {...stable} />;
 }
 
@@ -282,13 +387,18 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
   const {
     activeView,
     selectedRunId,
+    selectedStartId,
     scriptRuns,
+    startupDiagnostics,
     selectedWorkspace,
     selectedSession,
     visibleWorkspaces,
     threadSidebarModel,
     threadGrouping,
+    quickAnswers,
     pausedThreadCount,
+    mergeQueue,
+    providerLimits,
     pauseAllAvailable,
     collapsedWorkspaceIds,
     linkedWorktreeByWorkspaceId,
@@ -309,6 +419,18 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     runStateAction,
     backlog,
   } = props;
+
+  const threadStartActions: ThreadStartActions = {
+    activeView,
+    selectedStartId,
+    select: (startId) => {
+      runStateAction({
+        key: threadStartKey(startId),
+        label: "Opening thread...",
+        run: () => api.selectThreadStart(startId),
+      }).catch(logUnexpectedActionError);
+    },
+  };
 
   const scriptRunActions: ScriptRunActions = {
     api,
@@ -334,6 +456,8 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       runStateAction({
         key: scriptRunKey(runId),
         label: archived ? "Archiving..." : "Restoring...",
+        quiet: true,
+        optimistic: earlyPatch({ kind: "archiveRun", run: runId, archived }),
         run: () => api.setScriptRunArchived(runId, archived),
       }).catch(logUnexpectedActionError);
     },
@@ -362,6 +486,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     sidebarWidth === undefined ? undefined : { "--sidebar-width": `${sidebarWidth}px` };
   const [activeId, setActiveId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const [startupProblemsOpen, setStartupProblemsOpen] = useState(false);
   const [expandedHistory, setExpandedHistory] = useState<ReadonlySet<string>>(() => new Set());
   const toggleThread = useCallback(
     (key: string) =>
@@ -454,12 +579,14 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     },
     [api, runStateAction],
   );
+  const listedThreads = useMemo(() => listedThreadKeys(threadSidebarModel), [threadSidebarModel]);
   const threadListContext = useMemo(
     () => ({
       shortcuts: shortcutByKey,
       expanded: expandedThreads,
       toggle: toggleThread,
       threadsViewActive: activeView === "threads",
+      quickAnswersOn: quickAnswers,
       answering,
       sendQuickAnswer,
       backlogWorkspaceIds: backlog.workspaceIds,
@@ -475,6 +602,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expandedThreads,
       toggleThread,
       activeView,
+      quickAnswers,
       answering,
       sendQuickAnswer,
       backlog.workspaceIds,
@@ -737,6 +865,14 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
           <PlusIcon />
           <span>New thread</span>
         </button>
+        <button
+          className="sidebar__new-project"
+          type="button"
+          onClick={() => onSetActiveView("new-project")}
+        >
+          <FolderPlusIcon />
+          <span>New project</span>
+        </button>
 
         <div
           className="sidebar__nav"
@@ -772,6 +908,26 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
             <SettingsIcon />
             <span>Settings</span>
           </button>
+          {startupDiagnostics.length > 0 ? (
+            <button
+              className="sidebar__nav-item sidebar__nav-item--warning"
+              type="button"
+              data-testid="sidebar-startup-problems"
+              onClick={() => setStartupProblemsOpen(true)}
+            >
+              <WarningIcon />
+              <span>{t("startupProblems.entry", { count: startupDiagnostics.length })}</span>
+            </button>
+          ) : null}
+          {startupProblemsOpen && startupDiagnostics.length > 0
+            ? createPortal(
+                <StartupProblemsDialog
+                  diagnostics={startupDiagnostics}
+                  onClose={() => setStartupProblemsOpen(false)}
+                />,
+                document.body,
+              )
+            : null}
         </div>
       </div>
 
@@ -820,6 +976,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
           </div>
         </div>
         <ActionErrorAlert className="action-error--section" statuses={threadsHeaderStatuses} />
+        <LimitStatusStrip statuses={providerLimits} />
         {pausedThreadCount > 0 ? (
           <div className="paused-threads" data-testid="paused-threads">
             <span>{t("threadPause.count", { count: pausedThreadCount })}</span>
@@ -856,160 +1013,170 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
             <ActionPendingIndicator statuses={pickFolderStatuses} />
           </div>
         ) : (
-          <ScriptRunActionsContext.Provider value={scriptRunActions}>
-            <DndContext
-              sensors={sensors}
-              collisionDetection={headerCollision}
-              onDragStart={handleDragStart}
-              onDragEnd={handleDragEnd}
-            >
-              <ThreadListContext.Provider value={threadListContext}>
-                <div className="workspace-list" data-testid="workspace-list">
-                  <SortableContext items={rootGroupIds} strategy={verticalListSortingStrategy}>
-                    {rootGroups.map((group) => (
-                      <SortableWorkspaceFolder
-                        key={group.workspace.id}
-                        workspace={group.workspace}
-                        rows={threadGrouping === "workspace" ? group.rows : undefined}
-                        historyExpanded={expandedHistory.has(
-                          workspaceHistoryExpansionKey(group.workspace.id),
-                        )}
-                        onToggleHistory={() =>
-                          toggleHistoryExpanded(workspaceHistoryExpansionKey(group.workspace.id))
-                        }
-                        collapsed={collapsedFolderIds.has(group.workspace.id)}
-                        onToggleCollapsed={() =>
-                          setFolderCollapsed(
-                            group.workspace.id,
-                            !collapsedFolderIds.has(group.workspace.id),
-                          )
-                        }
-                        canDrag={canDrag}
-                        selectedWorkspace={selectedWorkspace}
-                        selectedSession={selectedSession}
-                        linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
-                        wsMenu={wsMenu}
-                        api={api}
-                        threadMenu={threadMenu}
-                        onNewThread={onNewThread}
-                        onArchiveSession={onArchiveSession}
-                        onSelectSession={onSelectSession}
-                        onSetSessionPinned={onSetSessionPinned}
-                      />
-                    ))}
-                  </SortableContext>
-                  {orphanGroups.map((group) => (
-                    <section
-                      key={group.workspace.id}
-                      className="workspace-group"
-                      data-workspace-id={group.workspace.id}
-                    >
-                      <WorkspaceFolderContent
-                        workspace={group.workspace}
-                        rows={threadGrouping === "workspace" ? group.rows : undefined}
-                        historyExpanded={expandedHistory.has(
-                          workspaceHistoryExpansionKey(group.workspace.id),
-                        )}
-                        onToggleHistory={() =>
-                          toggleHistoryExpanded(workspaceHistoryExpansionKey(group.workspace.id))
-                        }
-                        collapsed={collapsedFolderIds.has(group.workspace.id)}
-                        onToggleCollapsed={() =>
-                          setFolderCollapsed(
-                            group.workspace.id,
-                            !collapsedFolderIds.has(group.workspace.id),
-                          )
-                        }
-                        canDrag={false}
-                        selectedWorkspace={selectedWorkspace}
-                        selectedSession={selectedSession}
-                        linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
-                        wsMenu={wsMenu}
-                        api={api}
-                        threadMenu={threadMenu}
-                        onNewThread={onNewThread}
-                        onArchiveSession={onArchiveSession}
-                        onSelectSession={onSelectSession}
-                        onSetSessionPinned={onSetSessionPinned}
-                      />
-                    </section>
-                  ))}
-                  {pinnedThreads.length > 0 ? (
-                    <PinnedThreadsSection
-                      pinnedThreads={pinnedThreads}
-                      sortableIds={pinnedSortableIds}
-                      sortableIdForThread={pinnedSortableId}
-                      selectedWorkspace={selectedWorkspace}
-                      selectedSession={selectedSession}
-                      threadMenu={threadMenu}
-                      onArchiveSession={onArchiveSession}
+          <ThreadStartActionsContext.Provider value={threadStartActions}>
+            <ScriptRunActionsContext.Provider value={scriptRunActions}>
+              <DndContext
+                sensors={sensors}
+                collisionDetection={headerCollision}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+              >
+                <ThreadListContext.Provider value={threadListContext}>
+                  <div className="workspace-list" data-testid="workspace-list">
+                    <MergeQueueSection
+                      lanes={mergeQueue.lanes}
+                      merged={mergeQueue.merged}
+                      listedThreads={listedThreads}
+                      api={api}
+                      runStateAction={runStateAction}
                       onSelectSession={onSelectSession}
-                      onSetSessionPinned={onSetSessionPinned}
                     />
-                  ) : null}
-                  {threadGrouping === "time"
-                    ? threadSidebarModel.recencySections.map((section) => (
-                        <RecencyThreadSectionView
-                          key={section.bucket}
-                          section={section}
+                    <SortableContext items={rootGroupIds} strategy={verticalListSortingStrategy}>
+                      {rootGroups.map((group) => (
+                        <SortableWorkspaceFolder
+                          key={group.workspace.id}
+                          workspace={group.workspace}
+                          rows={threadGrouping === "workspace" ? group.rows : undefined}
                           historyExpanded={expandedHistory.has(
-                            recencyHistoryExpansionKey(section.bucket),
+                            workspaceHistoryExpansionKey(group.workspace.id),
                           )}
                           onToggleHistory={() =>
-                            toggleHistoryExpanded(recencyHistoryExpansionKey(section.bucket))
+                            toggleHistoryExpanded(workspaceHistoryExpansionKey(group.workspace.id))
                           }
+                          collapsed={collapsedFolderIds.has(group.workspace.id)}
+                          onToggleCollapsed={() =>
+                            setFolderCollapsed(
+                              group.workspace.id,
+                              !collapsedFolderIds.has(group.workspace.id),
+                            )
+                          }
+                          canDrag={canDrag}
                           selectedWorkspace={selectedWorkspace}
                           selectedSession={selectedSession}
+                          linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
+                          wsMenu={wsMenu}
+                          api={api}
                           threadMenu={threadMenu}
+                          onNewThread={onNewThread}
                           onArchiveSession={onArchiveSession}
                           onSelectSession={onSelectSession}
                           onSetSessionPinned={onSetSessionPinned}
                         />
-                      ))
-                    : null}
-                  {threadSidebarModel.archivedThreads.length > 0 ||
-                  threadSidebarModel.archivedRuns.length > 0 ? (
-                    <ArchivedThreadsSection
-                      archivedThreads={threadSidebarModel.archivedThreads}
-                      archivedRuns={threadSidebarModel.archivedRuns}
-                      open={archivedOpen}
-                      onToggle={() => setArchivedOpen((current) => !current)}
-                      selectedWorkspace={selectedWorkspace}
-                      selectedSession={selectedSession}
-                      threadMenu={threadMenu}
-                      onUnarchiveSession={onUnarchiveSession}
-                      onSelectSession={onSelectSession}
-                      onSetSessionPinned={onSetSessionPinned}
-                    />
-                  ) : null}
-                </div>
-                <DragOverlay>
-                  {activePinnedThread ? (
-                    <ThreadSessionRow
-                      active={
-                        activePinnedThread.workspaceId === selectedWorkspace?.id &&
-                        activePinnedThread.session.id === selectedSession?.id
-                      }
-                      thread={activePinnedThread}
-                      showContext
-                      overlay
-                    />
-                  ) : activeFolder ? (
-                    <div className="workspace-group workspace-group--overlay">
-                      <WorkspaceFolderContent
-                        workspace={activeFolder}
-                        canDrag={false}
+                      ))}
+                    </SortableContext>
+                    {orphanGroups.map((group) => (
+                      <section
+                        key={group.workspace.id}
+                        className="workspace-group"
+                        data-workspace-id={group.workspace.id}
+                      >
+                        <WorkspaceFolderContent
+                          workspace={group.workspace}
+                          rows={threadGrouping === "workspace" ? group.rows : undefined}
+                          historyExpanded={expandedHistory.has(
+                            workspaceHistoryExpansionKey(group.workspace.id),
+                          )}
+                          onToggleHistory={() =>
+                            toggleHistoryExpanded(workspaceHistoryExpansionKey(group.workspace.id))
+                          }
+                          collapsed={collapsedFolderIds.has(group.workspace.id)}
+                          onToggleCollapsed={() =>
+                            setFolderCollapsed(
+                              group.workspace.id,
+                              !collapsedFolderIds.has(group.workspace.id),
+                            )
+                          }
+                          canDrag={false}
+                          selectedWorkspace={selectedWorkspace}
+                          selectedSession={selectedSession}
+                          linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
+                          wsMenu={wsMenu}
+                          api={api}
+                          threadMenu={threadMenu}
+                          onNewThread={onNewThread}
+                          onArchiveSession={onArchiveSession}
+                          onSelectSession={onSelectSession}
+                          onSetSessionPinned={onSetSessionPinned}
+                        />
+                      </section>
+                    ))}
+                    {pinnedThreads.length > 0 ? (
+                      <PinnedThreadsSection
+                        pinnedThreads={pinnedThreads}
+                        sortableIds={pinnedSortableIds}
+                        sortableIdForThread={pinnedSortableId}
                         selectedWorkspace={selectedWorkspace}
-                        linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
-                        wsMenu={wsMenu}
-                        api={api}
+                        selectedSession={selectedSession}
+                        threadMenu={threadMenu}
+                        onArchiveSession={onArchiveSession}
+                        onSelectSession={onSelectSession}
+                        onSetSessionPinned={onSetSessionPinned}
                       />
-                    </div>
-                  ) : null}
-                </DragOverlay>
-              </ThreadListContext.Provider>
-            </DndContext>
-          </ScriptRunActionsContext.Provider>
+                    ) : null}
+                    {threadGrouping === "time"
+                      ? threadSidebarModel.recencySections.map((section) => (
+                          <RecencyThreadSectionView
+                            key={section.bucket}
+                            section={section}
+                            historyExpanded={expandedHistory.has(
+                              recencyHistoryExpansionKey(section.bucket),
+                            )}
+                            onToggleHistory={() =>
+                              toggleHistoryExpanded(recencyHistoryExpansionKey(section.bucket))
+                            }
+                            selectedWorkspace={selectedWorkspace}
+                            selectedSession={selectedSession}
+                            threadMenu={threadMenu}
+                            onArchiveSession={onArchiveSession}
+                            onSelectSession={onSelectSession}
+                            onSetSessionPinned={onSetSessionPinned}
+                          />
+                        ))
+                      : null}
+                    {threadSidebarModel.archivedThreads.length > 0 ||
+                    threadSidebarModel.archivedRuns.length > 0 ? (
+                      <ArchivedThreadsSection
+                        archivedThreads={threadSidebarModel.archivedThreads}
+                        archivedRuns={threadSidebarModel.archivedRuns}
+                        open={archivedOpen}
+                        onToggle={() => setArchivedOpen((current) => !current)}
+                        selectedWorkspace={selectedWorkspace}
+                        selectedSession={selectedSession}
+                        threadMenu={threadMenu}
+                        onUnarchiveSession={onUnarchiveSession}
+                        onSelectSession={onSelectSession}
+                        onSetSessionPinned={onSetSessionPinned}
+                      />
+                    ) : null}
+                  </div>
+                  <DragOverlay>
+                    {activePinnedThread ? (
+                      <ThreadSessionRow
+                        active={
+                          activePinnedThread.workspaceId === selectedWorkspace?.id &&
+                          activePinnedThread.session.id === selectedSession?.id
+                        }
+                        thread={activePinnedThread}
+                        showContext
+                        overlay
+                      />
+                    ) : activeFolder ? (
+                      <div className="workspace-group workspace-group--overlay">
+                        <WorkspaceFolderContent
+                          workspace={activeFolder}
+                          canDrag={false}
+                          selectedWorkspace={selectedWorkspace}
+                          linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
+                          wsMenu={wsMenu}
+                          api={api}
+                        />
+                      </div>
+                    ) : null}
+                  </DragOverlay>
+                </ThreadListContext.Provider>
+              </DndContext>
+            </ScriptRunActionsContext.Provider>
+          </ThreadStartActionsContext.Provider>
         )}
       </div>
       {mcpAttentionCount > 0 || pupNeedsAttention || claudeCodeAttention ? (
@@ -1143,7 +1310,7 @@ function WorkspaceFolderContent(
   const activeActionKeys = useActiveActionKeys();
   const hasActionFeedback = (row: SidebarListRow) =>
     row.kind === "thread" &&
-    threadActionKeys(row.entry.workspaceId, row.entry.session.id).some((key) =>
+    threadRowActionKeys(row.entry.workspaceId, row.entry.session.id).some((key) =>
       activeActionKeys.has(key),
     );
   const history = rows
@@ -1296,20 +1463,7 @@ function WorkspaceFolderContent(
                   >
                     Remove worktree
                   </button>
-                ) : (
-                  <button
-                    className="workspace-menu__item"
-                    disabled={pendingFolderActions.has(worktreeCreateKey(workspace.id))}
-                    type="button"
-                    onClick={(event) =>
-                      wsMenu.runWorkspaceMenuAction(event, () =>
-                        wsMenu.createWorktree(workspace.id),
-                      )
-                    }
-                  >
-                    Create permanent worktree
-                  </button>
-                )}
+                ) : null}
                 <button
                   className="workspace-menu__item"
                   disabled={pendingFolderActions.has(workspaceRenameKey(workspace.id))}
@@ -1403,7 +1557,9 @@ function WorkspaceFolderContent(
         <>
           <div className="session-list session-list--history">
             {history.visible.map((row) =>
-              row.kind === "run" ? (
+              row.kind === "start" ? (
+                <ThreadStartRow key={sidebarRowKey(row)} start={row.start} />
+              ) : row.kind === "run" ? (
                 <ScriptRunRow key={sidebarRowKey(row)} run={row.run} />
               ) : (
                 <HistoryThreadRow
@@ -1466,7 +1622,9 @@ function RecencyThreadSectionView({
       <div className="recency-thread-group__head">{section.label}</div>
       <div className="session-list session-list--history">
         {history.visible.map((row) =>
-          row.kind === "run" ? (
+          row.kind === "start" ? (
+            <ThreadStartRow key={sidebarRowKey(row)} start={row.start} />
+          ) : row.kind === "run" ? (
             <ScriptRunRow key={sidebarRowKey(row)} run={row.run} />
           ) : (
             <HistoryThreadRow
@@ -1975,22 +2133,36 @@ const ThreadSessionRow = memo(
     useRenderCount(overlay ? "row-overlay" : `row:${thread.workspaceId}:${thread.session.id}`);
     const { t } = useTranslation();
     const indicatorVariant = threadIndicator(thread);
+    const source = runningSource(thread);
+    const ciFrom = ciSource(thread);
+    const quiet = quietMark(thread);
     const tree = useContext(ThreadListContext);
     const target = { workspaceId: thread.workspaceId, sessionId: thread.session.id };
     const onSelect = () => onSelectSession?.(target);
     const rowActive = active && Boolean(tree?.threadsViewActive);
     const actionStatuses = useActionStatuses(
-      threadActionKeys(thread.workspaceId, thread.session.id),
+      threadRowActionKeys(thread.workspaceId, thread.session.id),
     );
     const pendingActions = usePendingKeys([
       threadPinKey(thread.workspaceId, thread.session.id),
       threadArchiveKey(thread.workspaceId, thread.session.id),
     ]);
     const showActionFeedback = !overlay;
+    const progressRows = taskProgressRows(thread.session, overlay);
     const stageTitle = splitStageTitle(thread.session.title);
-    const quickAnswersOn = useQuickAnswers();
+    const workers = rolledUpWorkers(thread);
+    const workersElement = workers ? (
+      <span className="session-row__running-workers" title={workers}>
+        {workers}
+      </span>
+    ) : null;
+    const stage = shownStage(
+      stageTitle.stage,
+      thread.session.pullRequests,
+      thread.mergeStatus !== undefined,
+    );
     const quickAnswerShown =
-      quickAnswersOn &&
+      tree?.quickAnswersOn &&
       !overlay &&
       !archived &&
       !hideQuickAnswer &&
@@ -2009,7 +2181,7 @@ const ThreadSessionRow = memo(
       "--backlog-anchor": `--backlog-${thread.session.id.replace(/[^\w-]/g, "_")}`,
     } as CSSProperties;
     const threadKey = sessionThreadKey(thread);
-    const children = thread.children ?? [];
+    const children = (thread.children ?? []).filter((child) => !child.taskMember);
     const childrenOpen = Boolean(tree?.expanded.has(threadKey));
     const pinned = Boolean(thread.session.pinnedAt);
     const actionContext = showContext ? ` in ${thread.contextLabel}` : "";
@@ -2039,6 +2211,8 @@ const ThreadSessionRow = memo(
           style={style}
           className={classes}
           data-sidebar-indicator={indicatorVariant}
+          data-running-source={source}
+          data-ci-source={ciFrom}
           data-session-pinned={pinned ? "true" : "false"}
           aria-busy={showActionFeedback && isActionBusy(actionStatuses) ? true : undefined}
           data-session-id={thread.session.id}
@@ -2072,9 +2246,10 @@ const ThreadSessionRow = memo(
             </button>
           ) : null}
           <button
-            aria-describedby={
-              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined
-            }
+            aria-describedby={describedBy(
+              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined,
+              progressRows,
+            )}
             className="session-row__select"
             onClick={(event) => {
               event.stopPropagation();
@@ -2085,10 +2260,10 @@ const ThreadSessionRow = memo(
             {...dragListeners}
           >
             <span className="session-row__leading" aria-hidden="true">
-              {indicatorVariant === "waiting" ? (
+              {PLAIN_MARKS.has(indicatorVariant) ? (
                 <span
-                  className="session-row__status session-row__status--waiting"
-                  title="Waiting for your answer"
+                  className={`session-row__status session-row__status--${indicatorVariant}`}
+                  title={PLAIN_MARKS.get(indicatorVariant)}
                 />
               ) : null}
               {indicatorVariant === "pausing" ? (
@@ -2100,11 +2275,31 @@ const ThreadSessionRow = memo(
               {indicatorVariant === "user-paused" ? (
                 <span
                   className="session-row__status session-row__status--user-paused"
-                  title={t("threadPause.paused")}
+                  title={t(
+                    thread.session.pause?.cause === "disk-cleared"
+                      ? "threadPause.pausedDiskWasFull"
+                      : "threadPause.paused",
+                  )}
                 />
               ) : null}
               {indicatorVariant === "running" ? (
-                <span className="session-row__status session-row__status--running" />
+                <span
+                  className={`session-row__status session-row__status--running${source === "rolled-up" ? " session-row__status--rolled-up" : ""}`}
+                />
+              ) : null}
+              {indicatorVariant === "ci" ? (
+                <span
+                  className={`session-row__status session-row__status--ci${ciFrom === "rolled-up" ? " session-row__status--rolled-up" : ""}`}
+                  title={quiet ? quietMarkTitle(quiet) : undefined}
+                />
+              ) : null}
+              {indicatorVariant === "sleeping" ? (
+                <span
+                  className={`session-row__status session-row__status--sleeping${quiet?.source === "rolled-up" ? " session-row__status--rolled-up" : ""}`}
+                  title={quiet ? quietMarkTitle(quiet) : undefined}
+                >
+                  <MoonIcon />
+                </span>
               ) : null}
               {indicatorVariant === "slot" ? (
                 <span
@@ -2119,11 +2314,7 @@ const ThreadSessionRow = memo(
               {indicatorVariant === "paused" ? (
                 <span
                   className="session-row__status session-row__status--paused"
-                  title={t(
-                    thread.session.turnWait
-                      ? "turnSlots.pausedHighLoad"
-                      : "turnSlots.childPausedHighLoad",
-                  )}
+                  title={t(pausedMarkTitle(thread))}
                 />
               ) : null}
               {indicatorVariant === "ready" ? (
@@ -2133,12 +2324,6 @@ const ThreadSessionRow = memo(
                 >
                   <CheckIcon />
                 </span>
-              ) : null}
-              {indicatorVariant === "failed" ? (
-                <span className="session-row__status session-row__status--failed" />
-              ) : null}
-              {indicatorVariant === "unseen" ? (
-                <span className="session-row__status session-row__status--unseen" />
               ) : null}
             </span>
             <span className="session-row__body">
@@ -2152,44 +2337,89 @@ const ThreadSessionRow = memo(
                   {stageTitle.title}
                 </span>
               </span>
-              {stageTitle.backlogTask && backlogLinked ? (
-                <span
-                  className="session-row__backlog-spacer"
-                  aria-hidden="true"
-                  style={backlogAnchorStyle}
-                >
-                  {stageTitle.backlogTask}
-                </span>
-              ) : stageTitle.backlogTask ? (
-                <span className="session-row__backlog-task">{stageTitle.backlogTask}</span>
-              ) : null}
-              {showContext ? (
+              {(() => {
+                const line = stageTitle.backlogTask ? (
+                  backlogLinked ? (
+                    <span
+                      className="session-row__backlog-spacer"
+                      aria-hidden="true"
+                      style={backlogAnchorStyle}
+                    >
+                      {stageTitle.backlogTask}
+                    </span>
+                  ) : (
+                    <span className="session-row__backlog-task">{stageTitle.backlogTask}</span>
+                  )
+                ) : showContext ? (
+                  <span className="session-row__context">{thread.contextLabel}</span>
+                ) : null;
+                const subtitleOwnsWorkers = !thread.workflowProgress;
+                if (line && subtitleOwnsWorkers) {
+                  return (
+                    <span className="session-row__subtitle">
+                      {line}
+                      {workersElement ? " - " : null}
+                      {workersElement}
+                    </span>
+                  );
+                }
+                if (line) return line;
+                return subtitleOwnsWorkers && workersElement ? (
+                  <span className="session-row__subtitle">{workersElement}</span>
+                ) : null;
+              })()}
+              {stageTitle.backlogTask && showContext ? (
                 <span className="session-row__context">{thread.contextLabel}</span>
               ) : null}
             </span>
             {thread.isWorkflow ? <span className="session-row__workflow">Workflow</span> : null}
-            {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
-            {mark ? (
-              <span
-                className="session-row__model-mark"
-                data-model-mark={mark}
-                role="img"
-                aria-label={MODEL_MARK_LABEL[mark]}
-              >
-                <ModelMarkGlyph mark={mark} />
-              </span>
+            {stage ? (
+              <StageBadge stage={stage} status={thread.mergeStatus} place={thread.mergePlace} />
             ) : null}
+            {mark ? <ModelMarkBadge mark={mark} className="session-row__model-mark" /> : null}
           </button>
           {thread.workflowProgress ? (
-            <span
-              id={`workflow-progress-${thread.session.id}`}
-              className="session-row__workflow-progress"
-              data-testid="workflow-progress"
-              title={thread.workflowProgress}
-            >
-              {thread.workflowProgress}
+            <span className="session-row__subtitle session-row__workflow-line">
+              <span
+                id={`workflow-progress-${thread.session.id}`}
+                className="session-row__workflow-progress"
+                data-testid="workflow-progress"
+                title={thread.workflowProgress}
+              >
+                {thread.workflowProgress}
+              </span>
+              {workersElement ? " - " : null}
+              {workersElement}
             </span>
           ) : null}
+          {activityRows(thread.session, overlay).map((activity) => (
+            <span
+              key="activity"
+              className="session-row__activity"
+              data-testid="thread-activity"
+              data-activity-source={activity.source}
+              title={activity.text}
+            >
+              {activity.text}
+            </span>
+          ))}
+          {progressRows.map((row) => (
+            <Fragment key={row.id}>
+              <span
+                className="session-row__task-progress"
+                data-testid="task-progress"
+                title={row.line}
+              >
+                {row.loops.map((text) => (
+                  <TaskProgressLoop key={text} text={text} testId="task-progress-loop" />
+                ))}
+                <span className="session-row__task-progress-text">{row.short}</span>
+              </span>
+              <span id={row.id} hidden>
+                {row.line}
+              </span>
+            </Fragment>
+          ))}
           {stageTitle.backlogTask && backlogLinked ? (
             <button
               className="session-row__backlog-task session-row__backlog-task--button"
@@ -2241,28 +2471,37 @@ const ThreadSessionRow = memo(
                   <PinIcon filled={pinned} />
                 </button>
               ) : null}
-              <span className="shortcut-tooltip-wrap session-row__tooltip-wrap">
-                <button
-                  aria-label={`${archived ? "Restore" : "Archive"} ${thread.session.title}${actionContext}`}
-                  className="icon-button session-row__action"
-                  disabled={pendingActions.has(
-                    threadArchiveKey(thread.workspaceId, thread.session.id),
-                  )}
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onAction?.(target);
-                  }}
-                >
-                  {archived ? <RestoreIcon /> : <ArchiveIcon />}
-                </button>
-                {threadMenu && !overlay && !menuOpen ? (
-                  <span className="shortcut-tooltip session-row__tooltip" role="tooltip">
-                    <span>{archived ? "Restore thread" : "Archive thread"}</span>
-                    {archived ? null : <kbd>{archiveThreadShortcut(threadMenu.platform)}</kbd>}
-                  </span>
-                ) : null}
-              </span>
+              {rowButton(archived, thread.worktreeRemoved) ? (
+                <span className="shortcut-tooltip-wrap session-row__tooltip-wrap">
+                  <button
+                    aria-label={`${archived ? "Restore" : "Archive"} ${thread.session.title}${actionContext}`}
+                    className="icon-button session-row__action"
+                    disabled={pendingActions.has(
+                      threadArchiveKey(thread.workspaceId, thread.session.id),
+                    )}
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (
+                        !archived &&
+                        archiveAsks(isFinishedStage(stageTitle.stage)) &&
+                        !window.confirm(question("archive", stageTitle.title))
+                      ) {
+                        return;
+                      }
+                      onAction?.(target);
+                    }}
+                  >
+                    {archived ? <RestoreIcon /> : <ArchiveIcon />}
+                  </button>
+                  {threadMenu && !overlay && !menuOpen ? (
+                    <span className="shortcut-tooltip session-row__tooltip" role="tooltip">
+                      <span>{archived ? "Restore thread" : "Archive thread"}</span>
+                      {archived ? null : <kbd>{archiveThreadShortcut(threadMenu.platform)}</kbd>}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
             </span>
             {threadMenu && menuOpen ? (
               <div className="session-row__menu-wrap" ref={threadMenu.menuWrapRef}>
@@ -2417,50 +2656,39 @@ function QuickAnswer({
   );
 }
 
-/** A lead thread's `[Stage]` tag drawn as a badge. */
-export function StageBadge({ stage }: { readonly stage: ThreadStage }) {
-  const label = `Stage: ${stage}`;
+/**
+ * A lead thread's stage drawn as a badge. For a task in the merge queue it also carries the queue
+ * mark: an icon with the place, "Head" or "Fixing".
+ */
+export function StageBadge({
+  stage,
+  status,
+  place,
+}: {
+  readonly stage: ShownStage;
+  readonly status?: string | undefined;
+  readonly place?: MergeQueuePlace | undefined;
+}) {
+  const badge = stageBadgeView(stage, status, place);
   return (
     <span
-      aria-label={label}
+      aria-label={badge.label}
       className={`session-row__stage session-row__stage--${stage.toLowerCase()}`}
-      title={label}
+      title={badge.label}
     >
       {stage}
+      {badge.mark ? (
+        <span
+          aria-label={badge.mark.status}
+          className="session-row__merge-mark"
+          data-attention={String(badge.mark.attention)}
+          data-testid="merge-status"
+          title={badge.mark.status}
+        >
+          <MergeQueueIcon />
+          {badge.mark.text}
+        </span>
+      ) : null}
     </span>
-  );
-}
-
-function ModelMarkGlyph({ mark }: { mark: ModelMark }) {
-  if (mark === "claude") {
-    return (
-      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
-        <path d={CLAUDE_LOGO_PATH} fill="#D97757" />
-      </svg>
-    );
-  }
-  if (mark === "openai") {
-    return (
-      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
-        <path d={OPENAI_LOGO_PATH} fill="currentColor" fillRule="evenodd" />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      viewBox="2.5 2.5 15 15"
-      width="12"
-      height="12"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-    >
-      <path
-        d="M10 3.3 15.8 6.4v7.2L10 16.7 4.2 13.6V6.4L10 3.3Z"
-        strokeLinejoin="round"
-        strokeWidth="1.4"
-      />
-      <path d="M4.5 6.65 10 9.7l5.5-3.05M10 9.8v6.5" strokeWidth="1.2" />
-    </svg>
   );
 }

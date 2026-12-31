@@ -13,6 +13,7 @@ interface ProjectPickerMenuProps {
   readonly selectedId: string;
   readonly onSelect: (id: string) => void;
   readonly onAddFolder: () => void;
+  readonly onNewProject: () => void;
 }
 
 export function ProjectPickerMenu({
@@ -20,6 +21,7 @@ export function ProjectPickerMenu({
   selectedId,
   onSelect,
   onAddFolder,
+  onNewProject,
 }: ProjectPickerMenuProps) {
   const [open, setOpen] = useState(false);
   const picking = usePendingKeys([PICK_WORKSPACE_KEY]).has(PICK_WORKSPACE_KEY);
@@ -28,7 +30,7 @@ export function ProjectPickerMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [focusIndex, setFocusIndex] = useState(0);
   const selected = projects.find((project) => project.id === selectedId) ?? projects[0];
-  const entryCount = projects.length + 1;
+  const entryCount = projects.length + 2;
 
   const openMenu = () => {
     const checkedIndex = projects.findIndex((project) => project.id === selected?.id);
@@ -150,6 +152,18 @@ export function ProjectPickerMenu({
             }}
           >
             <span>Add folder...</span>
+          </button>
+          <button
+            className="workspace-menu__item review-menu__item"
+            type="button"
+            role="menuitem"
+            tabIndex={focusIndex === projects.length + 1 ? 0 : -1}
+            onClick={() => {
+              setOpen(false);
+              onNewProject();
+            }}
+          >
+            <span>New project...</span>
           </button>
         </div>
       ) : null}

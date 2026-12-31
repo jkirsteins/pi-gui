@@ -21,6 +21,9 @@ tmp-chat-parity.png
 tmp-latest-design.png
 tmp-sample-design.png
 
+# The window's generated WebAssembly binding
+/crates/pi-client-wasm/pkg/
+
 # Vite dev build artifacts
 *.js
 *.css
