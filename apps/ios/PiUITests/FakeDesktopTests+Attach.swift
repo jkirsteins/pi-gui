@@ -1,8 +1,8 @@
 import XCTest
 
-// For every wait on Apple's picker processes. iOS can take long to start one: on a Mac with a load of 400 to
-// 900 the first photo took 73 s and a picker up to 31 s. A passing run does not wait longer for the higher limit.
-private let pickerTimeout: TimeInterval = 120
+// For every wait on Apple's picker processes. On a Mac with a load near 1000, iOS took 102 s only to create
+// the file picker's process. A passing run does not wait longer for the higher limit.
+private let pickerTimeout: TimeInterval = 300
 
 extension FakeDesktopTests {
     func testARecentPhotoAttachesToANewThread() throws {
