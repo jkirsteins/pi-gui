@@ -80,3 +80,38 @@ for (const mode of ["app-global", "per-repo"] as const) {
     expect((await store.buildCreateSessionOptions("ws"))?.billing).toBe("api");
   });
 }
+
+test("a role thread of a project that is not loaded starts on its role model", async () => {
+  const { store } = await storeWithHeldSave("app-global");
+  let loads = 0;
+  Object.assign(store, {
+    state: {
+      modelSettingsScopeMode: "app-global",
+      workspaces: [{ id: "ws", kind: "worktree", usesOpenSpec: true }],
+    },
+    defaultModelBilling: { any: { provider: "anthropic", modelId: "old", billing: "api" } },
+    runtimeGeneration: 0,
+    seedSettingsMtimeBaseline: async () => undefined,
+    isBuiltinExtensionEnabled: () => true,
+    loadEffectiveModelSettingsForWorkspace: async () => ({
+      defaultProvider: "anthropic",
+      defaultModelId: "old",
+    }),
+    driver: {
+      runtimeSupervisor: {
+        getRuntimeSnapshot: async () => {
+          loads += 1;
+          return {
+            providers: [{ id: "claude-bridge", billing: { plan: true, api: false } }],
+            models: [{ providerId: "claude-bridge", modelId: "claude-opus-5-6", available: true }],
+          };
+        },
+      },
+    },
+  });
+  expect(await store.buildCreateSessionOptions("ws")).toMatchObject({
+    initialModel: { provider: "claude-bridge", modelId: "claude-opus-5-6" },
+    billing: "plan",
+  });
+  expect(loads).toBe(1);
+});

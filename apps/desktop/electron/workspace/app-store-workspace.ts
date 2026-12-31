@@ -148,7 +148,7 @@ export interface WorkspaceOwnerHost {
   roleStartModel(
     workspaceId: string,
     workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform">,
-  ): SessionModelSelection | undefined;
+  ): Promise<SessionModelSelection | undefined>;
   /** Check a new thread's flag choices against the flags this workspace's extensions registered. */
   resolveExtensionFlags(
     workspaceId: string,

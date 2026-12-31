@@ -65,7 +65,7 @@ function billed(
 }
 
 /** The thread's lifecycle role with its role table models and effort. */
-function roleOf({ workspace, lifecycleEnabled, childGoal, runtime }: RoleFacts) {
+export function roleOf({ workspace, lifecycleEnabled, childGoal, runtime }: RoleFacts) {
   if (!lifecycleEnabled || !workspace || !isTaskWorkspace(workspace)) return undefined;
   const role = childGoal === undefined ? "lead" : workerRoleOfBrief(childGoal);
   if (!role) return undefined;

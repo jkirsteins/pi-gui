@@ -211,7 +211,7 @@ test("a lifecycle thread runs on its role model when the default's key is gone",
     await writeFile(join(app.workspacePath, "openspec", "config.yaml"), "schema: spec-driven\n");
     await initGitRepo(app.workspacePath);
     await commitAllInGitRepo(app.workspacePath, "init");
-    const { window } = await app.launch();
+    let { window } = await app.launch();
     await saveKey(window);
     await pickApiKeyDefault(window);
     await removeKey(window);
@@ -249,6 +249,40 @@ test("a lifecycle thread runs on its role model when the default's key is gone",
     expect((await thread())?.config?.provider).toBe("claude-bridge");
     await window.waitForTimeout(3_000);
     expect(app.models).not.toContain(THREAD_MODEL);
+
+    // After a restart only the worktree thread's folder is loaded, and it starts one in the root.
+    const firstThread = (await getDesktopState(window)).workspaces.find(
+      (w) => w.kind === "worktree",
+    )!;
+    await window.evaluate((target) => globalThis.window.piApp!.selectSession(target), {
+      workspaceId: firstThread.id,
+      sessionId: firstThread.sessions[0]!.id,
+    });
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedWorkspaceId)
+      .toBe(firstThread.id);
+    ({ window } = await app.launch({ folder: false }));
+    const bridgeReady = async () =>
+      Object.entries((await getDesktopState(window)).runtimeByWorkspace)
+        .filter(([, r]) => r.models.some((m) => m.providerId === "claude-bridge" && m.available))
+        .map(([id]) => id);
+    await expect.poll(bridgeReady, { timeout: 30_000 }).toEqual([firstThread.id]);
+    await window.evaluate(
+      (id) =>
+        globalThis.window.piApp!.startThread({
+          rootWorkspaceId: id,
+          environment: "worktree",
+          prompt: "second",
+        }),
+      rootWorkspaceId,
+    );
+    const second = async () =>
+      (await getDesktopState(window)).workspaces
+        .filter((w) => w.kind === "worktree" && w.id !== firstThread.id)
+        .flatMap((w) => w.sessions)[0];
+    await expect
+      .poll(async () => (await second())?.config?.modelId, { timeout: 30_000 })
+      .toBe("claude-opus-5-6");
   } finally {
     await app.close();
   }

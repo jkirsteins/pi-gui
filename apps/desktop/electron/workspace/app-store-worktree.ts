@@ -191,7 +191,7 @@ async function createThreadSession(
       // New thread sends the default as a model too, so only the flag tells a user's pick.
       const role = extensionFlags.applied[MODEL_PICKED_FLAG]
         ? undefined
-        : store.roleStartModel(
+        : await store.roleStartModel(
             input.rootWorkspaceId,
             // A new worktree is not in state yet.
             store

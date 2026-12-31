@@ -271,7 +271,12 @@ import {
   workflowTreeOf,
 } from "../../contracts/archive-family";
 import { picksOf, withPick, type PickerKind } from "../../contracts/extension-flags";
-import { roleStartModel, threadDefault, type ThreadDefault } from "../orchestration/thread-default";
+import {
+  roleOf,
+  roleStartModel,
+  threadDefault,
+  type ThreadDefault,
+} from "../orchestration/thread-default";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -6801,7 +6806,7 @@ export class DesktopAppStore {
     }
     const { defaultProvider: provider, defaultModelId: modelId } = effectiveSettings;
     // A role thread never takes the default's billing type: a missing credential would stop it.
-    const role = this.roleStartModelFor(
+    const role = await this.roleStartModelFor(
       workspaceId,
       this.state.workspaces.find((entry) => entry.id === workspaceId),
       childGoal,
@@ -6830,17 +6835,21 @@ export class DesktopAppStore {
     };
   }
 
-  private roleStartModelFor(
+  private async roleStartModelFor(
     workspaceId: string,
     workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform"> | undefined,
     childGoal?: string,
   ) {
-    return roleStartModel({
+    const facts = {
       workspace,
       childGoal,
       lifecycleEnabled: this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
-      runtime: this.runtimeByWorkspace.get(workspaceId),
-    });
+      runtime: undefined,
+    };
+    if (!roleOf(facts)) return undefined;
+    // An agent can start a thread in a project no window has shown yet.
+    await this.ensureRuntimeLoaded(workspaceId);
+    return roleStartModel({ ...facts, runtime: this.runtimeByWorkspace.get(workspaceId) });
   }
 
   private defaultBillingKey(ownerWorkspaceId: string): string {
