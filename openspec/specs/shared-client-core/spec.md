@@ -274,7 +274,7 @@ After an edit, the thread composer of the window SHALL keep the text as it was t
 
 ### Requirement: A failed send's text goes back only to its own thread's composer
 
-When a send settles without being taken after the composer has switched to another thread, the core SHALL leave the shown composer's text and saved draft unchanged. Main hands the failed text back to the draft of the thread it was sent to.
+When a send settles without being taken after the composer has switched to another thread, the core SHALL leave the shown composer's text and saved draft unchanged. Main keeps a failed message with the thread it was sent to, and hands the text of a failed command back to that thread's draft.
 
 #### Scenario: A send that settles after a thread switch leaves the shown composer alone
 

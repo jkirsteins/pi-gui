@@ -1672,3 +1672,28 @@ button.event-box__header:focus-visible {
   font-size: 12px;
   text-decoration: underline;
 }
+
+/* Under a message that is on its way or was not sent. */
+.timeline-item--user .timeline-item__user-stack > .timeline-item__send-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  margin-top: 4px;
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.timeline-item__send-status--failed > .timeline-item__send-label {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.timeline-item__send-action {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}

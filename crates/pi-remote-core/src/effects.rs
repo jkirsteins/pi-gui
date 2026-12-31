@@ -856,6 +856,16 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     HoldDue(u32),
+    /// Sends a failed message again.
+    RetryFailed {
+        /// The message id.
+        id: String,
+    },
+    /// Moves a failed message into the composer.
+    EditFailed {
+        /// The message id.
+        id: String,
+    },
     /// Drops a waiting message that never left the phone.
     CancelWaiting {
         /// The message id.

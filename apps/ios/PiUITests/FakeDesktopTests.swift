@@ -9,7 +9,7 @@ final class FakeDesktopTests: XCTestCase {
 
     private static let status = "Disk almost full: 8.0 GB free"
 
-    private func launchOnline(seams: Bool = true) throws -> XCUIApplication {
+    func launchOnline(seams: Bool = true) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["PI_TEST_SEAMS"] = seams ? "1" : nil
         app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = try XCTUnwrap(
@@ -172,6 +172,54 @@ final class FakeDesktopTests: XCTestCase {
         XCTAssertTrue(left.isEmpty || left == field.placeholderValue, "the composer is empty, not \"\(left)\"")
     }
 
+    func testSentAndFailedMessagesShowInTheTranscript() throws {
+        let app = try launchOnline()
+        app.element("thread-idle-1").tap()
+        let field = app.element("composer-field")
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.element("message-5").waitForExistence(timeout: 10))
+        let failed = app.element("failed-message")
+
+        send("hold me", app)
+        let label = app.staticTexts["waiting-label"]
+        XCTAssertTrue(label.waitForExistence(timeout: 2), "the held message shows before its answer")
+        XCTAssertEqual(label.label, "Sending")
+        XCTAssertTrue(app.element("message-6").waitForExistence(timeout: 10))
+        XCTAssertTrue(label.waitForNonExistence(timeout: 10), "the mark is gone")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "hold me")).count, 1)
+
+        send("refuse me", app)
+        XCTAssertTrue(failed.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["failed-label"].label, "Failed to send")
+        XCTAssertEqual(app.staticTexts["failed-reason"].label, "No API key")
+        assertComposer(field, holds: "")
+        app.buttons["failed-retry"].tap()
+        XCTAssertTrue(app.element("message-7").waitForExistence(timeout: 10))
+        XCTAssertTrue(failed.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(label.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "refuse me")).count, 1)
+
+        send("change me", app)
+        XCTAssertTrue(failed.waitForExistence(timeout: 10))
+        app.buttons["failed-edit"].tap()
+        XCTAssertTrue(failed.waitForNonExistence(timeout: 10), "the row is gone")
+        assertComposer(field, holds: "change me")
+    }
+
+    private func send(_ text: String, _ app: XCUIApplication) {
+        let field = app.element("composer-field")
+        field.tap()
+        field.typeText(text)
+        app.buttons["send"].tap()
+    }
+
+    private func assertComposer(_ field: XCUIElement, holds text: String) {
+        let value = field.value as? String ?? ""
+        XCTAssertEqual(value == field.placeholderValue ? "" : value, text, "the composer's text")
+    }
+}
+
+extension FakeDesktopTests {
     func testTheProjectMenuPicksAProjectAndOpensNewProject() throws {
         let app = try launchOnline()
         app.tabBars.buttons["New thread"].tap()
@@ -254,5 +302,31 @@ final class FakeDesktopTests: XCTestCase {
         let end = Date().addingTimeInterval(10)
         while Date() < end, element.value as? String != value { Thread.sleep(forTimeInterval: 0.25) }
         XCTAssertEqual(element.value as? String, value)
+    }
+
+    func testAReadOnlyThreadShowsItsModelAndEffort() throws {
+        let app = try launchOnline()
+        app.element("thread-idle-1-title").tap()
+        let pill = app.element("pill-worker")
+        XCTAssertTrue(pill.waitForExistence(timeout: 10), "the worker has a pill")
+        pill.tap()
+        let notice = app.staticTexts["read-only-notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10), "the worker is read-only")
+        let model = app.staticTexts["composer-model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 5), "the model shows")
+        XCTAssertEqual(model.label, "anthropic:claude-opus-5-6")
+        XCTAssertEqual(app.staticTexts["composer-thinking"].label, "high")
+        XCTAssertFalse(app.buttons["composer-model"].exists, "the model is no menu")
+        XCTAssertFalse(app.buttons["composer-thinking"].exists, "the effort is no menu")
+        app.element("pill-plain-worker").tap()
+        XCTAssertTrue(model.waitForNonExistence(timeout: 10), "no model chip")
+        XCTAssertFalse(app.element("composer-model").exists)
+        XCTAssertFalse(app.element("composer-thinking").exists, "no effort chip")
+        let below = app.staticTexts.allElementsBoundByIndex.filter { $0.frame.minY >= notice.frame.maxY }
+        XCTAssertEqual(below.map(\.label).filter { $0 != "Chat with Lead" }, [], "no placeholder")
+
+        app.buttons["chat-with-lead"].tap()
+        XCTAssertTrue(app.buttons["composer-model"].waitForExistence(timeout: 10), "the lead's model is a menu")
+        XCTAssertTrue(app.buttons["composer-thinking"].exists, "the lead's effort is a menu")
     }
 }

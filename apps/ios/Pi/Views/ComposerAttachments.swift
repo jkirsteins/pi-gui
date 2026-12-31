@@ -86,27 +86,30 @@ struct ComposerAttachments: View {
     }
 }
 
-/// The attach button and the pickers its menu opens.
+/// The attach button, its panel and the pickers the panel opens.
 struct AttachMenu: View {
     let identifier: String
     let enabled: Bool
     let onPick: (PickedAttachment) -> Void
     @State private var photos: [PhotosPickerItem] = []
+    @State private var recent: PhotosPickerItem?
+    @State private var panel = false
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
     @State private var takingPhoto = false
 
     var body: some View {
-        Menu {
-            Button("Photo Library") { choosingPhotos = true }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Take Photo") { takingPhoto = true }
-            }
-            Button("Choose File") { choosingFiles = true }
+        Button {
+            panel = true
         } label: {
             Image(systemName: "plus")
                 .foregroundStyle(Theme.Palette.muted)
                 .minTouchTarget()
+        }
+        .popover(isPresented: $panel) {
+            panelContent
+                .frame(width: 320)
+                .presentationCompactAdaptation(.popover)
         }
         .disabled(!enabled)
         .accessibilityLabel("Attach files")
@@ -116,6 +119,12 @@ struct AttachMenu: View {
             guard !items.isEmpty else { return }
             photos = []
             Task { await addPhotos(items) }
+        }
+        .onChange(of: recent) { _, item in
+            guard let item else { return }
+            panel = false
+            recent = nil
+            Task { await addPhotos([item]) }
         }
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) {
             result in
@@ -128,6 +137,37 @@ struct AttachMenu: View {
             }
             .ignoresSafeArea()
         }
+    }
+
+    private var panelContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Apple's picker runs outside the app, so the app gets only the photo the user taps.
+            PhotosPicker(selection: $recent, matching: .images) { EmptyView() }
+                .photosPickerStyle(.compact)
+                .photosPickerDisabledCapabilities([.search, .collectionNavigation, .stagingArea, .selectionActions])
+                .photosPickerAccessoryVisibility(.hidden)
+                .frame(height: 100)
+                .accessibilityIdentifier("recent-photos")
+            option("Photo Library") { choosingPhotos = true }
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                option("Take Photo") { takingPhoto = true }
+            }
+            option("Choose File") { choosingFiles = true }
+        }
+        .padding(.vertical, Theme.Space.sm)
+    }
+
+    private func option(_ title: LocalizedStringKey, open: @escaping () -> Void) -> some View {
+        Button {
+            panel = false
+            open()
+        } label: {
+            Text(title)
+                .frame(maxWidth: .infinity, minHeight: Theme.Touch.target, alignment: .leading)
+                .padding(.horizontal)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
