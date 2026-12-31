@@ -1,0 +1,40 @@
+---
+id: TASK-431.6
+title: >-
+  A gate does not re-run scenario checks the implementer already passed on the
+  same code (simple restart of TASK-431.1)
+status: To Do
+assignee: []
+created_date: '2026-12-31T03:59:08Z'
+labels:
+  - lifecycle
+  - gates
+dependencies: []
+parent_task_id: TASK-431
+priority: high
+type: enhancement
+ordinal: 788000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: the implementer runs every scenario check by hand before handing over, and the pr gate then runs them all again on the same commit, because only gate runs are recorded in the check ledger (recordRun is called only from runChecks in plugins/lifecycle/src/gates.ts). In TASK-360.9 this cost 86 s and 80 s of pure repeats per handover. Worker runs also have no time limit: one iOS run hung for 60 minutes.
+
+This restarts TASK-431.1. Its first attempt (PR #183, closed) added a run_check tool and a tree-diff rule for "same code", and grew too complicated; the user stopped it: "I don't trust any of your solutions here, I think you're overcomplicating things." The user chose to rethink it from scratch.
+
+Cheapest option to weigh first (found 2026-12-31 on jk): check_gate already runs the same runChecks as the gates and writes the ledger, with the gate's 30-minute limit. If the implementer's final pass before handover is check_gate with stage "pr" instead of running the commands by hand, set_stage then skips every check it passed on the same code. That may be mostly an instruction change: implementer.md, and the lead.md line that forbids check_gate with stage "pr" before set_stage. Build new code (a run_check tool, a new ledger key) only if this does not meet the need. If a ledger change is still needed, use the simplest form: one fingerprint of the files outside openspec/, and the newest result wins.
+
+Context on jk now: check commands live in each change's tasks.md under `## Scenario checks` (PR #185, TASK-305.16). Fork CI runs pnpm check, the lifecycle tests, openspec validate, iOS lint and Rust checks on pull requests into jk.
+
+Out of scope: whole-repo suites (TASK-431.2 and 431.4), re-running only checks whose inputs changed (TASK-431.3), check cost (TASK-431.5). The plugin stays generic.
+
+Related tasks: TASK-431.1 (first attempt, replaced by this task), TASK-431.3 (waits on this), TASK-440.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 After the implementer's final check pass, the pr gate on the same code (ignoring openspec/) runs none of the checks that passed in it
+- [ ] #2 A check that failed in that pass, or ran on uncommitted changes, still runs at the gate
+- [ ] #3 The implementer's check runs have the same time limit as the gate's checks
+<!-- AC:END -->
