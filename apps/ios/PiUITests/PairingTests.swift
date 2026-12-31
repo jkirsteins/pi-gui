@@ -140,14 +140,6 @@ final class PairingTests: XCTestCase {
         waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 20)
     }
 
-    /// Wraps saved waiting messages in the value of the pairing that owns them.
-    private func savedWaiting(of pairing: String) throws -> (String) -> String {
-        let data = try XCTUnwrap(Data(base64Encoded: pairing))
-        let credentials = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let owner = try XCTUnwrap(credentials["phone_id"] as? String)
-        return { messages in #"{"owner":"\#(owner)","messages":[\#(messages)]}"# }
-    }
-
     private func waitFor(_ element: XCUIElement, until matches: (String) -> Bool) {
         let deadline = Date().addingTimeInterval(20)
         while Date() < deadline, !(element.exists && matches(element.label)) {
