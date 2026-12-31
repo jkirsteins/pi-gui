@@ -25,7 +25,7 @@
 ## 4. Proof
 
 - [x] 4.1 Run all scenario checks below, `node --test apps/ios/scripts/*.test.mjs`, `pnpm check:ios` and `node apps/ios/scripts/ios.mjs test`.
-- [ ] 4.2 Take screenshots of the real app for the pull request: iPhone list with a warning in light and dark, the collapsed header, and the iPad split.
+- [x] 4.2 Take screenshots of the real app for the pull request: iPhone list with a warning in light and dark, the collapsed header, and the iPad split.
 
 ## Scenario checks
 
