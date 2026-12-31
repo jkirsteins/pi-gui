@@ -97,6 +97,7 @@ async function profile() {
       attachmentStore: new AttachmentStore(dir),
       composerAttachmentsRead: new Set(),
       savesBeforeQuit: new Set(),
+      threadPauses: { queueChanged: () => undefined },
       uiStatePersistence: { flushNow: save, requestSave: () => undefined },
       catalogStore: {
         sessions: { listSessions: async () => ({ sessions: [{ sessionRef: ref }] }) },
