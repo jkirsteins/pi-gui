@@ -630,6 +630,9 @@ export class DesktopAppStore {
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
   /** Raised by every change to all workspaces' runtimes, so a first load in flight reloads. */
   private runtimeGeneration = 0;
+  /** Removals per workspace id, so a load that began before one fills nothing. */
+  private readonly runtimeRemovals = new Map<string, number>();
+  private readonly workspacesBeingRemoved = new Set<string>();
   private readonly extensionCommandCompatibilityByWorkspace = new Map<
     string,
     Map<string, ExtensionCommandCompatibilityRecord>
@@ -1159,6 +1162,8 @@ export class DesktopAppStore {
     });
 
     this.workspaceOwner = createWorkspaceOwner({
+      whileRemovingWorkspace: (workspaceId, remove) =>
+        this.whileRemovingWorkspace(workspaceId, remove),
       driver: this.driver,
       catalogStore: this.catalogStore,
       worktreeManager: this.worktreeManager,
@@ -3703,7 +3708,13 @@ export class DesktopAppStore {
     await this.initialize();
     await this.ensureRuntimeLoaded(workspaceId);
     if (!this.runtimeByWorkspace.has(workspaceId)) return;
-    const runtimeByWorkspace = await this.serializeRuntimeStateForCurrentWorkspaces();
+    let published: DesktopAppState["runtimeByWorkspace"];
+    let runtimeByWorkspace: DesktopAppState["runtimeByWorkspace"];
+    // A publish made while this waited holds newer settings, so serialize again.
+    do {
+      published = this.state.runtimeByWorkspace;
+      runtimeByWorkspace = await this.serializeRuntimeStateForCurrentWorkspaces();
+    } while (this.state.runtimeByWorkspace !== published);
     this.state = { ...this.state, runtimeByWorkspace, revision: this.state.revision + 1 };
     this.emit();
   }
@@ -5782,11 +5793,24 @@ export class DesktopAppStore {
     this.sessionState.composerAttachmentsBySession.set(key, quarantined.kept);
   }
 
+  private async whileRemovingWorkspace<T>(
+    workspaceId: string,
+    remove: () => Promise<T>,
+  ): Promise<T> {
+    this.runtimeRemovals.set(workspaceId, (this.runtimeRemovals.get(workspaceId) ?? 0) + 1);
+    this.workspacesBeingRemoved.add(workspaceId);
+    try {
+      return await remove();
+    } finally {
+      this.workspacesBeingRemoved.delete(workspaceId);
+    }
+  }
+
   private async ensureRuntimeLoaded(
     workspaceId: string,
     workspaces?: readonly { workspaceId: string; path: string; displayName: string }[],
   ): Promise<void> {
-    if (this.runtimeByWorkspace.has(workspaceId)) {
+    if (this.runtimeByWorkspace.has(workspaceId) || this.workspacesBeingRemoved.has(workspaceId)) {
       return;
     }
 
@@ -5798,12 +5822,15 @@ export class DesktopAppStore {
     }
 
     const ref = { workspaceId: ws.workspaceId, path: ws.path, displayName: ws.displayName };
+    const removals = this.runtimeRemovals.get(workspaceId);
+    const removed = () => this.runtimeRemovals.get(workspaceId) !== removals;
     let generation = this.runtimeGeneration;
     let snapshot = await this.driver.runtimeSupervisor.getRuntimeSnapshot(ref);
-    while (generation !== this.runtimeGeneration) {
+    while (!removed() && generation !== this.runtimeGeneration) {
       generation = this.runtimeGeneration;
       snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ref);
     }
+    if (removed()) return;
     this.runtimeByWorkspace.set(workspaceId, snapshot);
     // Seed the settings-file baseline so an external edit made before the first
     // focus is still detected as changed rather than swallowed by that first check.

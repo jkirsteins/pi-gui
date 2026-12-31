@@ -63,6 +63,7 @@ export interface WorkspaceOwnerHost {
   readonly worktreeRoot: string;
   readonly isAppWorktreePath: (path: string) => Promise<boolean>;
   initialize(): Promise<void>;
+  whileRemovingWorkspace<T>(workspaceId: string, remove: () => Promise<T>): Promise<T>;
   workspaceState(): WorkspaceStateView;
   setActiveSession(sessionRef: SessionRef): void;
   /** Sets the draft of a thread no window has opened yet. */
@@ -338,12 +339,14 @@ async function removeWorkspace(
 ): Promise<DesktopAppState> {
   await store.initialize();
 
-  return store.withErrorHandling(async () => {
-    await store.driver.removeWorkspace(workspaceId);
-    return store.refreshState(
-      fallbackSelectionAfterWorkspaceRemoval(store.workspaceState(), workspaceId),
-    );
-  });
+  return store.withErrorHandling(() =>
+    store.whileRemovingWorkspace(workspaceId, async () => {
+      await store.driver.removeWorkspace(workspaceId);
+      return store.refreshState(
+        fallbackSelectionAfterWorkspaceRemoval(store.workspaceState(), workspaceId),
+      );
+    }),
+  );
 }
 
 async function changeWorkspaceIcon(
