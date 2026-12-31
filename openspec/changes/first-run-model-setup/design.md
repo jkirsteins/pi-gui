@@ -17,10 +17,10 @@ See `proposal.md` for the problem. Facts about today's code (`origin/jk`):
 
 ### 1. pi-gui saves the billing type next to the model it belongs to
 
-`ui-state.json` gets `defaultModelBilling`: a record of `{ provider, modelId, billing }`. The key is `"app"` for settings shared by all projects, or the settings owner's workspace id for per-project settings, with `"app"` as the fallback.
+`ui-state.json` gets `defaultModelBilling`: records of `{ provider, modelId, billing }`, one for each settings owner and model. The owner is `"app"` for settings shared by all projects, or the settings owner's workspace id for per-project settings, with `"app"` as the fallback.
 
-- The entry counts only when its provider and model equal the current default. A default changed outside pi-gui then gets the normal rule, not a stale billing type.
-- `setDefaultModel` takes an optional `billing`. It writes the entry to disk before the driver call. When the write fails, the entry goes back, the error shows and the driver is not called. When the driver call fails, the entry goes back. Saves of the default run one after another, so a failed save cannot undo a later one. A call without `billing` removes the entry.
+- The entry of the current default model counts. pi-gui and pi save two files, so there is always a moment when one is new and the other old. With one entry per model, each model that pi can name in that moment has its own billing type. A default changed outside pi-gui gets the billing type last saved with that model, or the normal rule when there is none.
+- `setDefaultModel` takes an optional `billing`. It writes the entry to disk before the driver call. When the write fails, the entry goes back, the error shows and the driver is not called. When the driver call fails, the entry goes back. Saves of the default run one after another, so a failed save cannot undo a later one. A call without `billing` removes the entry of that model.
 - Main adds the value to the runtime snapshot as `settings.defaultBilling` in `serializeEffectiveRuntimeState`.
 
 Alternative: write it to pi's `settings.json`. Pi owns that file, and command-line pi has no use for the field.
@@ -29,15 +29,15 @@ Alternative: write it to pi's `settings.json`. Pi owns that file, and command-li
 
 - `newThreadDefaults` returns `billing`. The New thread controller uses it only when no model is picked.
 - `buildCreateSessionOptions` returns `initialModel` and `billing` when a saved billing type counts, also with shared settings. With no saved billing type it returns what it returns today. With shared settings it reads the project file of the folder the thread runs in, because pi does the same: a new worktree does not have a file that git does not track.
-- A thread with a lifecycle role and no model pick starts on its role table model, billed by the default rule, and does not get the default's billing type. If it did, the driver would refuse the first message before the lifecycle plugin can set the role model.
+- A thread with a lifecycle role and no model pick starts on its role table model, billed by the default rule, and does not get the default's billing type. The role check loads the project's runtime first when it is not loaded. If it did, the driver would refuse the first message before the lifecycle plugin can set the role model.
 - `app-store-worktree.ts` spreads these options and then sets its own model. When the input names a model, it must not keep the default's `billing`: an `api` billing on `openai-codex` would stop the thread. Set `billing` from the input in that case, also when it is `undefined`.
-- `phone-start.ts` sends the billing type of the picked entry in `pickerModels`, else the default's. Without this, the phone would show `API key` and the thread would bill to the plan. The phone sends no billing type, so the desktop remembers the options it last sent for the project and refuses a start whose model or billing type is different now.
+- `phone-start.ts` sends the billing type of the picked entry in `pickerModels`, else the default's. When the default has no saved billing type, it is the one in the default's label. The label, the comparison and the start use this one value, so the driver does not choose again. Without this, the phone would show `API key` and the thread would bill to the plan. The phone sends no billing type, so the desktop remembers the options it last sent for the project and refuses a start whose model or billing type is different now.
 - `threadDefault` uses `defaults.billing` for a thread with no lifecycle role. Role table models keep `defaultBillingOf`.
 - `defaultBillingOf`, `modelLabel` and `shownBilling` do not change. They describe a thread with no stored billing type, which the driver bills by the default rule. A label from the saved default would be wrong there.
 
 ### 3. The setup decision is made once in main and saved
 
-`ui-state.json` gets `modelSetup`: `"open"` or `"done"`. A pure function `nextModelSetup` in `apps/desktop/electron/application/model-setup.ts` decides from the loaded runtimes, the app-wide settings and the settings of every open project. `refreshState` calls it after it has read those settings, because the answer is saved for good:
+`ui-state.json` gets `modelSetup`: `"open"` or `"done"`. A pure function `nextModelSetup` in `apps/desktop/electron/application/model-setup.ts` decides from the loaded runtimes, the app-wide settings and the settings of every open project. `serializeEffectiveRuntimeState` calls it, because each way to show a runtime goes through there and brings those settings. The answer is saved for good:
 
 - A saved value stays.
 - A missing runtime, or one with no providers, leaves it undecided.
@@ -136,11 +136,33 @@ Each finding was reproduced on a00617c00 and tried again with the fix in a scrat
 | 7. The default's only credential is gone | "No models available" (reviewer's probe) | The notice names the missing key (unit). |
 | 8. The default's key is gone, the plan is still there | "Done" is enabled (reviewer's probe) | The rule says not ready (unit); the button was not tried in the app. |
 
-**Common cause.** Findings 7 and 8 have one cause: a default that cannot send was treated as no default, or as a good one. Findings 2 and 3 have one cause: the save was not one step. Finding 5 is a separate wrong folder. A change of the saved format, with the billing type kept per model, was tried and is not needed.
+**Common cause.** Findings 7 and 8 have one cause: a default that cannot send was treated as no default, or as a good one. Findings 2 and 3 have one cause: the save was not one step. Finding 5 is a separate wrong folder. Round 1 kept one saved billing type per settings owner; round 2 replaces that.
 
 **Finding 6.** It is wider than reported. In a driver test the role model was refused also with the key present, and the message went out on the API key. Both rules hold after the fix: a role thread does not use the default, so the default's missing key does not stop it; every other thread, and a role thread with no role model available, still sends nothing. A change in the driver was tried first. It touched the check that guards every send, and three existing billing tests failed with it (those tests were not run without it in the clone), so the fix is in the app.
 
 **Finding 1.** It is also on `jk`: the phone sends only provider and model, and the desktop works out the billing type at the start. This change adds one more way to meet it, a saved `API key` default next to a plan. A billing field in the protocol would need a new phone version, and old phones would still have the fault.
+
+## Review fix round 2
+
+Each finding was reproduced on 89b498964 and tried again with the fix in a scratch clone. "App" is the real app; "unit" is a unit test that calls the real code.
+
+| Finding | On 89b498964 | With the fix |
+| --- | --- | --- |
+| 1. A start while another default is being saved | No billing type for the old default, in both settings modes (unit, the driver call is held open) | `api` for the old default, the new type for the new one, and the old state again when the save fails. |
+| 2. A known project, no folder argument, no credential | No setup panel on New thread until the test gives up (app) | The panel shows. With a default only in another project that is not loaded, it stays away (app). |
+| 3. A lead starts in a project whose runtime is not loaded, the default's key is gone | The thread stays on Haiku (app, after a restart; also unit) | It runs on `claude-bridge/claude-opus-5-6`. |
+| 4. No saved billing type, the phone shows `API key`, a plan is added, Default is sent | Accepted with no billing type (unit) | Refused, and the new list is sent. The next start sends the billing type of its label. |
+
+**Finding 2 depends on the project icon.** A project with no saved icon is scanned at each start, and the full refresh after the scan makes the decision. A project with a saved or hidden icon has no scan, so nothing decides. The first version of the test passed without the fix for this reason. The test must give its projects an icon.
+
+**What each fix reads, and what happens when it is not ready:**
+
+| State | Who reads it | Not loaded | Half saved, or changed in between |
+| --- | --- | --- | --- |
+| Saved billing type | `buildCreateSessionOptions` (New thread, `createSession`, child threads, scheduled tasks, agent starts) and `serializeEffectiveRuntimeState` (Settings, New thread, phone, Default in a thread) | No entry: the normal rule | Found by the model that pi's settings name, so old and new are each right. pi-gui's file is written first, so a crash between the two files is safe too. |
+| Settings and providers for the setup | `refreshState`, `loadWorkspaceRuntime`, opening a thread; all through `serializeEffectiveRuntimeState` | No providers: no decision, and the next load decides | Per-project settings are read again for every open project before each call. |
+| Runtime for the role check | `buildCreateSessionOptions` and `createThreadSession` | It is loaded first. Threads without a role do not load it. | `ensureRuntimeLoaded` reads again when the configuration changes during the load. |
+| Options the phone was shown | `handlePhoneStart` | Refused for a phone that shows options; the list is sent | Compared by provider, model and the billing type in the label. A project that was not loaded when the list was sent differs too, so the start is refused. |
 
 ## Risks / Trade-offs
 
@@ -148,7 +170,9 @@ Each finding was reproduced on a00617c00 and tried again with the fix in a scrat
 - [With a saved billing type, a thread starts with an explicit model. Pi then no longer falls back to another model when the default has no credential] -> This is what the user confirmed: say so and do not switch.
 - [An older pi-gui refuses a `ui-state.json` with new fields] -> The same is true of every new field today. Not changed here.
 - [The New thread screen shows the default, not the role model. With the default's key gone it shows the notice and blocks Start, also for a lifecycle thread] -> The user picks a model or adds the key. Starts from a thread, and child threads, use the role model.
-- [A phone form that is open while the desktop restarts must start twice when a model was picked] -> The first start is refused and sends the new list.
+- [A phone form that is open while the desktop restarts must start twice] -> The first start is refused and sends the new list. The desktop does not know what the form shows. Phones from before protocol version 6 show no billing type and are not refused.
+- [A thread that starts in the same moment as the very first pick of a billing type can still start on the normal rule] -> The thread shows and uses the same billing type. Only the moment decides which one it gets.
+- [The role check needs the Claude Code sign-in check of the app start to be finished] -> An agent start before that finds no role model and uses the default. With the default's key gone it sends nothing and names the key.
 - [After "Skip", a user has no model] -> The existing "No models available" notice points to Settings.
 
 ## Review bar
@@ -159,7 +183,7 @@ What the checks prove:
 - The billing tests read the credential that was sent, not a label. A plan and a key are both present, so the wrong one would be seen.
 - The skip test restarts the real app on the same profile.
 - The unit tests cover the setup rule for each credential, the billing type of a phone start, and Default in a running thread.
-- The tests of review fix round 1 fail on a00617c00. They are not scenario checks, so the gate does not run them. Fork CI runs `pnpm check`, which covers the tests in `tests/unit` only; the tests in `tests/core` run only locally.
+- The tests of review fix round 1 fail on a00617c00, and those of round 2 fail on 89b498964. They are not scenario checks, so the gate does not run them. Fork CI runs `pnpm check`, which covers the tests in `tests/unit` only; the tests in `tests/core` run only locally.
 
 What they leave out, and a reviewer must read or try:
 
