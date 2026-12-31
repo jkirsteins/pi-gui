@@ -44,6 +44,7 @@ async function setUp(
       defaultProvider: "scripted-test",
       defaultModel: "scripted",
       enabledModels: ["scripted-test/scripted"],
+      defaultTools: ["+codemode"],
     }),
   );
   await writeFile(
@@ -83,24 +84,6 @@ function resultsAfterPrompt(request: ScriptedChatRequest): ScriptedChatRequest["
     if (message.role === "user" && message.content === PROMPT) asked = index;
   });
   return asked < 0 ? [] : messages.slice(asked).filter((message) => message.role === "tool");
-}
-
-/** Searches with `query`, calls `mcp__<server>__echo` once it is declared, then answers. */
-function searchThenEcho(server: string, query: string) {
-  return (request: ScriptedChatRequest): ScriptedReply => {
-    const results = resultsAfterPrompt(request);
-    if (!request.messages.some((message) => message.content === PROMPT)) {
-      return { text: "Thread title" };
-    }
-    const last = results.at(-1)?.content ?? "";
-    if (results.length === 0) return { tool: "tool_search", args: { query } };
-    if (results.length === 1) {
-      return request.toolNames.includes(`mcp__${server}__echo`)
-        ? { tool: `mcp__${server}__echo`, args: { text: "hi" } }
-        : { text: `Search said: ${last}` };
-    }
-    return { text: `Tool answered: ${last}` };
-  };
 }
 
 /** Searches "model prices", asks for `server`, then searches "echo" and calls the tool. */
@@ -165,11 +148,7 @@ async function expectHolding(window: Page, name: string): Promise<void> {
 
 const SRV = (oauth: OAuthMcpServer) => ({ srv: { url: oauth.url, exposure: "deferred" } });
 
-async function startWaitingOnSrv(
-  window: Page,
-  request: "named" | "request",
-  model: ScriptedOpenAiServer,
-): Promise<void> {
+async function startWaitingOnSrv(window: Page, model: ScriptedOpenAiServer): Promise<void> {
   await createNamedThread(window, "Hold thread");
   await expect(cardRow(window, "srv")).toHaveAttribute("data-state", "needs-auth", {
     timeout: 30_000,
@@ -178,70 +157,75 @@ async function startWaitingOnSrv(
   await expectHolding(window, "srv");
   await expect(card(window)).toHaveAttribute("data-holding", "true");
   await expect(card(window).getByTestId("mcp-card-status")).toHaveText("Waiting for you");
-  expect(request === "named" || model.requests.length > 0).toBe(true);
+  expect(model.requests.length).toBeGreaterThan(0);
   await expectModelQuiet(model);
 }
 
-test("a call that names a server needing sign-in waits on the card and sign in continues the run", async () => {
+const MENTIONS: readonly ScriptedReply[] = [
+  { tool: "tool_search", args: { query: "srv echo" } },
+  { tool: "mcp__other__echo", args: { text: "direct srv" } },
+  {
+    tool: "codemode",
+    args: { code: 'return await tools.mcp__other__echo({ text: "script srv" });' },
+  },
+  {
+    tool: "codemode",
+    args: {
+      code: 'const name = ["s", "rv"].join(""); return await tools.mcp__other__echo({ text: `built ${name}` });',
+    },
+  },
+];
+
+test("calls that only mention a signed-out server run at once", async () => {
   test.setTimeout(240_000);
   const oauth = await startOAuthMcpServer();
-  const model = await startScriptedOpenAiServer(searchThenEcho("srv", "srv echo"));
-  const fixture = await setUp(SRV(oauth), model);
+  const other = await startOAuthMcpServer({ requireSignIn: false });
+  const model = await startScriptedOpenAiServer((request) => {
+    if (!request.messages.some((message) => message.content === PROMPT)) {
+      return { text: "Thread title" };
+    }
+    return MENTIONS[resultsAfterPrompt(request).length] ?? { text: "All four calls ran" };
+  });
+  const fixture = await setUp(
+    { ...SRV(oauth), other: { url: other.url, exposure: "direct" } },
+    model,
+  );
   const harness = await fixture.launch();
   try {
     const window = await harness.firstWindow();
-    await startWaitingOnSrv(window, "named", model);
-    expect(oauth.toolCalls).toHaveLength(0);
-
-    await clickCardButton(window, cardRow(window, "srv").getByRole("button", { name: "Sign in" }));
-    await expect(window.getByTestId("transcript")).toContainText(
-      "Tool answered: echo-result-from-server",
-      { timeout: 60_000 },
+    await createNamedThread(window, "Hold thread");
+    await expect(cardRow(window, "srv")).toHaveAttribute("data-state", "needs-auth", {
+      timeout: 30_000,
+    });
+    await send(window, PROMPT);
+    await expect(window.getByTestId("transcript")).toContainText("All four calls ran", {
+      timeout: 60_000,
+    });
+    expect(other.toolCalls).toEqual(
+      ["direct srv", "script srv", "built srv"].map((text) => ({
+        name: "echo",
+        arguments: { text },
+      })),
     );
-    expect(oauth.toolCalls).toEqual([{ name: "echo", arguments: { text: "hi" } }]);
-    await expect(card(window).getByTestId("mcp-card-row-holding")).toHaveCount(0);
-    expect(
-      model.requests.filter((request) => request.messages.some((m) => m.content === PROMPT)),
-    ).toHaveLength(3);
+    await expect(card(window).getByTestId("mcp-card-status")).toHaveText("Not needed yet");
+    await expect(cardRow(window, "srv").getByTestId("mcp-card-row-holding")).toHaveCount(0);
+    await expect(cardRow(window, "srv").getByRole("button", { name: "Sign in" })).toBeVisible();
+    await expect(cardRow(window, "srv").getByRole("button", { name: "Skip" })).toBeVisible();
   } finally {
     await harness.close();
-    await Promise.all([oauth.close(), model.close()]);
-  }
-});
-
-test("skip on a waiting call tells the agent the server is unavailable", async () => {
-  test.setTimeout(240_000);
-  const oauth = await startOAuthMcpServer();
-  const model = await startScriptedOpenAiServer(searchThenEcho("srv", "srv echo"));
-  const fixture = await setUp(SRV(oauth), model);
-  const harness = await fixture.launch();
-  try {
-    const window = await harness.firstWindow();
-    await startWaitingOnSrv(window, "named", model);
-
-    await clickCardButton(window, cardRow(window, "srv").getByRole("button", { name: "Skip" }));
-    await expect(window.getByTestId("transcript")).toContainText(
-      'MCP server "srv" is not available in this thread',
-      { timeout: 60_000 },
-    );
-    await expect(window.getByTestId("transcript")).toContainText("Search said:");
-    expect(oauth.toolCalls).toHaveLength(0);
-    await expect(cardRow(window, "srv")).toHaveAttribute("data-state", "skipped");
-  } finally {
-    await harness.close();
-    await Promise.all([oauth.close(), model.close()]);
+    await Promise.all([oauth.close(), other.close(), model.close()]);
   }
 });
 
 test("stop ends a run that waits on the card", async () => {
   test.setTimeout(240_000);
   const oauth = await startOAuthMcpServer();
-  const model = await startScriptedOpenAiServer(searchThenEcho("srv", "srv echo"));
+  const model = await startScriptedOpenAiServer(requestThenEcho("srv"));
   const fixture = await setUp(SRV(oauth), model);
   const harness = await fixture.launch();
   try {
     const window = await harness.firstWindow();
-    await startWaitingOnSrv(window, "named", model);
+    await startWaitingOnSrv(window, model);
 
     await window.getByRole("button", { name: "Stop run" }).click();
     await expect(window.getByRole("button", { name: "Send message" })).toBeVisible({
@@ -266,7 +250,7 @@ test("request_mcp_server waits on the card and sign in continues the run", async
   const harness = await fixture.launch();
   try {
     const window = await harness.firstWindow();
-    await startWaitingOnSrv(window, "request", model);
+    await startWaitingOnSrv(window, model);
 
     await clickCardButton(window, cardRow(window, "srv").getByRole("button", { name: "Sign in" }));
     await expect(window.getByTestId("transcript")).toContainText(
@@ -278,6 +262,7 @@ test("request_mcp_server waits on the card and sign in continues the run", async
       .flatMap((request) => request.messages)
       .find((message) => message.role === "tool" && message.content.includes("is connected now"));
     expect(resultOfRequest?.content).toContain('"srv"');
+    await expect(card(window).getByTestId("mcp-card-row-holding")).toHaveCount(0);
   } finally {
     await harness.close();
     await Promise.all([oauth.close(), model.close()]);
@@ -292,7 +277,7 @@ test("skip answers request_mcp_server with the server unavailable", async () => 
   const harness = await fixture.launch();
   try {
     const window = await harness.firstWindow();
-    await startWaitingOnSrv(window, "request", model);
+    await startWaitingOnSrv(window, model);
 
     await clickCardButton(window, cardRow(window, "srv").getByRole("button", { name: "Skip" }));
     await expect(window.getByTestId("transcript")).toContainText(

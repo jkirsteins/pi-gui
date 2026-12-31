@@ -38,15 +38,12 @@ interface FakeTool {
 async function setUp(host: Partial<McpAttentionHost> = {}) {
   const handlers = new Map<string, Handler>();
   const tools = new Map<string, FakeTool>();
-  const known = [{ name: "tool_search", reachesTools: () => "all" }, { name: "bash" }];
   const branch: { type: string; customType?: string; content?: unknown }[] = [];
   const pi = {
     on: (name: string, handler: Handler) => handlers.set(name, handler),
     registerTool: (tool: FakeTool) => tools.set(tool.name, tool),
-    getAllTools: () => known,
   };
   const fullHost: McpAttentionHost = {
-    wait: async () => ({}),
     hint: async () => undefined,
     request: async () => ({ text: "ok" }),
     ...host,
@@ -88,6 +85,7 @@ await test("request_mcp_server is always declared and a note tells the agent whe
   assert.equal(tool.exposure, "model-only");
   assert.ok(tool.description.includes(MCP_ATTENTION_MESSAGE));
   assert.equal(rig.handlers.has("tool_result"), false);
+  assert.equal(rig.handlers.has("tool_call"), false);
 
   assert.equal(await rig.startRun(), undefined);
   hint = "LIST A";
@@ -121,22 +119,6 @@ await test("request_mcp_server is always declared and a note tells the agent whe
     rig.context,
   );
   assert.equal(answer.content[0]!.text, "answer for srv");
-});
-
-await test("a call that names no server runs, a held call gets the block text", async () => {
-  const seen: string[] = [];
-  const rig = await setUp({
-    wait: async (request) => {
-      seen.push(request.toolName);
-      return request.toolName === "mcp__srv__echo" ? { block: "not available" } : {};
-    },
-  });
-  const call = (toolName: string) =>
-    Promise.resolve(rig.handlers.get("tool_call")!({ toolName, input: {} }, rig.context));
-  assert.equal(await call("bash"), undefined);
-  assert.equal(await call("tool_search"), undefined);
-  assert.deepEqual(await call("mcp__srv__echo"), { block: true, reason: "not available" });
-  assert.deepEqual(seen, ["tool_search", "mcp__srv__echo"]);
 });
 
 await test("a pi session declares request_mcp_server to the model in codemode mode on and only", async () => {
@@ -189,7 +171,6 @@ await test("a pi session declares request_mcp_server to the model in codemode mo
         host: {
           hint: async () => "- oauth (needs sign-in)",
           request: async () => ({ text: "unused" }),
-          wait: async () => ({}),
         },
       });
       const resourceLoader = new DefaultResourceLoader({

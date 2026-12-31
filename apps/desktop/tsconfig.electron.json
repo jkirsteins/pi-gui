@@ -14,6 +14,12 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node", "electron"]
   },
-  "include": ["electron/**/*.ts", "contracts/**/*.ts", "scripts/lag-probe/**/*.ts"],
+  "include": [
+    "electron/**/*.ts",
+    "contracts/**/*.ts",
+    "scripts/lag-probe/**/*.ts",
+    "scripts/mcp-request-eval/**/*.ts",
+    "scripts/mcp-request-eval/**/*.mts"
+  ],
   "exclude": ["dist", "dist-electron", "out", "node_modules"]
 }

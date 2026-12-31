@@ -1,13 +1,3 @@
-import { mcpNamespace } from "./bundled-mcp-servers";
-
-/** Whether a tool call names the server: one of its tools, or a word of the input holding its namespace. */
-export function callNamesServer(server: string, toolName: string, input: unknown): boolean {
-  const namespace = mcpNamespace(server).toLowerCase();
-  if (toolName.toLowerCase().startsWith(`mcp__${namespace}__`)) return true;
-  const text = (JSON.stringify(input) ?? "").toLowerCase().replace(/-/g, "_");
-  return text.split(/[^a-z0-9_]+/).some((word) => word.includes(namespace));
-}
-
 const HINT_DESCRIPTION_LIMIT = 250;
 
 function firstLine(description: string | undefined): string | undefined {
