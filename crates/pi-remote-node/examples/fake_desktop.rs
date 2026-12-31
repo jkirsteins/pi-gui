@@ -7,9 +7,10 @@
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use pi_remote_protocol::{
-    BaseFolder, DeviceRegistry, EntryKind, LimitLine, LimitTone, Message, PauseAction, Project,
-    ProjectAction, SUPPORTED_VERSIONS, Session, StateSnapshot, StaticKeypair, ThreadAction,
-    ThreadPause, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage, respond,
+    BaseFolder, DeviceRegistry, EntryKind, LimitLine, LimitTone, Message, ModelChoice, PauseAction,
+    Project, ProjectAction, SUPPORTED_VERSIONS, Session, StateSnapshot, StaticKeypair, TaskThread,
+    ThreadAction, ThreadPause, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
+    respond,
 };
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
@@ -200,6 +201,15 @@ impl Desktop {
                     attempt,
                 })]
             }
+            Message::ThreadModelOptionsRequest { thread } => vec![Message::ThreadModelOptions {
+                thread,
+                models: vec![ModelChoice {
+                    provider: "anthropic".into(),
+                    model: "claude-opus-5-6".into(),
+                    label: "Claude Opus 5.6".into(),
+                }],
+                thinking_levels: vec!["low".into(), "high".into()],
+            }],
             Message::NewProjectOptionsRequest => vec![Message::NewProjectOptions {
                 folders: vec![BaseFolder {
                     path: "/projects".into(),
@@ -264,7 +274,26 @@ impl Desktop {
                 t.pause_action = Some(PauseAction::ResumeAnyway);
             } else if t.id == "idle-4" {
                 t.disk_size = Some("38 GB".into());
+            } else if t.id == "idle-1" {
+                t.model = Some("anthropic:claude-opus-5-6".into());
+                t.thinking_level = Some("high".into());
+                t.task_threads = [
+                    ("idle-1", "Lead"),
+                    ("worker", "Implementer"),
+                    ("plain-worker", "Reviewer"),
+                ]
+                .map(|(id, label)| pill(id, label))
+                .to_vec();
             }
+        }
+        for id in ["worker", "plain-worker"] {
+            let mut worker = thread(id, "project", id);
+            worker.task_lead = Some("idle-1".into());
+            if id == "worker" {
+                worker.model = Some("anthropic:claude-opus-5-6".into());
+                worker.thinking_level = Some("high".into());
+            }
+            threads.push(worker);
         }
         threads.push(thread("beta-1", "beta", "Beta thread"));
         threads.push(thread("gamma-1", "gamma", "Gamma thread"));
@@ -317,6 +346,13 @@ fn project(name: &str) -> Project {
 
 fn thread(id: &str, project: &str, title: &str) -> ThreadSummary {
     serde_json::from_value(serde_json::json!({ "id": id, "project_id": project, "title": title, "status": "idle", "needs_you": false })).expect("a thread")
+}
+
+fn pill(id: &str, label: &str) -> TaskThread {
+    serde_json::from_value(
+        serde_json::json!({ "id": id, "label": label, "status": "idle", "needs_you": false }),
+    )
+    .expect("a pill")
 }
 
 fn entry(index: u32, kind: EntryKind, text: &str, message_id: Option<String>) -> TranscriptEntry {

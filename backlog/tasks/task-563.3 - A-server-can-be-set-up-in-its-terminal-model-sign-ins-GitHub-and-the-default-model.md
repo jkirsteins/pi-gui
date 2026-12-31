@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:13:13Z'
-updated_date: '2026-12-31T10:25:40Z'
+updated_date: '2026-12-31T14:59:08Z'
 labels:
   - server
   - providers
@@ -14,6 +14,10 @@ labels:
 dependencies:
   - TASK-563.1
   - TASK-470.7
+documentation:
+  - >-
+    backlog/docs/doc-5 -
+    Should-pi-gui-be-rewritten-in-Rust-Feasibility-report-TASK-442.1.md
 parent_task_id: TASK-563
 priority: medium
 type: feature
@@ -30,6 +34,11 @@ The user decided (epic TASK-563, decisions 3 and 4, 2026-12-31) that setup can h
 Offer the same steps as the desktop's first-run setup when this task runs: today that is TASK-470.7 (which makers, a plan sign-in or an API key for each, one default model with its billing type, one default effort, then Skip or Done). If TASK-180 (setup wizard and health check for what the lifecycle needs) has shipped by then, its items belong here too. Do not build a second setup flow.
 
 Context found on 2026-12-31: pi's model sign-ins already have headless methods, a copy-code sign-in for Claude plans and a device code for ChatGPT plans (node_modules/@earendil-works/pi-ai/dist/auth/oauth). pi-gui always picks the browser method (packages/pi-sdk-driver/src/runtime-supervisor.ts). TASK-470.7 decides whether setup opens only once a project's providers are known, so a server with no project yet may never get it.
+
+Plan sign-ins on a server, from the feasibility study (backlog doc-5, section 5; none of it was tested):
+- Claude: pi-gui has two Claude plan sign-ins today. With the user's own claude program (the bundled Claude bridge), the user signs in over SSH with "claude auth login", or makes a token that lasts one year with "claude setup-token". pi's built-in sign-in has a copy-code method, but by Anthropic's published terms it is the riskier path. Which one pi-gui keeps is TASK-470.20, a decision for the user. Offer what that decision keeps.
+- ChatGPT: the Codex device code (beta); "Sign in with ChatGPT" once TASK-470.14 proves its billing; or a credential file moved from the desktop over a secure channel, which OpenAI documents for self-hosted machines. The study proposes that each host signs in with the app's own name and its own ID.
+- One server serves one plan holder: both makers forbid sharing an account.
 
 Read the confirmed decisions in epic TASK-563 before starting.
 

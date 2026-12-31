@@ -4,7 +4,7 @@ title: 'Self-hosting proof: a full task runs on a server, driven from the phone 
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:13:33Z'
-updated_date: '2026-12-31T10:25:49Z'
+updated_date: '2026-12-31T14:59:11Z'
 labels:
   - server
   - remote
@@ -28,6 +28,8 @@ ordinal: 800000
 Why: the goal of epic TASK-563 in the user's words is "a server that runs my workers and I control with a phone". This task proves it with real work, as TASK-360.15 does for the desktop.
 
 Read the confirmed decisions in TASK-563 before starting.
+
+The user provides the servers for this proof: a Linux machine or VM, and a Mac.
 
 Needs every other subtask of TASK-563.
 <!-- SECTION:DESCRIPTION:END -->
