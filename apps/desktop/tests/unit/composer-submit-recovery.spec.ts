@@ -220,6 +220,74 @@ test("an image pasted while a queued message is saved stays in the composer", as
   expect(written).toEqual([pasted]);
 });
 
+for (const queueFails of [false, true]) {
+  const outcome = queueFails ? "fails" : "takes the message";
+  test(`a busy refusal leaves the next draft alone when the queue ${outcome}`, async () => {
+    const { host, calls } = deliveryHost({ archived: false, status: "idle" });
+    const { composerDraftsBySession, composerAttachmentsBySession, unsentMessagesBySession } =
+      host.conversationState;
+    const image = (id: string) =>
+      ({ id, kind: "image", name: `${id}.png`, mimeType: "image/png", data: "AA==" }) as const;
+    const messageId = `m-${"6".repeat(32)}`;
+    composerAttachmentsBySession.set("ws:sess", [image("sent")]);
+    let typed = false;
+    host.saveUnsentBeforeSend = async () => {
+      await Promise.resolve();
+      if (typed) return;
+      typed = true;
+      composerDraftsBySession.set("ws:sess", "next draft");
+      composerAttachmentsBySession.set("ws:sess", [image("pasted")]);
+    };
+    host.driver.sendUserMessage = async () => {
+      throw Object.assign(new Error("Session is already streaming"), { code: "SESSION_BUSY" });
+    };
+    if (queueFails) {
+      host.driver.replaceQueuedMessages = async () => {
+        throw new Error("the queue refused it");
+      };
+    }
+    let written: readonly unknown[] | undefined;
+    host.persistComposerAttachments = async (_key, attachments) => {
+      written = attachments;
+    };
+    const owner = createConversationOwner(host as never);
+    await owner.submitComposer(sessionRef, "keep me", { messageId });
+    expect(composerDraftsBySession.get("ws:sess")).toBe("next draft");
+    expect(composerAttachmentsBySession.get("ws:sess")).toEqual([image("pasted")]);
+    if (queueFails) {
+      expect(unsentMessagesBySession.get("ws:sess")).toMatchObject([
+        {
+          id: messageId,
+          text: "keep me",
+          reason: "the queue refused it",
+          attachments: [{ id: "sent" }],
+        },
+      ]);
+    } else {
+      expect(calls).toMatchObject([
+        { kind: "queue", messages: [{ text: "keep me", attachments: [{ name: "sent.png" }] }] },
+      ]);
+      expect(written).toEqual([image("pasted")]);
+    }
+  });
+}
+
+test("a busy refusal of a queued message's edit leaves the next draft alone", async () => {
+  const { host, calls } = deliveryHost({ archived: false, status: "idle" });
+  const { composerDraftsBySession } = host.conversationState;
+  const queued = { id: "queued", text: "old text", mode: "followUp", attachments: [] };
+  host.getQueuedComposerMessages = () => [queued];
+  host.getQueuedComposerEditState = () => ({ messageId: "queued" }) as never;
+  host.driver.sendUserMessage = async () => {
+    composerDraftsBySession.set("ws:sess", "next draft");
+    throw Object.assign(new Error("Session is already streaming"), { code: "SESSION_BUSY" });
+  };
+  const owner = createConversationOwner(host as never);
+  await owner.submitComposer(sessionRef, "new text", { messageId: `m-${"7".repeat(32)}` });
+  expect(calls).toMatchObject([{ kind: "queue", messages: [{ id: "queued", text: "new text" }] }]);
+  expect(composerDraftsBySession.get("ws:sess")).toBe("next draft");
+});
+
 test("a failure after the thread was removed is not kept", async () => {
   const { host } = deliveryHost({ archived: false, status: "idle" });
   const { unsentMessagesBySession } = host.conversationState;

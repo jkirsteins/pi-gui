@@ -1277,7 +1277,8 @@ async function sendComposerSubmit(
           ? false
           : delivery.closesQuestions;
       await serializeQueueWrite(store, sessionRef, async () => {
-        if (!keepsComposer && !editingState) {
+        // After a busy refusal the draft went with the send, and the composer has the next one.
+        if (!keepsComposer && !editingState && !draftCleared) {
           store.conversationState.composerDraftsBySession.delete(key);
           draftCleared = true;
           const saved = holdUnsent();
@@ -1318,9 +1319,11 @@ async function sendComposerSubmit(
             : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
         if (editingState) {
-          store.conversationState.composerDraftsBySession.delete(key);
-          draftCleared = true;
-          if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+          if (!draftCleared) {
+            store.conversationState.composerDraftsBySession.delete(key);
+            draftCleared = true;
+            if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+          }
           store.setQueuedComposerEditState(sessionRef, undefined);
         }
         const nextSessionQueuedMessages = toSessionQueuedMessages(nextQueuedMessages);
