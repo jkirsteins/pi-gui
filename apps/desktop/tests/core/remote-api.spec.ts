@@ -710,7 +710,7 @@ test("a phone archives a thread with the thread it started and is refused an unk
   try {
     await createNamedThread(window, "Parent thread");
     const parent = await selectedRef(window);
-    const created = await createChild(harness, parent, "CHILD: hello");
+    const created = await createChild(harness, parent, "Role: implementer\nCHILD: hello");
     const child = childRef(await childOf(window, parent, String(created.details?.childSessionId)));
     const idOf = (ref: { workspaceId: string; sessionId: string }) =>
       `${ref.workspaceId}:${ref.sessionId}`;
@@ -728,6 +728,15 @@ test("a phone archives a thread with the thread it started and is refused an unk
     phone.send({ type: "subscribe", content: {} });
     await phone.next(isSnapshot);
 
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.id === child.sessionId)?.status,
+      )
+      .toBe("idle");
+    expect(await archivedAt(child)).toBeUndefined();
     phone.send(sendCommand("c1", idOf(parent), { type: "archive" }));
     expect(await resultOf(phone, "c1")).toEqual({
       type: "command_result",
@@ -763,6 +772,16 @@ test("a phone archives a thread with the thread it started and is refused an unk
     expect(twice.filter((result) => !result.ok).map((result) => result.error)).toEqual([
       expect.stringContaining("The thread is archived"),
     ]);
+    await expect.poll(() => archivedAt(second)).toBeTruthy();
+    await expect(window.getByTestId("new-thread-logo")).toBeVisible();
+    await expect(
+      window.locator(".chat-header__title").filter({ hasText: "Second thread" }),
+    ).toHaveCount(0);
+    expect(await getDesktopState(window)).toMatchObject({
+      activeView: "new-thread",
+      selectedWorkspaceId: second.workspaceId,
+      selectedSessionId: "",
+    });
     const archived = await resultOf(phone, "c2");
     expect(archived.content.ok).toBe(false);
     expect(archived.content.error).toContain("The thread is archived");

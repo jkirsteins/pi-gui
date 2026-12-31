@@ -559,9 +559,9 @@ fn shown_mark(facts: &MarkFacts<'_>) -> ThreadIndicatorView {
         (Mark::Failed, _) => ThreadIndicatorView::Failed,
         (Mark::Pausing, _) => ThreadIndicatorView::Pausing,
         (Mark::UserPaused, _) => ThreadIndicatorView::Paused,
-        // The phone gets no load or slot wait, so this is the disk pause.
+        // The phone gets no load or slot wait, so this is the disk pause. It never gets a stall.
         (Mark::Paused, _) => ThreadIndicatorView::PausedDisk,
-        (Mark::Slot | Mark::Unseen | Mark::None, _) => ThreadIndicatorView::None,
+        (Mark::Stalled | Mark::Slot | Mark::Unseen | Mark::None, _) => ThreadIndicatorView::None,
     }
 }
 

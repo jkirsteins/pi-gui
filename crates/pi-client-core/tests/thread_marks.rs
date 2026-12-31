@@ -23,6 +23,7 @@ fn a_row_shows_the_first_mark_that_applies() {
     let order = [
         (Facts::QUESTION, Mark::Waiting),
         (Facts::PAUSE, Mark::UserPaused),
+        (Facts::STALLED, Mark::Stalled),
         (Facts::RUNNING, Mark::Running),
         (Facts::PAUSED_WAIT, Mark::Paused),
         (Facts::SLOT_WAIT, Mark::Slot),
@@ -98,11 +99,17 @@ fn only_a_thread_of_its_own_has_a_top_row() {
 #[test]
 fn waiting_and_running_rows_count_as_active() {
     assert_eq!(
-        folder_activity([Mark::Waiting, Mark::Running, Mark::Failed, Mark::Running]),
+        folder_activity([
+            Mark::Waiting,
+            Mark::Running,
+            Mark::Failed,
+            Mark::Running,
+            Mark::Stalled
+        ]),
         Activity {
             waiting: true,
             running: true,
-            count: 3
+            count: 4
         }
     );
 }

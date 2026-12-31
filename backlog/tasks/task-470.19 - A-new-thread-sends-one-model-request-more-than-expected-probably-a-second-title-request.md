@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-30T12:58:05Z'
-updated_date: '2026-12-30T18:48:55Z'
+updated_date: '2026-12-30T21:25:08Z'
 labels:
   - billing
   - testing
@@ -55,4 +55,6 @@ Added 2026-12-30 from TASK-470.7 (PR #327): one extra request is now identified.
 - Not checked: whether the summary is also the extra request in the 2 tests named in the description. provider-api-keys :284 is likely; auto-title-fallback :106 counts title requests, so it can have another cause.
 
 The wrong billing type of the summary is in TASK-470.16.
+
+Added 2026-12-30 from the design of TASK-470.16, tested in a clone of PR #327 with jk merged in: the activity summary also makes the first test of auto-title-fallback.spec.ts and tests in billing-stop.spec.ts fail with one request more than expected. With the summary stubbed (setThreadActivitySummary) and the TASK-470.16 prototype in place, all tests of these two files and of model-picker-billing.spec.ts passed. TASK-470.16 plans to add that stub to the three files, so afterwards they no longer show whether a wasted summary is sent; criterion 4 here needs its own test.
 <!-- SECTION:NOTES:END -->

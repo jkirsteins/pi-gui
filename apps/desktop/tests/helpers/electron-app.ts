@@ -1568,6 +1568,33 @@ export async function runOrchestrationRuntimeTool(
   }, input);
 }
 
+/**
+ * Runs the silence check once a minute from `from` for `minutes` minutes and returns the last
+ * time given. The first call stops the app's own timed checks.
+ */
+export async function runSilenceChecks(
+  harness: DesktopHarness,
+  from: number,
+  minutes: number,
+): Promise<number> {
+  await harness.firstWindow();
+  return harness.electronApp.evaluate(
+    async (_, { from, minutes }) => {
+      const hooks = (
+        globalThis as typeof globalThis & {
+          __PI_APP_TEST_HOOKS?: { checkSilence?: (at: number) => Promise<void> };
+        }
+      ).__PI_APP_TEST_HOOKS;
+      if (!hooks?.checkSilence) throw new Error("Silence check hook is unavailable");
+      for (let minute = 0; minute <= minutes; minute += 1) {
+        await hooks.checkSilence(from + minute * 60_000);
+      }
+      return from + minutes * 60_000;
+    },
+    { from, minutes },
+  );
+}
+
 export async function runScheduledTaskRuntimeTool(
   harness: DesktopHarness,
   input: OrchestrationRuntimeToolTestInput,

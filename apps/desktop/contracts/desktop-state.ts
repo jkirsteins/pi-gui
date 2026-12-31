@@ -235,6 +235,8 @@ export interface SessionRecord {
   readonly taskProgress?: TaskProgressView;
   /** One-line "what the agent is doing" text for the sidebar; not saved. */
   readonly activity?: ThreadActivity;
+  /** Set on the lead of a task that the silence watch reports as stalled. */
+  readonly stalled?: true;
   /** Set on a thread of a pausing or paused tree; `root` names the top-level thread, on any other. */
   readonly pause?: {
     readonly state: "pausing" | "paused";

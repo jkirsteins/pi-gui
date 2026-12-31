@@ -106,3 +106,51 @@ test("a window that picked another start while an archive was held keeps its vie
   const state = { ...before, selectedStartId: "start-2", workspaces: [] };
   expect(selectionAfterHeldArchive(before, state, target("A", "W"), [])).toBeUndefined();
 });
+
+test("archiving the last open thread of a project leads to its New thread screen", () => {
+  const running = { status: "running" as const, archivePending: true as const };
+  const only = (thread: Parameters<typeof session>[2]) =>
+    stateOf([session("a", "A", thread)], {
+      selectedWorkspaceId: "ws",
+      selectedSessionId: "a",
+      activeView: "threads",
+    });
+  const inWorktree = (other: Parameters<typeof session>[2]) => {
+    const state = stateOf([session("r", "R", other)], {
+      selectedWorkspaceId: "wt",
+      selectedSessionId: "a",
+      activeView: "threads",
+    });
+    const root = state.workspaces[0]!;
+    const worktree = {
+      ...root,
+      id: "wt",
+      kind: "worktree" as const,
+      rootWorkspaceId: root.id,
+      sessions: [session("a", "A")],
+    };
+    return { ...state, workspaces: [root, worktree] };
+  };
+  const newThread = { selectedWorkspaceId: "ws", selectedSessionId: "", activeView: "new-thread" };
+
+  expect(selectionAfterArchive(only({}), target("a"), [])).toEqual(newThread);
+  const archived = inWorktree({ archivedAt: "2026-01-01T00:00:00.000Z" });
+  expect(selectionAfterArchive(archived, target("a", "wt"), [])).toEqual(newThread);
+  expect(selectionAfterArchive(inWorktree({}), target("a", "wt"), [])).toEqual({
+    selectedWorkspaceId: "ws",
+    selectedSessionId: "r",
+    activeView: "threads",
+  });
+  expect(selectionAfterArchive(only(running), target("a"), [])).toEqual(newThread);
+
+  const linked = inWorktree({});
+  const [other, worktree] = linked.workspaces;
+  const orphaned = {
+    ...linked,
+    workspaces: [other!, { ...worktree!, rootWorkspaceId: "removed" }],
+  };
+  expect(selectionAfterArchive(orphaned, target("a", "wt"), [])).toEqual({
+    ...newThread,
+    selectedWorkspaceId: "wt",
+  });
+});

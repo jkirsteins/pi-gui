@@ -21,6 +21,7 @@ import {
   slowMainIpc,
   waitForMainIpcCalls,
   runOrchestrationRuntimeTool,
+  runSilenceChecks,
   writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -3155,6 +3156,68 @@ test("a running subtask shows its lead's progress and loop mark", async () => {
     await dialog.getByRole("textbox").fill("The first");
     await dialog.getByTestId("extension-dialog-submit").click();
     await expect(status).not.toHaveText("Needs you");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a silent workflow subtask is reported in the running app", async () => {
+  test.setTimeout(180_000);
+  const notificationLogPath = join(tmpdir(), `epic-silence-${process.pid}-${Date.now()}.jsonl`);
+  const s = await setup({ storeTool: true, notificationLogPath });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expandWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toContainText("About: Which store?", { timeout: 60_000 });
+    await createNamedThread(s.window, "Other thread");
+
+    const silenceMessages = async (ref: SessionRef) => {
+      await s.window.locator(`.session-row[data-session-id="${ref.sessionId}"]`).first().click();
+      await expect
+        .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+        .toBe(ref.sessionId);
+      const transcript = await getSelectedTranscript(s.window);
+      return (transcript?.transcript ?? [])
+        .map((item) => JSON.stringify(item))
+        .filter((item) => item.includes("[Silence check]"));
+    };
+    const first = await runSilenceChecks(s.harness, Date.now(), 200);
+    expect(await silenceMessages(workflowRef)).toEqual([]);
+
+    await answerCard(s.window, "Pick Disk", undefined, card);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(s.window);
+        return state.workspaces
+          .find((workspace) => workspace.id === lead.workspaceId)
+          ?.sessions.find((session) => session.id === lead.sessionId)?.status;
+      })
+      .toBe("idle");
+    await createNamedThread(s.window, "Third thread");
+    await runSilenceChecks(s.harness, first + 60_000, 150);
+
+    await expect(
+      s.window.locator(`.session-row[data-session-id="${lead.sessionId}"]`).first(),
+    ).toHaveAttribute("data-sidebar-indicator", "stalled");
+    const stalled = (await readOptionalLog(notificationLogPath))
+      .split("\n")
+      .filter((line) => line.includes("Task stalled"))
+      .map((line) => JSON.parse(line) as { sessionRef: SessionRef });
+    expect(stalled).toHaveLength(1);
+    expect(stalled[0]!.sessionRef.sessionId).toBe(workflowRef.sessionId);
+
+    await expect.poll(async () => (await silenceMessages(workflowRef)).length).toBe(2);
+    const reported = await silenceMessages(workflowRef);
+    for (const message of reported) {
+      expect(message).toContain("TASK-1.2");
+      expect(message).toContain(lead.sessionId);
+      expect(message).toContain("last wrote");
+    }
+    expect(await silenceMessages(lead)).toEqual([]);
   } finally {
     await s.harness.close();
     await s.server.close();
