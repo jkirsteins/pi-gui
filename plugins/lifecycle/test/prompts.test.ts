@@ -1343,6 +1343,14 @@ test("the babysitter re-runs a failed CI job once", () => {
   assert.ok(other < lines.findIndex((l) => l.startsWith("5. ")));
 });
 
+test("the lead has no unrelated broken test fixed in the task", () => {
+  assert.ok(
+    section(read("lead.md"), "Merge").includes(
+      "A broken test that covers no code this task changed (rule 13) is an out-of-scope finding: do not have it fixed in this task, also when the message asks for a fix.",
+    ),
+  );
+});
+
 test("the lead finds or files the task for a flaky test", () => {
   const lines = read("lead-backlog.md").split("\n");
   const scope = lines.findIndex((l) =>
