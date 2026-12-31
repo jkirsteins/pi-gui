@@ -1806,6 +1806,7 @@ app
           tickWorkflows: () => store.tickWorkflows(),
           tickTaskProgress: () => store.tickTaskProgress(),
           tickMergeQueue: () => store.tickMergeQueue(),
+          checkSilence: (at: number) => store.checkSilence(at),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
           setDeferredThreadTitleMode: () => {
@@ -1880,6 +1881,10 @@ app
     const stopThreadNotifier = notifier.start();
     const stopLimitNotices = store.subscribeToProviderLimitStarts((status, state) => {
       notifier.notifyProviderLimit(status, state);
+    });
+    // Never removed: a check can still be saving at quit, and the save says the notification was given.
+    store.subscribeToStalledTasks((work, silentMs, state) => {
+      notifier.notifyStalled(work, silentMs, state);
     });
     const stopPhoneBadge = watchPhoneBadge(
       store,

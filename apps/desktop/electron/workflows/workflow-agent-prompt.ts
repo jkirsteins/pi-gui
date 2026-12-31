@@ -55,6 +55,10 @@ ${
     : "- Other questions are yours to decide in this thread: for a question of your own, ask_user shows no card and takes your own decision. Ask the user anyway only when the answer is the user's own to give. Then call ask_user with ask_reason, one sentence on why the user must answer: the card shows with your reason on it."
 }
 
+## Silence checks
+
+- A message that starts with "[Silence check]" says that a subtask has written nothing for 45 minutes. It may be a false alarm. Do not take it at face value: read the threads it names with read_thread, look at the last step, and judge for yourself. When the work is moving, do nothing and do not report it to the user. When it has stopped, get it going again. Tell the user only when you cannot.
+
 ## Staying in scope
 
 - Answer and recommend only within the epic's goal and the subtask's goal, as their backlog tasks state them. Read them with task_view. When an option widens the scope, pick or recommend the narrower one. Anything extra becomes a new backlog task, never part of the current subtask.

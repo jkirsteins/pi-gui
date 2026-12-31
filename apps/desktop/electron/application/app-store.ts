@@ -318,6 +318,9 @@ import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { runGh } from "../merge-queue/gh-runner";
 import { readState } from "../../../../plugins/lifecycle/src/state";
+import { lastOwnWrite } from "../orchestration/last-own-write";
+import { createSilenceWatch, type WatchedWork } from "../orchestration/silence-watch";
+import { readSilenceFile, writeSilenceFile } from "../orchestration/silence-watch-store";
 import { readCheckRetries } from "../../../../plugins/lifecycle/src/check-retries";
 import { createMergeQueueOwner, type MergeQueueOwner } from "../merge-queue/merge-queue-owner";
 import { readMergeQueueFile, writeMergeQueueFile } from "../merge-queue/merge-queue-store";
@@ -498,6 +501,8 @@ async function waitOnTestHold(hold: TestHold | undefined): Promise<void> {
 
 type ProviderLimitStartListener = (status: ProviderLimitStatus, state: DesktopAppState) => void;
 
+type StalledListener = (work: WatchedWork, silentMs: number, state: DesktopAppState) => void;
+
 export class DesktopAppStore {
   private state = createEmptyDesktopAppState();
   private readonly listeners = new Set<StateListener>();
@@ -651,6 +656,11 @@ export class DesktopAppStore {
   /** Set while quit waits for running threads to finish their step. */
   private quitWait: ReadonlySet<string> | undefined;
   private projectedThreadPause = false;
+  private readonly silenceWatch: ReturnType<typeof createSilenceWatch>;
+  private readonly stalledListeners = new Set<StalledListener>();
+  private readonly lastOwnWrites = new Map<string, { stamp: string; time: number | undefined }>();
+  /** Set by the test hook, which replaces the timed silence checks and their clock. */
+  private silenceTestTime: number | undefined;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
   private readonly bundledMcpServers: readonly BundledMcpServer[];
@@ -860,6 +870,30 @@ export class DesktopAppStore {
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.workflowsFilePath = join(options.userDataDir, "workflows.json");
     this.mergeQueueFilePath = join(options.userDataDir, "merge-queue.json");
+    const silenceFilePath = join(options.userDataDir, "silence-watch.json");
+    this.silenceWatch = createSilenceWatch({
+      now: () => this.silenceTestTime ?? Date.now(),
+      facts: () => ({
+        state: this.state,
+        hasOpenCard: (ref) =>
+          Boolean(
+            this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs.length,
+          ),
+        isPaused: (ref) => this.threadPauses.isPaused(ref),
+      }),
+      lastOwnWrite: (ref) => this.lastOwnWriteOf(ref),
+      read: () => readSilenceFile(silenceFilePath),
+      save: (records) => writeSilenceFile(silenceFilePath, records),
+      deliver: (ref, text) =>
+        this.conversationOwner.deliverBackgroundInstruction(ref, text, {
+          alwaysQueue: true,
+          threadMessage: { id: randomUUID(), kind: "message", appSender: { kind: "pi-gui" } },
+        }),
+      notifyStalled: (work, silentMs) => {
+        for (const listener of this.stalledListeners) listener(work, silentMs, this.state);
+      },
+      changed: () => this.emit(),
+    });
     this.worktreeTracker = new WorktreeTracker(
       options.userDataDir,
       (worktree) => this.removeTrackedWorktree(worktree),
@@ -1933,6 +1967,40 @@ export class DesktopAppStore {
     return () => {
       this.providerLimitStartListeners.delete(listener);
     };
+  }
+
+  subscribeToStalledTasks(listener: StalledListener): () => void {
+    this.stalledListeners.add(listener);
+    return () => {
+      this.stalledListeners.delete(listener);
+    };
+  }
+
+  /** Test hook: runs the silence check as of `at`; the app's own timed checks stop. */
+  async checkSilence(at: number): Promise<void> {
+    this.silenceTestTime = at;
+    await this.silenceWatch.check();
+  }
+
+  private checkSilenceInBackground(): void {
+    this.silenceWatch.check().catch((error: unknown) => {
+      console.error("[app-store] the silence check failed", error);
+    });
+  }
+
+  /** The time of the thread's own newest entry; its file is read again only after it changed. */
+  private async lastOwnWriteOf(ref: SessionRef): Promise<number | undefined> {
+    // The catalog of this process, not the runtime: a hung runtime must not stop the watch.
+    const entry = await this.catalogStore.sessions.getSession(ref);
+    const path = entry?.sessionFilePath ?? (await this.catalogStore.getSessionFile(ref));
+    const file = path ? await stat(path).catch(() => undefined) : undefined;
+    if (!path || !file) return undefined;
+    const stamp = `${file.size}:${file.mtimeMs}`;
+    const known = this.lastOwnWrites.get(path);
+    if (known?.stamp === stamp) return known.time;
+    const time = await lastOwnWrite(path);
+    this.lastOwnWrites.set(path, { stamp, time });
+    return time;
   }
 
   subscribeToSessionEvents(listener: SessionEventListener): () => void {
@@ -4612,6 +4680,7 @@ export class DesktopAppStore {
       );
     }
 
+    await this.silenceWatch.load();
     await this.mergeQueueOwner.initialize();
 
     try {
@@ -4737,7 +4806,10 @@ export class DesktopAppStore {
       this.scheduleOrchestrationSupervision();
       await this.sweepScheduledTasksOfArchivedThreads();
       this.scheduleScheduledTasks();
-      this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
+      this.workflowTimer ??= setInterval(() => {
+        this.tickWorkflowsInBackground();
+        if (this.silenceTestTime === undefined) this.checkSilenceInBackground();
+      }, 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
       this.progressTimer ??= setInterval(
@@ -7391,15 +7463,20 @@ export class DesktopAppStore {
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
-    this.state = this.withTaskProgress(
-      this.withThreadActivity(
-        this.withThreadPause(
-          this.withTurnWait(
-            this.withDiskSpace(
-              this.withArchivePending(
-                this.withPhoneAccess(
-                  this.withRuntimeStatus(
-                    this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+    this.state = this.withStalled(
+      this.withTaskProgress(
+        this.withThreadActivity(
+          this.withThreadPause(
+            this.withTurnWait(
+              this.withDiskSpace(
+                this.withArchivePending(
+                  this.withPhoneAccess(
+                    this.withRuntimeStatus(
+                      this.withTaskStateRevisions({
+                        ...this.state,
+                        revision: this.publishRevision,
+                      }),
+                    ),
                   ),
                 ),
               ),
@@ -7416,6 +7493,26 @@ export class DesktopAppStore {
     });
     this.runtimeRouter.configChanged();
     return snapshot;
+  }
+
+  /** Marks the leads of stalled tasks; rows that did not change keep their identity. */
+  private withStalled(input: DesktopAppState): DesktopAppState {
+    const stalled = this.silenceWatch.stalledLeads();
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const mark = stalled.has(sessionKey({ workspaceId: workspace.id, sessionId: session.id }));
+        if (Boolean(session.stalled) === mark) return session;
+        sessionsChanged = true;
+        const { stalled: _stalled, ...rest } = session;
+        return mark ? { ...rest, stalled: true as const } : rest;
+      });
+      if (!sessionsChanged) return workspace;
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
   }
 
   /** Projects the pause state onto the thread records; rows that did not change keep their identity. */
