@@ -1,5 +1,13 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { getDesktopState, openNewThread, startThreadFromSurface } from "../helpers/electron-app";
+import {
+  getDesktopState,
+  makeWorkspace,
+  waitForWorkspaceByPath,
+  openNewThread,
+  startThreadFromSurface,
+} from "../helpers/electron-app";
 import {
   API,
   apiRequest,
@@ -84,3 +92,58 @@ test("a skipped setup stays away after a restart", async () => {
     await app.close();
   }
 });
+
+for (const other of [false, true]) {
+  test(`a project the app already knows ${other ? "with a default elsewhere opens no setup" : "opens the setup"}`, async () => {
+    test.setTimeout(150_000);
+    const app = await setupBillingApp("model-setup-known", [], { empty: true });
+    try {
+      const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>`;
+      await writeFile(join(app.workspacePath, "favicon.svg"), icon);
+      const first = await app.launch();
+      if (other) {
+        const path = await makeWorkspace("model-setup-other");
+        await writeFile(join(path, "favicon.svg"), icon);
+        await mkdir(join(app.workspacePath, ".pi"), { recursive: true });
+        await writeFile(
+          join(app.workspacePath, ".pi", "settings.json"),
+          JSON.stringify({ defaultProvider: "anthropic", defaultModel: "claude-haiku-4-5" }),
+        );
+        await first.window.evaluate((p) => window.piApp!.addWorkspacePath(p), path);
+        await waitForWorkspaceByPath(first.window, path);
+      }
+      // A project with a saved icon gets no icon scan, whose refresh would decide the setup too.
+      await expect
+        .poll(async () => (await getDesktopState(first.window)).workspaces.every((w) => w.iconUrl))
+        .toBe(true);
+      await first.harness.close();
+      // As a version from before the setup leaves the profile.
+      const file = join(app.userDataDir, "ui-state.json");
+      const { modelSetup: _, ...saved } = JSON.parse(await readFile(file, "utf8"));
+      await writeFile(
+        file,
+        JSON.stringify({ ...saved, ...(other ? { modelSettingsScopeMode: "per-repo" } : {}) }),
+      );
+
+      const { window } = await app.launch({ folder: false });
+      await window
+        .locator(".sidebar")
+        .getByRole("button", { name: "New thread", exact: true })
+        .click();
+      await expect
+        .poll(async () => Object.keys((await getDesktopState(window)).runtimeByWorkspace).length)
+        .toBeGreaterThan(0);
+      // New thread loads the added project only, so the first project's default is in no runtime.
+      if (other) {
+        const state = await getDesktopState(window);
+        expect(Object.keys(state.runtimeByWorkspace)).toEqual([
+          state.workspaces.find((w) => w.name.startsWith("model-setup-other"))!.id,
+        ]);
+      }
+      await expect(window.getByTestId("model-setup-panel")).toHaveCount(other ? 0 : 1);
+      await expect(window.getByTestId("new-thread-composer")).toHaveCount(other ? 1 : 0);
+    } finally {
+      await app.close();
+    }
+  });
+}

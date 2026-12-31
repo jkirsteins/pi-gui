@@ -29,7 +29,11 @@ export interface BillingApp {
   /** The model each request asked for, in the order of `requests`. */
   readonly models: string[];
   readonly workspacePath: string;
-  readonly launch: () => Promise<{ harness: DesktopHarness; window: Page }>;
+  readonly userDataDir: string;
+  /** Without `folder` the app starts with no folder argument, on the projects it knows. */
+  readonly launch: (options?: {
+    readonly folder?: boolean;
+  }) => Promise<{ harness: DesktopHarness; window: Page }>;
   readonly close: () => Promise<void>;
 }
 
@@ -102,11 +106,12 @@ export async function setupBillingApp(
     requests,
     models,
     workspacePath,
-    launch: async () => {
+    userDataDir,
+    launch: async ({ folder = true } = {}) => {
       await running?.close();
       running = await launchDesktop(userDataDir, {
         agentDir,
-        initialWorkspaces: [workspacePath],
+        initialWorkspaces: folder ? [workspacePath] : [],
         scrubProviderEnv: true,
         testMode: "background",
         ...(envOverrides ? { envOverrides: { ...envOverrides } } : {}),

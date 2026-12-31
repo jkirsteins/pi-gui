@@ -5160,13 +5160,6 @@ export class DesktopAppStore {
               globalModelSettings,
             )
           : undefined;
-      // Every open project's settings are read here, and the decision is saved for good.
-      if (loadRuntimes) {
-        this.decideModelSetup([
-          globalModelSettings,
-          ...Object.values(scopedModelSettingsByWorkspace ?? {}),
-        ]);
-      }
       const runtimeByWorkspace = await this.serializeEffectiveRuntimeState(
         workspaces,
         scopedModelSettingsByWorkspace,
@@ -6991,6 +6984,11 @@ export class DesktopAppStore {
     scopedModelSettingsByWorkspace: Record<string, ModelSettingsSnapshot> | undefined,
     globalModelSettings: ModelSettingsSnapshot,
   ): Promise<Record<string, RuntimeSnapshot>> {
+    // Each way to show a runtime comes here with every open project's settings.
+    this.decideModelSetup([
+      globalModelSettings,
+      ...Object.values(scopedModelSettingsByWorkspace ?? {}),
+    ]);
     const shownModelSettings = (workspaceId: string): ModelSettingsSnapshot | undefined => {
       if (this.state.modelSettingsScopeMode !== "per-repo") {
         return globalModelSettings;
