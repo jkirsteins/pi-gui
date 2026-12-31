@@ -9,7 +9,7 @@ final class FakeDesktopTests: XCTestCase {
 
     private static let status = "Disk almost full: 8.0 GB free"
 
-    private func launchOnline(seams: Bool = true) throws -> XCUIApplication {
+    func launchOnline(seams: Bool = true) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["PI_TEST_SEAMS"] = seams ? "1" : nil
         app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = try XCTUnwrap(
