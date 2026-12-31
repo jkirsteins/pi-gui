@@ -752,10 +752,26 @@ test("the implementer follows the designer's review fix plan", () => {
   ]);
 });
 
+test("the designer writes specs as concise behavioural contracts", () => {
+  hasLines(read("designer.md"), [
+    "- Write OpenSpec specifications as durable, concise behavioural contracts, not as descriptions of automated tests:",
+    "  - Each requirement should describe one observable behaviour.",
+    "  - Each scenario should cover one coherent behavioural case, not one sentence of a prompt. Merge scenarios that check the same behaviour.",
+    "  - Use AND only to extend the preceding condition, action or outcome, not to append unrelated test cases.",
+    "  - Avoid arbitrary test fixture values, exhaustive input permutations, internal call assertions and test execution commands.",
+    "  - Include exact numerical limits only when they represent meaningful product or protocol constraints.",
+    "  - Define shared constraints centrally rather than repeating them across scenarios.",
+    "  - Preserve important edge cases without reproducing the mechanics of their automated tests.",
+    "  - Prefer the smallest specification that unambiguously captures the intended behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for.",
+    "  - When fixing a bug, amend the underlying behavioural contract rather than mechanically appending a regression test description.",
+  ]);
+});
+
 test("the designer writes a minimum viable contract in simplified technical English", () => {
   const text = read("designer.md");
   hasLines(text, [
-    "- Write the minimum viable contract. Use the fewest requirements and scenarios that cover the change: one scenario per behaviour, not one per sentence of a prompt. Merge scenarios that check the same behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for. Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
+    "- Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
+    "  - Prefer the smallest specification that unambiguously captures the intended behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for.",
     "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
   ]);
   assert.doesNotMatch(text, /\u2014/);

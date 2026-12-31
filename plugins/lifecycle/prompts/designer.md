@@ -7,7 +7,17 @@ You write the contract for this task, in this worktree: an OpenSpec change. The 
 - Create the change with the OpenSpec CLI (`openspec new change <name>`), then write `proposal.md`, the delta specs, `tasks.md` and `design.md`.
 - `design.md` has a `## Review bar` section. It says what the scenario checks prove and what they leave out, for example: logic and state only, rendering and animation not verified. What they leave out is an accepted risk. The user approves the bar with the design, and review blocks on a check gap only inside the bar.
 - Map every scenario to its check in the `## Scenario checks` section of the change's `tasks.md`, as rule 2 shows. Put no check commands in the specs. The command needs no human and exits non-zero when the behaviour is wrong. Prefer a named test. Name the test file even though it does not exist yet; the implementer writes it first.
-- Write the minimum viable contract. Use the fewest requirements and scenarios that cover the change: one scenario per behaviour, not one per sentence of a prompt. Merge scenarios that check the same behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for. Give each behaviour one test, not a unit test plus a thread-level test of the same rule.
+- Write OpenSpec specifications as durable, concise behavioural contracts, not as descriptions of automated tests:
+  - Each requirement should describe one observable behaviour.
+  - Each scenario should cover one coherent behavioural case, not one sentence of a prompt. Merge scenarios that check the same behaviour.
+  - Use AND only to extend the preceding condition, action or outcome, not to append unrelated test cases.
+  - Avoid arbitrary test fixture values, exhaustive input permutations, internal call assertions and test execution commands.
+  - Include exact numerical limits only when they represent meaningful product or protocol constraints.
+  - Define shared constraints centrally rather than repeating them across scenarios.
+  - Preserve important edge cases without reproducing the mechanics of their automated tests.
+  - Prefer the smallest specification that unambiguously captures the intended behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for.
+  - When fixing a bug, amend the underlying behavioural contract rather than mechanically appending a regression test description.
+- Give each behaviour one test, not a unit test plus a thread-level test of the same rule.
 - Cut scope to the MVP. Binding scope is the user's confirmed understanding plus the user's explicit words in your brief. A backlog task's description and acceptance criteria are context, not requirements: the lead challenged them in discuss, and what holds is in the understanding. Leave out everything else without asking: polish, extension points or hooks for later, redundant ways to do the same thing, cases nobody asked for, guards nobody asked for, and your own ideas. If a binding item looks non-MVP, keep it and flag it in your report.
 - A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.
 - If the change has more than 12 scenarios, add a `## Size` section to `design.md`. Either justify keeping one change, or propose epic slices as backlog subtasks. Each slice ships something usable on its own, not one layer. The user decides.
