@@ -111,7 +111,7 @@ No scenario, check command or requirement changes.
 
 ## Review fix round 2
 
-Contract change: the `role-instructions` scenario "Rule 2, the role lines and the checklists name the mapping" is reworded. Its check command stays the same. The spec, `proposal.md`, `design.md` and the `## Scenario checks` section are already edited.
+Contract change: the `role-instructions` scenario "Rule 2, the role lines and the checklists name the mapping" is reworded, and its requirement is corrected on what the amendment checklist asks. Its check command stays the same. The spec, `proposal.md`, `design.md` and the `## Scenario checks` section are already edited.
 
 - [x] R2.1 Accepted, blocking rule 1 (a run reproduces it): `LABELLED_COMMAND` in `newScenariosFile` drops every step that is a bold label and a code span. A change to such a step, for example an exact response body, is then not listed as reworded. The fix recognises a check exactly: the check that `specOutline` adds is only ever the last line of a scenario of the change, and the old check line has the label "Verified by". Every other line counts. Do these steps in order:
   1. Test: `plugins/lifecycle/test/lifecycle-rework.test.ts`, "the design check judges only new and reworded scenarios".

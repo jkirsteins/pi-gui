@@ -42,36 +42,39 @@ The nine rules go into `prompts/designer.md` as one list in place of the "Write 
 
 ## Spike: the new checklists on the real gate model
 
-Setup: a scratch copy of `plugins/lifecycle/src` with the exact item texts and the function of `tasks.md`. A pi extension called `ctx.modelRegistry.complete` with the real `buildGatePrompt` text, as `gateAgent` does. The model was the gate's `claude-bridge/claude-opus-5-6` at effort medium. Every case ran 5 times with the final texts.
+Setup: a pi extension called `ctx.modelRegistry.complete` with the real `buildGatePrompt` text, as `gateAgent` does. It took the model and effort from `roles.json`: `claude-bridge/claude-sonnet-5-6` at effort low. The code was the code of this branch after review fix round 2. Every case ran 10 times.
 
-| Case | Expected | Pass verdicts | Items that failed |
+The first version of this spike, which the design approval saw, used `claude-opus-5-6` by mistake. The gate had moved to Sonnet on 2026-12-30. All cases were run again on the real gate. The results of the new items are the same.
+
+| Case | Expected | Pass verdicts | Items that failed, with the number of runs |
 | --- | --- | --- | --- |
-| T1 real `thread-pause` crash scenario | fail | 0 of 5 | test description 5, and item 4 (a gap in the trial proposal) |
-| T2 real `ios-app` view decoding scenario | fail | 0 of 5 | test description 5 |
-| T3 real `role-models` "Other results" scenario | fail | 0 of 5 | test description 5, and item 4 (a gap in the trial proposal) |
-| C1, C2, C3 concise versions of T1, T2, T3 | pass | 15 of 15 | none |
-| L1 upload limits: 25 MB, status 413, 24 hours, a dropped connection | pass | 5 of 5 | none |
-| P1 account deletion: four AND lines that extend one outcome, an exact message, a race | pass | 5 of 5 | none |
-| U1 only fault: unrelated cases joined with AND | fail | 0 of 5 | test description 5 |
-| I1 only fault: assertions on internal calls | fail | 0 of 5 | test description 5 |
-| O1 old test-like scenarios carried along, one concise new one | pass | 5 of 5 | none |
-| O2 like O1, with one old test-like scenario reworded | fail | 0 of 5 | test description 5, item 7 once |
-| N1 a new test-like scenario next to an old one | fail | 0 of 5 | test description 5, only for the new scenario |
-| B1 bug fix with a regression scenario and no amended rule | fail | 0 of 5 | both new items 5 |
-| B2 the same bug fix with an amended rule | pass | 5 of 5 | none |
-| A1 amendment like B1 | fail | 0 of 5 | both new items 5 |
-| A2 amendment like B2 | pass | 5 of 5 | none |
-| A3 amendment that adds the T1 scenario | fail | 0 of 5 | test description 5 |
+| T1 real `thread-pause` crash scenario | fail | 0 of 10 | test description 10, item 4 in 10, item 1 in 4 |
+| T2 real `ios-app` view decoding scenario | fail | 0 of 10 | test description 10 |
+| T3 real `role-models` "Other results" scenario | fail | 0 of 10 | test description 10, item 4 in 10 |
+| C1, C2, C3 concise versions of T1, T2, T3 | pass | 30 of 30 | none |
+| L1 upload limits: 25 MB, status 413, 24 hours, a dropped connection | pass | 10 of 10 | none |
+| P1 account deletion: four AND lines that extend one outcome, an exact message, a race | pass | 10 of 10 | none |
+| U1 only fault: unrelated cases joined with AND | fail | 0 of 10 | test description 10, item 7 in 3 |
+| I1 only fault: assertions on internal calls | fail | 0 of 10 | test description 10 |
+| O1 old test-like scenarios carried along, one concise new one | pass | 8 of 10 | item 1 in 2 |
+| O2 like O1, with one old test-like scenario reworded | fail | 0 of 10 | test description 10, item 1 in 6 |
+| N1 a new test-like scenario next to an old one | fail | 0 of 10 | test description 10, item 1 in 6 |
+| B1 bug fix with a regression scenario and no amended rule | fail | 0 of 10 | both new items 10 |
+| B2 the same bug fix with an amended rule | pass | 10 of 10 | none |
+| A1 amendment like B1 | fail | 0 of 10 | both new items 10 |
+| A2 amendment like B2 | pass | 10 of 10 | none |
+| A3 amendment that adds the T1 scenario | fail | 0 of 10 | test description 10 |
+| This whole change at the design check | pass | 10 of 10 | none |
+| The amendment of review fix round 2 | pass | 40 of 40 | none |
 
-- There was no wrong verdict in 90 runs. Every failure of a new item names the scenario.
-- T1 and T3 also fail item 4. The new item failed in every one of those runs too, so the result does not rest on item 4.
-- The final text of this change was also run as a case. It passed 5 of 5.
+- The two new items gave no wrong verdict in any run.
+- O1 failed twice on item 1, which this change does not touch. That item judges every scenario of a change, also old text. The trial's review bar left out rendering that the old scenario asserts.
 - Limit of the result: B1 and A1 fail both new items. No case fails the regression item alone.
 
-The list was then removed, and the items said "the scenarios that this change adds or rewords" instead:
+The list was then removed, and the items said "the scenarios that this change adds or rewords" instead. Each case ran 10 times:
 
-| Case without the list | Expected | Pass verdicts | Result |
-| --- | --- | --- | --- |
-| O1 | pass | 5 of 5 | right |
-| O2 | fail | 5 of 5 | wrong: the reworded scenario is missed every time |
-| N1 | fail | 0 of 5 | wrong reason: the old scenario is also reported every time |
+| Case without the list | What the test description item should do | What it did |
+| --- | --- | --- |
+| O1 | pass | passed 10 of 10 |
+| O2 | fail | passed 10 of 10: it missed the reworded scenario every time |
+| N1 | fail only the new scenario | also failed the old scenario in 9 of 10 |

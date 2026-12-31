@@ -26,10 +26,12 @@ The designer's instructions SHALL tell it to add no scenario for behaviour that 
 
 ### Requirement: The prompts and checklists put scenario checks in tasks.md
 
-Rule 2 of the shared rules (`plugins/lifecycle/prompts/always.md`) SHALL say that specs carry no check commands, and that the change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section. The implementer and babysitter instructions and the design and amendment checklists SHALL name that section. No prompt or checklist SHALL mention `Verified by` lines.
+Rule 2 of the shared rules (`plugins/lifecycle/prompts/always.md`) SHALL say that specs carry no check commands, and that the change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section. The implementer and babysitter instructions and the design checklist SHALL name that section. The amendment checklist SHALL ask about the "Check:" line of each scenario. No prompt or checklist SHALL mention `Verified by` lines.
 
 #### Scenario: Rule 2, the role lines and the checklists name the mapping
 
-- **WHEN** an agent gets its instructions or a gate checklist
-- **THEN** they send it to the `## Scenario checks` section of `tasks.md` for the check of a scenario
-- **AND** they do not mention `Verified by` lines
+- **WHEN** an agent gets the shared rules, the implementer or babysitter instructions, or the design checklist
+- **THEN** they point it to the `## Scenario checks` section of the change's `tasks.md` for the check of each scenario
+- **AND** the shared rules say that specs carry no check commands
+- **AND** the amendment checklist asks about the "Check:" line of each scenario
+- **AND** no prompt or checklist mentions `Verified by` lines
