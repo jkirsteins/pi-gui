@@ -109,7 +109,7 @@ for (const other of [false, true]) {
           join(app.workspacePath, ".pi", "settings.json"),
           JSON.stringify({ defaultProvider: "anthropic", defaultModel: "claude-haiku-4-5" }),
         );
-        await first.window.evaluate((p) => window.piApp!.addWorkspacePath(p), path);
+        await first.window.evaluate((p) => globalThis.window.piApp!.addWorkspacePath(p), path);
         await waitForWorkspaceByPath(first.window, path);
       }
       // A project with a saved icon gets no icon scan, whose refresh would decide the setup too.
