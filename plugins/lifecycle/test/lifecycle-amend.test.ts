@@ -286,3 +286,27 @@ test("an amendment that changes only the review bar shows its diff and records i
   assert.equal(copyFp(h.root), h.state()!.approvedSpec);
   assert.equal(h.state()!.stage, "review");
 });
+
+test("an amendment does not need durations on its checks", async () => {
+  const bare = (name: string, when: string, check: string) =>
+    `${scenario(name, when, check)}- **Takes:** none\n`;
+  const h = await approved([scenario("Hello on arrival", "a guest arrives", "true")], {
+    answers: [true],
+  });
+  writeSpec(
+    h,
+    spec(
+      scenario("Hello on arrival", "a guest arrives", "true"),
+      bare("Wave on return", "a guest returns", "test -f added"),
+    ),
+  );
+  h.write("added", "");
+  git(h.root, "add", "-A");
+  git(h.root, "commit", "-q", "-m", "amend");
+  const askedBefore = h.asked.length;
+  const result = await h.call("amend_contract", { reason: "A guest can return" });
+  assert.doesNotMatch(result, /does not say how long/);
+  assert.match(result, /The user approved the contract change/);
+  assert.equal(h.asked.length, askedBefore + 1);
+  assert.ok(readLedger(h.root).some((r) => r.command === "test -f added" && r.exitCode === 0));
+});

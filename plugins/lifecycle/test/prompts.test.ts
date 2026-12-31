@@ -1253,7 +1253,7 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
     .find((l) => l.startsWith("2. "));
   assert.equal(
     rule2,
-    "2. Specs describe behaviour and carry no check commands. Every scenario has a check: a command that needs no human and exits non-zero when the behaviour is wrong. The change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section: a `### <capability>` heading, a `#### <requirement>` heading, then one line per scenario, exactly `- <scenario name>: \\`<command>\\``. A scenario that cannot be given such a command is reworded into something measurable or cut from scope with the user's agreement. \"Verified manually\" does not exist.",
+    "2. Specs describe behaviour and carry no check commands. Every scenario has a check: a command that needs no human and exits non-zero when the behaviour is wrong. The change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section: a `### <capability>` heading, a `#### <requirement>` heading, then one line per scenario, exactly `- <scenario name>: \\`<command>\\``, and right under it a cost line indented two spaces, exactly `(about <number> s|min|h)`, with `, expensive: <why>` before the closing bracket when the check is expensive. A scenario that cannot be given such a command is reworded into something measurable or cut from scope with the user's agreement. \"Verified manually\" does not exist.",
   );
   hasLines(read("implementer.md"), [
     "- Work one scenario at a time. Write the test or script that the change's `tasks.md` maps to the scenario under `## Scenario checks` first, run it and see it fail, then make it pass.",
@@ -1288,4 +1288,32 @@ test("the implementer takes screenshots of visible work and reports them", () =>
   hasLines(read("implementer.md"), [
     "- When the work has a visible result, take screenshots of it after your last code commit and before you report. Take them again after each later fix that changes what is visible. Save them in the scratch folder and never commit them. Report each file's absolute path, what it shows, the commit and the time. If you have no way to take one, report that instead.",
   ]);
+});
+
+test("the rules and the designer state each check's duration, prefer cheap checks and mark expensive ones", () => {
+  const rule2 = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("2. "));
+  assert.ok(
+    rule2?.includes(
+      "then one line per scenario, exactly `- <scenario name>: \\`<command>\\``, and right under it a cost line indented two spaces, exactly `(about <number> s|min|h)`, with `, expensive: <why>` before the closing bracket when the check is expensive.",
+    ),
+  );
+  hasLines(read("designer.md"), [
+    "- Give every check a cost line with a rough duration, as rule 2 shows: `(about <number> s)`, or `min`, or `h`. Estimate it from the kind of check: a named unit test takes seconds, a run that launches an app or a simulator takes minutes. The design gate refuses a check without it.",
+    "- Prefer one cheap check per behaviour: a unit test over an end-to-end run, and one representative case over a matrix. Checks that share a slow setup, for example a simulator or app launch, share one run: map their scenarios to the same command.",
+    "- Mark a check expensive when it runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite: write `expensive: <why>` after the duration in its cost line. The project can list more expensive checks under `expensiveChecks` in `openspec/lifecycle.json`. The approval card lists every expensive check first, and confirming the design approves them.",
+  ]);
+});
+
+test("the cost code and the designer prompt name no project, platform or suite", () => {
+  const files = [
+    readFileSync(new URL("../src/check-cost.ts", import.meta.url), "utf8"),
+    read("designer.md"),
+  ];
+  for (const text of files)
+    assert.doesNotMatch(
+      text,
+      /\b(pi-gui|ios|iphone|xcode|xcodebuild|simctl|playwright|electron)\b/i,
+    );
 });
