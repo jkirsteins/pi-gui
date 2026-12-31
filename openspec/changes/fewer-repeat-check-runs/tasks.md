@@ -15,7 +15,7 @@ Read `design.md` first. Its Decisions hold the final texts. All tests go in `plu
 
 ## 3. Finish
 
-- [ ] 3.1 Run the lifecycle suite (`pnpm --dir plugins/lifecycle test`) and `pnpm check` once, before you report. Run them again only if the code changed since.
+- [x] 3.1 Run the lifecycle suite (`pnpm --dir plugins/lifecycle test`) and `pnpm check` once, before you report. Run them again only if the code changed since.
 
 ## Scenario checks
 
@@ -61,7 +61,7 @@ All prompt files are in `plugins/lifecycle/prompts/`. All tests are in `plugins/
 
 - [x] R1.4 (finding 5, rule 2) The new sentence also covers the designer's `check_gate` with `build`, which the Design section asks for. In `lead.md`, Build, and in the test "the lead leaves the checks of a gate to the gate", replace "At every stage, never ask a worker to run checks that a gate will run." with "At every stage, never ask a worker to run scenario checks that a gate will run." The test fails before the prompt edit because it pins the whole line.
 - [x] R1.5 (finding 6, rule 2) For a spec-only change, rule 5 and the implementer's instructions disagree. In `always.md`, rule 5, and in the test "a spec-only change causes no check run", replace "Run no tests and no scenario checks because of a change that touches only files under `openspec/`." with "Whatever your role's instructions say, run no tests and no scenario checks because of a change that touches only files under `openspec/`." The test fails before the prompt edit because it pins both sentences.
-- [ ] R1.6 Commit the edits under `openspec/changes/fewer-repeat-check-runs/` with the first fix. After the last fix, run `pnpm --dir plugins/lifecycle test` and `pnpm check` once.
+- [x] R1.6 Commit the edits under `openspec/changes/fewer-repeat-check-runs/` with the first fix. After the last fix, run `pnpm --dir plugins/lifecycle test` and `pnpm check` once.
 
 Refuted:
 
