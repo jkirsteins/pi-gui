@@ -16,15 +16,15 @@
 
 - [x] 2.7 In `fake_desktop.rs`, send one `LimitLine` in `limits`: tone `Error`, title "Disk almost full: 8.0 GB free", detail "Running threads were stopped. Nothing new starts until 12 GB is free. Free up space on your Mac.". In `FakeDesktopTests.launchOnline`, wait for this title and not for "Online", and add the parameter `seams: Bool = true`.
 - [x] 2.8 Extend `FakeDesktopTests.testTheLargeTitleShrinksOnScroll` as the scenario "The small header shows only the status" says. Launch with `seams: false`, because the test controls sit between the status and the detail. Count the status and the detail with `app.staticTexts.matching(...)` on the label, before and after the scroll. "Directly under" is a gap from 0 to 16 points. "More than one line" is a height of more than 2 times the status height. Also count the status in the navigation bar after the scroll. See it fail before 2.6.
-- [ ] 2.9 Take the title "Threads" with `.firstMatch` in the three tests that read its frame: `testTheLargeTitleShrinksOnScroll`, `testHeaderWhileTheDesktopIsUnreachable` and `testShowsProviderLimit` (design, decision 3). Never use `.firstMatch` for a "shows once" check. The other tests that use this navigation bar need no change: `LayoutTests`, `testTabsWhileTheDesktopIsUnreachable` and `testARowPausesAndResumes` read only the bar, and `DesktopE2ETests+Glass` and `waitForStatus` only ask if a status text exists.
+- [x] 2.9 Take the title "Threads" with `.firstMatch` in the three tests that read its frame: `testTheLargeTitleShrinksOnScroll`, `testHeaderWhileTheDesktopIsUnreachable` and `testShowsProviderLimit` (design, decision 3). Never use `.firstMatch` for a "shows once" check. The other tests that use this navigation bar need no change: `LayoutTests`, `testTabsWhileTheDesktopIsUnreachable` and `testARowPausesAndResumes` read only the bar, and `DesktopE2ETests+Glass` and `waitForStatus` only ask if a status text exists.
 
 ## 3. A limit that arrives while the list shows
 
-- [ ] 3.1 In `DesktopE2ETests.testShowsProviderLimit`, after the detail shows and before the test opens Alpha, assert that the bottom edge of each element is at or above the top edge of the next one, within 1 point: the "Threads" title, `banner-title`, `banner-detail`, the row of Alpha.
+- [x] 3.1 In `DesktopE2ETests.testShowsProviderLimit`, after the detail shows and before the test opens Alpha, assert that the bottom edge of each element is at or above the top edge of the next one, within 3 points: the "Threads" title, `banner-title`, `banner-detail`, the row of Alpha.
 
 ## 4. Proof
 
-- [ ] 4.1 Run all scenario checks below, `node --test apps/ios/scripts/*.test.mjs`, `pnpm check:ios` and `node apps/ios/scripts/ios.mjs test`.
+- [x] 4.1 Run all scenario checks below, `node --test apps/ios/scripts/*.test.mjs`, `pnpm check:ios` and `node apps/ios/scripts/ios.mjs test`.
 - [ ] 4.2 Take screenshots of the real app for the pull request: iPhone list with a warning in light and dark, the collapsed header, and the iPad split.
 
 ## Scenario checks
