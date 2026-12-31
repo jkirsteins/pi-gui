@@ -2,16 +2,16 @@
 
 Read `design.md` first. Its Decisions hold the final texts. All tests go in `plugins/lifecycle/test/prompts.test.ts`. Use its helpers `read`, `section` and `hasLines`, and pin each new line word for word. Write each test first and see it fail. Do not run whole-repo suites after each scenario.
 
-- [ ] 1.1 Write "a spec-only change causes no check run". It pins both sentences of decision 1 in rule 5 and checks that "run the checks yourself" is gone. Then make decision 1.
-- [ ] 1.2 Write "the lead leaves the checks of a gate to the gate". It pins the Build line and checks that no prompt file contains "every check runs once more". Then make decision 6. In the test "review fixes are amended in review and re-checked at monitor", delete the removed sentence from the pinned line.
-- [ ] 1.3 Write "the implementer runs whole-repo suites once". It pins the new line, checks that the line on each scenario starts with "- After each scenario passes: commit and push.", and checks that this line does not contain "baseline". Then make decision 3.
-- [ ] 1.4 Write "the babysitter runs the scenario checks only after its code fix". It pins the new line and checks that "After anything you push" is gone. Then make decision 4. Delete the three old assertions on the replaced line: in "the babysitter merges the base only for the merge queue's update, with no local checks", in "the prompts know one kind of task and no Plan", and in "the prompts and gate checklists put scenario checks in tasks.md and none mentions Verified by".
+- [x] 1.1 Write "a spec-only change causes no check run". It pins both sentences of decision 1 in rule 5 and checks that "run the checks yourself" is gone. Then make decision 1.
+- [x] 1.2 Write "the lead leaves the checks of a gate to the gate". It pins the Build line and checks that no prompt file contains "every check runs once more". Then make decision 6. In the test "review fixes are amended in review and re-checked at monitor", delete the removed sentence from the pinned line.
+- [x] 1.3 Write "the implementer runs whole-repo suites once". It pins the new line, checks that the line on each scenario starts with "- After each scenario passes: commit and push.", and checks that this line does not contain "baseline". Then make decision 3.
+- [x] 1.4 Write "the babysitter runs the scenario checks only after its code fix". It pins the new line and checks that "After anything you push" is gone. Then make decision 4. Delete the three old assertions on the replaced line: in "the babysitter merges the base only for the merge queue's update, with no local checks", in "the prompts know one kind of task and no Plan", and in "the prompts and gate checklists put scenario checks in tasks.md and none mentions Verified by".
 
 ## 2. Failing tests outside the task's own work
 
-- [ ] 2.1 Write "two runs tell flaky from broken". It pins rule 13. Then make decision 2.
-- [ ] 2.2 Write "the babysitter re-runs a failed CI job once". It pins the new item inside step 4, and checks that the item comes after the line that leaves a failing optional check alone and before the line that starts with "For every other failure". Then make decision 5.
-- [ ] 2.3 Write "the lead finds or files the task for a flaky test". It pins the new line and checks that it directly follows the line on out-of-scope findings. Then make decision 7.
+- [x] 2.1 Write "two runs tell flaky from broken". It pins rule 13. Then make decision 2.
+- [x] 2.2 Write "the babysitter re-runs a failed CI job once". It pins the new item inside step 4, and checks that the item comes after the line that leaves a failing optional check alone and before the line that starts with "For every other failure". Then make decision 5.
+- [x] 2.3 Write "the lead finds or files the task for a flaky test". It pins the new line and checks that it directly follows the line on out-of-scope findings. Then make decision 7.
 
 ## 3. Finish
 
