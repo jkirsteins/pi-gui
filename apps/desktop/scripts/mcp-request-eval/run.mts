@@ -41,6 +41,7 @@ const SERVERS = bundledMcpServers({ env: {}, execPath: "", chromeDevtoolsBin: ""
 async function runTask(model: string, task: EvalTask, run: number, root: string): Promise<EvalRun> {
   const requests: string[] = [];
   const started = Date.now();
+  let answer = "";
   let error: string | undefined;
   try {
     const cwd = join(await mkdtemp(join(root, "run-")), "shop");
@@ -109,7 +110,6 @@ async function runTask(model: string, task: EvalTask, run: number, root: string)
       const found = modelRuntime.getModel(provider!, id.join("/"));
       if (!found) throw new Error(`No model ${model}`);
       await session.setModel(found);
-      let answer = "";
       session.subscribe((event) => {
         if (event.type !== "message_end" || event.message.role !== "assistant") return;
         const { message } = event;
@@ -121,7 +121,6 @@ async function runTask(model: string, task: EvalTask, run: number, root: string)
           .join("");
       });
       await session.prompt(task.prompt);
-      if (!answer) error ??= "no answer";
     } finally {
       session.dispose();
     }
@@ -129,15 +128,15 @@ async function runTask(model: string, task: EvalTask, run: number, root: string)
     error = caught instanceof Error ? caught.message : String(caught);
   }
   const seconds = Math.round((Date.now() - started) / 1000);
-  console.log(JSON.stringify({ model, task: task.id, run, requests, error, seconds }));
-  return { model, task: task.id, run, requests, ...(error === undefined ? {} : { error }) };
+  console.log(JSON.stringify({ model, task: task.id, run, requests, answer, error, seconds }));
+  return { model, task: task.id, run, requests, answer, ...(error === undefined ? {} : { error }) };
 }
 
 async function main(): Promise<number> {
   const { values } = parseArgs({
     options: { models: { type: "string" }, tasks: { type: "string" } },
   });
-  const models = values.models?.split(",") ?? DEFAULT_MODELS;
+  const models = [...new Set(values.models?.split(",") ?? DEFAULT_MODELS)];
   const ids = values.tasks?.split(",");
   const unknown = ids?.filter((id) => !EVAL_TASKS.some((task) => task.id === id)) ?? [];
   if (unknown.length > 0) throw new Error(`Unknown task: ${unknown.join(", ")}`);

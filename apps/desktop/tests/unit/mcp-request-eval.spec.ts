@@ -17,6 +17,7 @@ function atTheMark(): EvalRun[] {
         task: task.id,
         run,
         requests: task.needs && run < task.passMark ? [task.needs] : [],
+        answer: "Done",
       })),
     ),
   );
@@ -51,6 +52,17 @@ test("the verdict fails missed and stray requests and never passes runs that did
     [1, "unrelated", changed("unrelated", 1, (result) => ({ ...result, requests: ["vercel"] }))],
     [2, "mention-save", changed("mention-save", 2, (result) => ({ ...result, error: "429" }))],
     [2, "mention-search", changed("mention-search", 0, () => undefined)],
+    [2, "mention-save", changed("mention-save", 1, (result) => ({ ...result, answer: " \n" }))],
+    [
+      2,
+      "mention-save",
+      [
+        ...atTheMark(),
+        ...changed("mention-save", 0, (result) => ({ ...result, error: "429" })).filter(
+          (result) => result.model === "m/two" && result.task === "mention-save",
+        ),
+      ],
+    ],
   ];
   for (const [exitCode, task, results] of faults) {
     const got = verdict(MODELS, results);

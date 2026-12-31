@@ -65,3 +65,141 @@
   (about 10 s)
 - A phone sign-in takes over from one on the Mac and refuses a link it cannot catch: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/mcp-phone-sign-in.spec.ts`
   (about 10 s)
+
+## Review fix round 1
+
+Both findings are accepted under rule 1 (demonstrated defect). Both were reproduced on 1930a3f48 with the reviewer's script: exit 0 where 2 is right. The requirement already says that a run with a provider error or no answer never counts as a pass, so no scenario and no check command changes. The diffs below were tried in a scratch copy: the new test cases fail on the old code and pass with the fix.
+
+- [x] R1.1 Test first. In `apps/desktop/tests/unit/mcp-request-eval.spec.ts`, apply this diff to the existing test "the verdict fails missed and stray requests and never passes runs that did not happen". It adds a blank reply, and one model's task that ran twice with one provider error. Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/mcp-request-eval.spec.ts` and see it fail: the old verdict does not look at the reply, and it needs only three good runs out of six.
+
+    ```diff
+    --- a/apps/desktop/tests/unit/mcp-request-eval.spec.ts
+    +++ b/apps/desktop/tests/unit/mcp-request-eval.spec.ts
+    @@ -17,6 +17,7 @@
+             task: task.id,
+             run,
+             requests: task.needs && run < task.passMark ? [task.needs] : [],
+    +        answer: "Done",
+           })),
+         ),
+       );
+    @@ -51,6 +52,17 @@
+         [1, "unrelated", changed("unrelated", 1, (result) => ({ ...result, requests: ["vercel"] }))],
+         [2, "mention-save", changed("mention-save", 2, (result) => ({ ...result, error: "429" }))],
+         [2, "mention-search", changed("mention-search", 0, () => undefined)],
+    +    [2, "mention-save", changed("mention-save", 1, (result) => ({ ...result, answer: " \n" }))],
+    +    [
+    +      2,
+    +      "mention-save",
+    +      [
+    +        ...atTheMark(),
+    +        ...changed("mention-save", 0, (result) => ({ ...result, error: "429" })).filter(
+    +          (result) => result.model === "m/two" && result.task === "mention-save",
+    +        ),
+    +      ],
+    +    ],
+       ];
+       for (const [exitCode, task, results] of faults) {
+         const got = verdict(MODELS, results);
+    ```
+
+- [x] R1.2 Finding 1, repeated model (rule 1). `--models id,id` runs each task twice and the verdict pools the runs, so spare good runs hide an error. They also weaken the pass mark. Two edits: `run.mts` drops repeated model names, so no quota is spent twice, and `verdict` calls a task complete only with exactly the expected number of runs, all of which count. Finding 2, blank reply (rule 1). `!answer` is false for a reply of only spaces or line breaks. The check moves from `run.mts` to `verdict`, where the unit test reaches it, and trims the reply. Apply both diffs, then see the test of R1.1 pass.
+
+    ```diff
+    --- a/apps/desktop/scripts/mcp-request-eval/verdict.ts
+    +++ b/apps/desktop/scripts/mcp-request-eval/verdict.ts
+    @@ -50,10 +50,16 @@
+       readonly run: number;
+       /** The servers the run asked for, in order. */
+       readonly requests: readonly string[];
+    -  /** Why the run does not count: a provider error or no answer. */
+    +  /** The model's last reply; a blank one means the run does not count. */
+    +  readonly answer: string;
+    +  /** Why the run does not count, for example a provider error. */
+       readonly error?: string;
+     }
+     
+    +function failureOf(run: EvalRun): string | undefined {
+    +  return run.error ?? (run.answer.trim() === "" ? "no answer" : undefined);
+    +}
+    +
+     /** 0: every model and task reached its mark. 1: one is below it. 2: the result is not complete. */
+     export function verdict(
+       models: readonly string[],
+    @@ -67,16 +73,16 @@
+       for (const model of models) {
+         for (const task of tasks) {
+           const runs = results.filter((result) => result.model === model && result.task === task.id);
+    -      const counted = runs.filter((result) => result.error === undefined);
+    +      const counted = runs.filter((result) => failureOf(result) === undefined);
+           const good = counted.filter((result) =>
+             task.needs ? result.requests[0] === task.needs : result.requests.length === 0,
+           ).length;
+           const score = `${model} ${task.id}: ${good}/${task.runs}, needs ${task.passMark}`;
+    -      if (counted.length < task.runs) {
+    +      if (runs.length !== task.runs || counted.length !== task.runs) {
+             incomplete = true;
+    -        const errors = runs.flatMap((result) => result.error ?? []);
+    +        const errors = runs.flatMap((result) => failureOf(result) ?? []);
+             lines.push(
+    -          `NOT RUN ${score}; ${task.runs - counted.length} run(s) did not happen${errors.length ? `: ${errors.join("; ")}` : ""}`,
+    +          `NOT RUN ${score}; ${counted.length} of ${runs.length} run(s) count, expected ${task.runs}${errors.length ? `: ${errors.join("; ")}` : ""}`,
+             );
+           } else if (good < task.passMark) {
+             below = true;
+    --- a/apps/desktop/scripts/mcp-request-eval/run.mts
+    +++ b/apps/desktop/scripts/mcp-request-eval/run.mts
+    @@ -41,6 +41,7 @@
+     async function runTask(model: string, task: EvalTask, run: number, root: string): Promise<EvalRun> {
+       const requests: string[] = [];
+       const started = Date.now();
+    +  let answer = "";
+       let error: string | undefined;
+       try {
+         const cwd = join(await mkdtemp(join(root, "run-")), "shop");
+    @@ -109,7 +110,6 @@
+           const found = modelRuntime.getModel(provider!, id.join("/"));
+           if (!found) throw new Error(`No model ${model}`);
+           await session.setModel(found);
+    -      let answer = "";
+           session.subscribe((event) => {
+             if (event.type !== "message_end" || event.message.role !== "assistant") return;
+             const { message } = event;
+    @@ -121,7 +121,6 @@
+               .join("");
+           });
+           await session.prompt(task.prompt);
+    -      if (!answer) error ??= "no answer";
+         } finally {
+           session.dispose();
+         }
+    @@ -129,15 +128,15 @@
+         error = caught instanceof Error ? caught.message : String(caught);
+       }
+       const seconds = Math.round((Date.now() - started) / 1000);
+    -  console.log(JSON.stringify({ model, task: task.id, run, requests, error, seconds }));
+    -  return { model, task: task.id, run, requests, ...(error === undefined ? {} : { error }) };
+    +  console.log(JSON.stringify({ model, task: task.id, run, requests, answer, error, seconds }));
+    +  return { model, task: task.id, run, requests, answer, ...(error === undefined ? {} : { error }) };
+     }
+     
+     async function main(): Promise<number> {
+       const { values } = parseArgs({
+         options: { models: { type: "string" }, tasks: { type: "string" } },
+       });
+    -  const models = values.models?.split(",") ?? DEFAULT_MODELS;
+    +  const models = [...new Set(values.models?.split(",") ?? DEFAULT_MODELS)];
+       const ids = values.tasks?.split(",");
+       const unknown = ids?.filter((id) => !EVAL_TASKS.some((task) => task.id === id)) ?? [];
+       if (unknown.length > 0) throw new Error(`Unknown task: ${unknown.join(", ")}`);
+    ```
+
+- [x] R1.3 Prove the whole command without real accounts. The scripts are the reviewer's, in `review-339.KUt6sU/local-provider/` of the task's scratch folder; they use a local fake provider. From the worktree, with `L` set to that folder:
+  - `REVIEW_REPO="$PWD" node "$L/repro-dedup.mjs" 429` exits 0 and prints `"calls":3,"code":2`. This is a copy of `repro.mjs` that sends the 429 on the second call. The original sends it on the fourth, which no longer happens because the repeated model now runs once, so the original in mode `429` reports a failure after the fix. That is expected.
+  - `REVIEW_REPO="$PWD" node "$L/repro.mjs" blank` exits 0 and prints `"code":2`.
+  - `REVIEW_REPO="$PWD" node "$L/repro-clean.mjs" clean` exits 0 and prints `"calls":3,"code":0`: a repeated model with good runs still passes.
+- [x] R1.4 Run `pnpm check`. Commit with this file and push.
+
+**The real-model eval.** Do not run it by hand for this fix. The fix changes no prompt, note, tool or model, so the models' behaviour is the same. It can change the earlier result only if one of those 57 replies was blank, and the old output did not record replies. The gate into monitor runs every scenario check again because the code changed, so it runs the full eval once on the fixed code. That run settles this, and its output now shows each reply. If it exits 2 because of a usage limit, wait for the limit to reset; do not change the code or the mark.
+
+No finding was refuted.
