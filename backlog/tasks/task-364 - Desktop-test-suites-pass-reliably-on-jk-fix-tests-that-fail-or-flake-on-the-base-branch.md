@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-30T20:21:56Z'
+updated_date: '2026-12-31T00:28:40Z'
 labels:
   - desktop
   - testing
@@ -198,4 +198,19 @@ Fail in some runs:
 - archived-schedules-removed:92 "archive_child_threads deletes the archived child's schedules": fails every time on clean jk ee4b4659b. Likely cause (not traced): the test's child has no "Role:" header, so it is archived when its report reaches the parent, before the test adds the schedule (commits f01268d45, 0db25240d). Probable fix: start the child with a role, for example "Role: implementer".
 
 2026-12-30 from TASK-473.7 (PR #322): runtime-process.spec.ts "a family that keeps crashing ..." fails in some runs: 4 of 27 on the PR, 6 of 27 before its review fixes, 5 of 27 on jk without it, on a busy Mac. In all failures but one the crash count is wrong after a message is sent: sometimes one message crashes two processes, sometimes the new process has not crashed after 5 s. The second may be a slow machine. The first MAY BE AN APP FAULT (a message reaching a second process after the first crashed); check that first, it is not proven to be only a test problem.
+
+2026-12-31 from TASK-470.7 (PR #327): these core tests failed 3 of 3 on unchanged jk (e92a3bbf0) and 3 of 3 on the branch, each run alone. Machine load was about 300 to 900. Causes were not investigated.
+
+Not recorded here before:
+
+| Test | First error |
+| --- | --- |
+| cut-off-lead:235 "a lifecycle lead cut off by a quit of the app continues after launch, and a Freeform thread does not" | getByText('said: barrier') finds 2 elements, line 220 |
+| new-thread-start:230 "a local and a worktree start record the time of each step" | getByText('Timed reply') finds 2 elements, line 38 |
+| sidebar-quick-answers:650 "a runtime failure of a sidebar answer keeps the card and asks again" | the alert "forced runtime failure" is not found, line 661 |
+| task-pills:261 "clicking the implementer pill shows the implementer" | "Lead reply." is found once, none expected, line 278 |
+
+Changed error: new-thread-start:49 now fails because getByText('Start reply') finds 2 elements (line 38). The note above gives a missing "scripted-test:scripted" text.
+
+Still failing, already recorded: babysitter-merge-refresh:28, new-thread-process:244, sidebar-child-activity:462, task-pills:151, :212, :300, :446, task-summary:497; quiet-notifications:402 and :430 (TASK-527); sidebar-quick-answers:508 (TASK-533).
 <!-- SECTION:NOTES:END -->
