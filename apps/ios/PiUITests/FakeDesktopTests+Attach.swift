@@ -64,7 +64,8 @@ extension FakeDesktopTests {
         let photo = row.images.matching(
             NSPredicate(format: "label BEGINSWITH 'Photo, ' OR label BEGINSWITH 'Screenshot, '")
         ).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 30), "the row shows a photo")
+        // The first photo waits for iOS to start the picker's process, which took over 30 s on a loaded Mac.
+        XCTAssertTrue(photo.waitForExistence(timeout: 120), "the row shows a photo")
         // iOS shows its own notice over the row once per install; a photo does nothing until it is closed.
         let accept = row.buttons["OK"]
         if accept.waitForExistence(timeout: 4) {
