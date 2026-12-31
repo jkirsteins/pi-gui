@@ -3,10 +3,10 @@ id: TASK-473.7
 title: >-
   Your message shows at once as sending; a failed send keeps the text with Retry
   and Edit; drafts per thread (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-31T18:13:14Z'
+updated_date: '2026-12-31T18:13:39Z'
 labels:
   - desktop
   - ux
@@ -60,3 +60,9 @@ Known limits: a message in pi's queue is still lost when the app is killed. Text
 
 Tests: the desktop window and iPhone scenario checks last ran on 3043994c3. The merged commit 33c99ac28 adds one more update from jk, which changed no desktop or Rust core code; only the GitHub checks ran on it. The thread-pause test "pause and quit waits for the step" passed 1 of 5 runs on this branch and 0 of 4 on clean jk (see TASK-533), so an effect of this change is not fully ruled out.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #322: https://github.com/jkirsteins/pi-gui/pull/322
+<!-- SECTION:FINAL_SUMMARY:END -->
