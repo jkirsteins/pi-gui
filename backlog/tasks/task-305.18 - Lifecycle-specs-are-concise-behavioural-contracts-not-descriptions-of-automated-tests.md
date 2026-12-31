@@ -3,10 +3,10 @@ id: TASK-305.18
 title: >-
   Lifecycle specs are concise behavioural contracts, not descriptions of
   automated tests
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T17:18:19Z'
-updated_date: '2026-12-16T22:45:14Z'
+updated_date: '2026-12-31T04:00:07Z'
 labels:
   - lifecycle
 dependencies:
@@ -55,4 +55,6 @@ Related tasks: TASK-305 (parent epic), TASK-305.16 (Verified by lines out of spe
 
 <!-- SECTION:NOTES:BEGIN -->
 Related tasks: TASK-305.19 (sibling: the lifecycle must not force one-off or operational work into capabilities). This task covers how scenarios are written; TASK-305.19 covers what belongs in a spec at all.
+
+OpenSpec change: concise-behaviour-specs. The user confirmed the understanding on 2026-12-31. The user asked for the existing specs to be cleaned up too and approved a split: this task adds the writing rules and the independent check (also for contract changes in review); the cleanup is its own subtask under TASK-305 that waits on this task.
 <!-- SECTION:NOTES:END -->
