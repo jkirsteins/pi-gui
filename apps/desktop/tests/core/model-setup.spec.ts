@@ -119,7 +119,10 @@ for (const other of [false, true]) {
       await first.harness.close();
       // As a version from before the setup leaves the profile.
       const file = join(app.userDataDir, "ui-state.json");
-      const { modelSetup: _, ...saved } = JSON.parse(await readFile(file, "utf8"));
+      const { modelSetup: _, ...saved } = JSON.parse(await readFile(file, "utf8")) as Record<
+        string,
+        unknown
+      >;
       await writeFile(
         file,
         JSON.stringify({ ...saved, ...(other ? { modelSettingsScopeMode: "per-repo" } : {}) }),
