@@ -2,17 +2,17 @@
 
 ### Requirement: Roles do not repeat check runs
 
-The instructions SHALL NOT ask a role for a check run that proves nothing new. A change that touches only files under `openspec/` SHALL cause no run. The lead SHALL NOT ask a worker for checks that a gate will run. The implementer SHALL run whole-repo suites once before it reports, and again only after a code change. The PR Babysitter SHALL run the scenario checks once after a code fix it pushes, and after no other push.
+The instructions SHALL NOT ask a role for a check run that proves nothing new. A change that touches only files under `openspec/` SHALL cause no run. The lead SHALL NOT ask a worker for scenario checks that a gate will run. The implementer SHALL run whole-repo suites once before it reports, and again only after a code change. The PR Babysitter SHALL run the scenario checks once after a code fix it pushes, and after no other push.
 
 #### Scenario: A spec-only change causes no check run
 
 - **WHEN** the rules that every role gets (`plugins/lifecycle/prompts/always.md`) are read
-- **THEN** the rule on verifying says to run the checks that the role's instructions name after implementing, and to run no tests and no scenario checks because of a change that touches only files under `openspec/`
+- **THEN** the rule on verifying says to run the checks that the role's instructions name after implementing, and, whatever those instructions say, to run no tests and no scenario checks because of a change that touches only files under `openspec/`
 
 #### Scenario: The lead leaves the gate's checks to the gate
 
 - **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
-- **THEN** they say that the lead never, at any stage, asks a worker to run checks that a gate will run
+- **THEN** they say that the lead never, at any stage, asks a worker to run scenario checks that a gate will run
 - **AND** they do not say that every check runs once more after review fixes
 
 #### Scenario: The implementer runs whole-repo suites once
@@ -28,7 +28,7 @@ The instructions SHALL NOT ask a role for a check run that proves nothing new. A
 
 ### Requirement: A failing test outside the task's own work runs at most twice
 
-The instructions SHALL limit a failing test outside the task's own work to two runs in total on the same code. A pass on the second run means flaky, and a second failure means broken. A test that covers code the task changed SHALL be fixed in the task. Any other SHALL be reported to the lead and never skipped in the task's pull request. For a CI failure, the second run SHALL be one re-run of the failed jobs, and a re-run by the merge queue SHALL count as that run.
+The instructions SHALL limit a failing test outside the task's own work to two runs in total on the same code, and a CI re-run by the babysitter or the merge queue counts as the second. A pass on the second run means flaky, a second failure means broken. A test that covers code the task changed SHALL be fixed in the task. Any other SHALL be reported to the lead and never fixed or skipped in the task's pull request, also when it fails in CI.
 
 #### Scenario: Two runs tell flaky from broken
 
@@ -39,9 +39,14 @@ The instructions SHALL limit a failing test outside the task's own work to two r
 #### Scenario: The babysitter re-runs a failed CI job once
 
 - **WHEN** the CI step of the PR Babysitter's instructions is read
-- **THEN** it says to re-run the failed jobs for a failed test outside the task's own work only when the CI run is at its first attempt, and to start no other run from the second attempt on
+- **THEN** it says to re-run the failed jobs for a failed test outside the task's own work only when the CI run is at its first attempt and the babysitter has not reported that test on the same code, and otherwise to start no other run
 - **AND** it says that in the merge queue the babysitter does this only after the lead passes on the queue's message about the failure
 - **AND** the step still leaves a failing optional check alone while the task is in the merge queue
+
+#### Scenario: The lead has no unrelated broken test fixed in the task
+
+- **WHEN** the lead's instructions on a task that the merge queue ejects are read
+- **THEN** they say that a broken test that covers no code this task changed is an out-of-scope finding, and that the lead does not have it fixed in this task, also when the queue's message asks for a fix
 
 ### Requirement: A flaky test gets a backlog task without a card
 

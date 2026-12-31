@@ -1334,7 +1334,9 @@ test("the babysitter re-runs a failed CI job once", () => {
   const item = lines.indexOf(
     "   - A failed test outside this task's own work (rule 13): the failed CI run is its first run. When `gh run view <run id> --json attempt` prints 1, start the second with `gh run rerun <run id> --failed`. When it prints 2 or more, the second run is used: start no other. In the merge queue, do this only after the lead passes on the queue's message about the failure, because the queue re-runs the checks of its head itself. On your next wake-up, act on the result as rule 13 says.",
   );
-  const optional = lines.findIndex((l) => l.includes("leave a failing optional check alone"));
+  const optional = lines.indexOf(
+    "   - In the merge queue or not: read `.pi-gui/bundled-plugins/lifecycle/state.json` in the worktree. The task is in the merge queue when it has `mergeApproval`. Then leave a failing optional check alone: no push and no re-run for it, because a push starts the queue's checks again.",
+  );
   const other = lines.findIndex((l) => l.startsWith("   - For every other failure"));
   const step4 = lines.findIndex((l) => l.startsWith("4. CI."));
   assert.ok(step4 >= 0 && step4 < optional && optional < item && item < other);

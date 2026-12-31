@@ -18,7 +18,7 @@ The texts below are final. Copy them word for word.
 
 Replace "After implementing, run the checks yourself and report what you ran and what happened." with:
 
-> After implementing, run the checks your role's instructions name and report what you ran and what happened. Run no tests and no scenario checks because of a change that touches only files under `openspec/`.
+> After implementing, run the checks your role's instructions name and report what you ran and what happened. Whatever your role's instructions say, run no tests and no scenario checks because of a change that touches only files under `openspec/`.
 
 ### 2. `always.md`, new rule 13, after rule 12
 
@@ -44,7 +44,7 @@ The words "except the merge queue's update and an empty commit" stay on purpose.
 
 Add this item before the item that starts with "Find the cause in its logs":
 
-> - A failed test outside this task's own work (rule 13): the failed CI run is its first run. When `gh run view <run id> --json attempt` prints 1, start the second with `gh run rerun <run id> --failed`. When it prints 2 or more, the second run is used: start no other. In the merge queue, do this only after the lead passes on the queue's message about the failure, because the queue re-runs the checks of its head itself. On your next wake-up, act on the result as rule 13 says.
+> - A failed test outside this task's own work (rule 13): the failed CI run is its first run. When `gh run view <run id> --json attempt` prints 1 and you have not reported this test on the same code, start the second with `gh run rerun <run id> --failed`. Otherwise the second run is used: start no other. In the merge queue, do this only after the lead passes on the queue's message about the failure, because the queue re-runs the checks of its head itself. On your next wake-up, act on the result as rule 13 says.
 
 Change the start of the next item from "Find the cause in its logs" to "For every other failure, find the cause in its logs". Indent the new item like its neighbours, with 3 spaces.
 
@@ -53,11 +53,14 @@ Change the start of the next item from "Find the cause in its logs" to "For ever
 - **The optional check rule comes first.** The item above it leaves a failing optional check alone in the merge queue. It does not change.
 - **The section "A check that needs only a new run" does not change.** It allows up to 3 new runs and is still never used for a failed test.
 - **Known limit.** An earlier re-run for another reason, such as a lost runner, also raises the attempt number. Then a test that failed once is reported as broken. That costs one report and never an extra run.
+- **Known limit: a push for another check.** An empty commit for another check starts all CI checks again, so a test that already ran twice on this code runs once more. The babysitter starts no further run for that test.
+- **Known limit: a flaky test that passes on the queue's re-run.** The queue sends no message about it, so nobody reports the test and the merge goes on. It is reported when it next fails where a role sees it. A report needs a change to the queue's message.
 
 ### 6. `lead.md`
 
 - In Review, delete the sentence "After code changes from review fixes, every check runs once more."
-- In Build, add this sentence at the end of the line that starts with "- Do not call `check_gate`": "At every stage, never ask a worker to run checks that a gate will run."
+- In Build, add this sentence at the end of the line that starts with "- Do not call `check_gate`": "At every stage, never ask a worker to run scenario checks that a gate will run." It names scenario checks only, because the designer's own `check_gate` with `build` runs none.
+- In Merge, in the line that starts with "- When pi-gui ejects the task from the head", add this sentence after "(a behaviour fix goes to the implementer).": "A broken test that covers no code this task changed (rule 13) is an out-of-scope finding: do not have it fixed in this task, also when the message asks for a fix." The queue's message still asks for a fix, because the merge queue does not change.
 - The sentence "Do not ask for another run of the checks: the `set_stage` call runs them." in the archive line stays. A current scenario quotes it, and a live check was built for that line.
 
 ### 7. `lead-backlog.md`
