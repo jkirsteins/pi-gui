@@ -49,6 +49,9 @@ interface Store {
   saveUnsentBeforeSend(key: string, withImages: boolean): Promise<void>;
   handBackQueue(sessionRef: typeof ref): Promise<void>;
   uiStatePayload(): PersistedUiState;
+  pruneOrphanedAttachmentFiles(activeKeys: ReadonlySet<string>): Promise<void>;
+  readonly attachmentStore: { read(key: string): Promise<unknown> };
+  state: { readonly workspaces: readonly unknown[] };
 }
 
 /** Starts the real store's parts over a profile folder; each call is the app after a kill. */
@@ -104,6 +107,7 @@ async function profile() {
       setComposerDraftForSession: (_ref: typeof ref, draft: string) =>
         void sessionState.composerDraftsBySession.set(key, draft),
       emit: () => undefined,
+      state: { workspaces: [{ id: ref.workspaceId, sessions: [{ id: ref.sessionId }] }] },
     });
     const saved = (await readPersistedUiState(uiState)).unsentMessagesBySession ?? {};
     await store.saveWithoutSentMessages(await store.restoreUnsentMessages(saved));
@@ -318,3 +322,34 @@ test("a lost process gives its queue back once and leaves the next queue alone",
     { id: "old-image" },
   ]);
 });
+
+for (const [name, workspaces] of [
+  ["project", []],
+  ["thread", [{ id: ref.workspaceId, sessions: [] }]],
+] as const) {
+  test(`a lost process leaves nothing of a ${name} removed while its session file is read`, async () => {
+    let read!: () => void;
+    const reading = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    const { start } = await profile();
+    const store = await start({
+      sessionFile: async () => {
+        await reading;
+        return undefined;
+      },
+    });
+    const { sessionState } = store;
+    sessionState.queuedComposerMessagesBySession.set(key, [
+      { id: "old", text: "old text", attachments: [image("old-image")] },
+    ]);
+    const handed = store.handBackQueue(ref);
+    store.state = { workspaces };
+    await store.pruneOrphanedAttachmentFiles(new Set());
+    read();
+    await handed;
+    expect(sessionState.composerDraftsBySession.get(key)).toBeUndefined();
+    expect(sessionState.composerAttachmentsBySession.get(key)).toBeUndefined();
+    expect(await store.attachmentStore.read(key)).toBeUndefined();
+  });
+}

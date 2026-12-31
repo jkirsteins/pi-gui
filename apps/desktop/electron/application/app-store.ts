@@ -8067,6 +8067,8 @@ export class DesktopAppStore {
         console.warn("[app-store] reading the saved messages failed", error);
       }
     }
+    // The thread was removed meanwhile, with its draft and its attachments.
+    if (!this.sessionFromState(sessionRef)) return;
     await this.moveQueuedMessagesToDraft(
       sessionRef,
       queued.filter((message) => !saved.has(message.id)),
