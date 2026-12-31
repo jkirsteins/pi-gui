@@ -3664,18 +3664,19 @@ export class DesktopAppStore {
     await this.initialize();
     const targetWorkspaceId = this.resolveModelSettingsWorkspaceId(workspaceId);
     const ownerKey = this.defaultBillingKey(targetWorkspaceId);
-    const entry = billing ? { provider, modelId, billing } : undefined;
+    const model = { provider, modelId };
     // The billing type is on disk before pi's default changes, and one save ends before the next.
     const saving = (call: () => Promise<RuntimeSnapshot>): Promise<RuntimeSnapshot> => {
       const run = this.defaultModelSave.then(async () => {
-        const previous = this.defaultModelBilling[ownerKey];
-        this.defaultModelBilling = withDefaultBilling(this.defaultModelBilling, ownerKey, entry);
+        const previous = this.defaultModelBilling;
+        this.defaultModelBilling = withDefaultBilling(
+          this.defaultModelBilling,
+          ownerKey,
+          model,
+          billing,
+        );
         const restore = () => {
-          this.defaultModelBilling = withDefaultBilling(
-            this.defaultModelBilling,
-            ownerKey,
-            previous,
-          );
+          this.defaultModelBilling = previous;
         };
         await this.saveSetting(restore);
         try {

@@ -8,30 +8,33 @@ export interface DefaultModelBilling {
   readonly billing: BillingType;
 }
 
-/** By settings owner: "app" for shared settings, else the owner's workspace id. */
+/** By settings owner ("app" for shared settings, else the owner's workspace id) and model. */
 export type DefaultModelBillingRecords = Readonly<Record<string, DefaultModelBilling>>;
 
 export const SHARED_DEFAULT_KEY = "app";
 
-/** The saved billing type, only while the default is still the model it was saved with. */
+const recordKey = (ownerKey: string, model: { provider?: string; modelId?: string }) =>
+  [ownerKey, model.provider, model.modelId].join("\n");
+
+/** The billing type last saved with the model that is the default now. */
 export function savedDefaultBilling(
   records: DefaultModelBillingRecords,
   ownerKey: string,
   settings: Pick<ModelSettingsSnapshot, "defaultProvider" | "defaultModelId">,
 ): BillingType | undefined {
-  const saved = records[ownerKey] ?? records[SHARED_DEFAULT_KEY];
-  return saved &&
-    saved.provider === settings.defaultProvider &&
-    saved.modelId === settings.defaultModelId
-    ? saved.billing
-    : undefined;
+  const model = { provider: settings.defaultProvider, modelId: settings.defaultModelId };
+  return (records[recordKey(ownerKey, model)] ?? records[recordKey(SHARED_DEFAULT_KEY, model)])
+    ?.billing;
 }
 
 export function withDefaultBilling(
   records: DefaultModelBillingRecords,
   ownerKey: string,
-  value: DefaultModelBilling | undefined,
+  model: { readonly provider: string; readonly modelId: string },
+  billing: BillingType | undefined,
 ): DefaultModelBillingRecords {
-  const others = Object.fromEntries(Object.entries(records).filter(([key]) => key !== ownerKey));
-  return value ? { ...others, [ownerKey]: value } : others;
+  const changed = recordKey(ownerKey, model);
+  const others = Object.fromEntries(Object.entries(records).filter(([key]) => key !== changed));
+  const { provider, modelId } = model;
+  return billing ? { ...others, [changed]: { provider, modelId, billing } } : others;
 }

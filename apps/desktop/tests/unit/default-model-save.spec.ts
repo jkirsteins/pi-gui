@@ -5,20 +5,22 @@ import { expect, test } from "@playwright/test";
 /** The parts of the real store the test calls. */
 interface Store {
   defaultModelBilling: Record<string, unknown>;
+  buildCreateSessionOptions(ws: string): Promise<{ billing?: string } | undefined>;
   setDefaultModel(ws: string, provider: string, modelId: string, billing: string): Promise<unknown>;
 }
 
-/** A store whose first driver call stays open until `fail` rejects it; later calls succeed. */
-async function storeWithHeldSave(mode: "app-global" | "per-repo") {
+/** A store whose driver call number `held` stays open until `fail` rejects it; the others succeed. */
+async function storeWithHeldSave(mode: "app-global" | "per-repo", held = 0) {
   // jiti, because the module loads the ESM driver package. Uncached, so later specs do not get its copies.
   const { DesktopAppStore } = await createJiti(__filename, { moduleCache: false }).import<{
     DesktopAppStore: { prototype: object };
   }>(join(__dirname, "../../electron/application/app-store.ts"));
   let fail: ((error: Error) => void) | undefined;
   let calls = 0;
-  const save = () => (calls++ ? Promise.resolve({}) : new Promise((_, reject) => (fail = reject)));
+  const save = () =>
+    calls++ === held ? new Promise((_, reject) => (fail = reject)) : Promise.resolve({});
   const store = Object.assign(Object.create(DesktopAppStore.prototype) as Store, {
-    state: { modelSettingsScopeMode: mode },
+    state: { modelSettingsScopeMode: mode, workspaces: [] },
     defaultModelBilling: {},
     defaultModelSave: Promise.resolve(),
     runtimeByWorkspace: new Map(),
@@ -50,5 +52,31 @@ for (const mode of ["app-global", "per-repo"] as const) {
     expect(Object.values(store.defaultModelBilling)).toEqual([
       { provider: "anthropic", modelId: "second", billing: "api" },
     ]);
+  });
+}
+
+for (const mode of ["app-global", "per-repo"] as const) {
+  test(`a start keeps its billing type while another default is saved (${mode})`, async () => {
+    const { store, started, fail } = await storeWithHeldSave(mode, 1);
+    await store.setDefaultModel("ws", "anthropic", "old", "api");
+    let effective = "old";
+    Object.assign(store, {
+      isBuiltinExtensionEnabled: () => false,
+      loadEffectiveModelSettingsForWorkspace: async () => ({
+        defaultProvider: "anthropic",
+        defaultModelId: effective,
+      }),
+    });
+    const save = store
+      .setDefaultModel("ws", "anthropic", "new", "plan")
+      .catch((error: unknown) => error);
+    await expect.poll(started).toBe(true);
+    expect((await store.buildCreateSessionOptions("ws"))?.billing).toBe("api");
+    effective = "new";
+    expect((await store.buildCreateSessionOptions("ws"))?.billing).toBe("plan");
+    fail();
+    await save;
+    effective = "old";
+    expect((await store.buildCreateSessionOptions("ws"))?.billing).toBe("api");
   });
 }
