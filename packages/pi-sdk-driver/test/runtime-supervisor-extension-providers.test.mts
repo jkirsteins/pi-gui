@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RuntimeSupervisor } from "../dist/runtime-supervisor.js";
@@ -387,4 +387,39 @@ export default function onceProvider(pi) {
     [key],
     "second workspace",
   );
+});
+
+await test("a workspace removed during its first load does not keep that load's extension providers", async () => {
+  const { agentDir, workspacePath } = await createAgentDir();
+  const { workspace, extensionPath } = await createProjectWorkspace(
+    workspacePath,
+    "removed",
+    EXTENSION_PROVIDER,
+    EXTENSION_MODEL,
+  );
+  const gate = globalThis as { extensionEntered?: () => void; extensionHold?: Promise<void> };
+  let release!: () => void;
+  gate.extensionHold = new Promise<void>((done) => {
+    release = done;
+  });
+  const entered = new Promise<void>((done) => {
+    gate.extensionEntered = done;
+  });
+  await writeFile(
+    extensionPath,
+    extensionSource(EXTENSION_PROVIDER, EXTENSION_MODEL).replace(
+      "  pi.registerProvider(",
+      "  globalThis.extensionEntered();\n  await globalThis.extensionHold;\n  pi.registerProvider(",
+    ),
+  );
+  const supervisor = new RuntimeSupervisor({ agentDir });
+
+  const load = supervisor.getRuntimeSnapshot(workspace);
+  await entered;
+  supervisor.removeWorkspace(workspace.workspaceId);
+  release();
+  assert.deepEqual(providerIds(await load, "ext-"), [EXTENSION_PROVIDER]);
+
+  await rm(extensionPath);
+  assert.deepEqual(providerIds(await supervisor.getRuntimeSnapshot(workspace), "ext-"), []);
 });
