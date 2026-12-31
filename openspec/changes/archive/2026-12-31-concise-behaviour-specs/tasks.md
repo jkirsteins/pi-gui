@@ -1,14 +1,14 @@
 ## 0. Set up
 
-- [ ] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Commit this change folder with the first scenario that passes. Open a draft pull request with `--base jk` at the first push.
-- [ ] 0.2 Run `pnpm install` at the repository root if it has no `node_modules`.
+- [x] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Commit this change folder with the first scenario that passes. Open a draft pull request with `--base jk` at the first push.
+- [x] 0.2 Run `pnpm install` at the repository root if it has no `node_modules`.
 
 All paths below are under `plugins/lifecycle/`. Write the tests of each section first and see them fail.
 
 ## 1. The checklist items
 
-- [ ] 1.1 `test/gate-agent.test.ts`: add the test "both checklists reject scenarios that read as tests". For `design` and `amendment`, it takes the numbered items of `buildGatePrompt(kind, files)` as the test on redundant scenarios does, and asserts that both item texts of task 1.2 are among them, word for word. In the item texts, `<scenarios>` is "the scenarios that new-scenarios.md lists" for `design` and "the added or changed scenarios" for `amendment`.
-- [ ] 1.2 `src/gate-agent.ts`: add `const contractItems = (scenarios: string): string[]` above `CHECKLISTS`. It returns these two texts, with `<scenarios>` replaced by the argument. Do not change a word: the spike tested these texts.
+- [x] 1.1 `test/gate-agent.test.ts`: add the test "both checklists reject scenarios that read as tests". For `design` and `amendment`, it takes the numbered items of `buildGatePrompt(kind, files)` as the test on redundant scenarios does, and asserts that both item texts of task 1.2 are among them, word for word. In the item texts, `<scenarios>` is "the scenarios that new-scenarios.md lists" for `design` and "the added or changed scenarios" for `amendment`.
+- [x] 1.2 `src/gate-agent.ts`: add `const contractItems = (scenarios: string): string[]` above `CHECKLISTS`. It returns these two texts, with `<scenarios>` replaced by the argument. Do not change a word: the spike tested these texts.
 
   ```text
   None of <scenarios> reads as a test description instead of one behavioural case. A scenario fails this item when it sets up arbitrary fixture values, lists input variants one by one, asserts internal calls or code structure, or uses AND to add an unrelated case. An exact value that is itself a product or protocol rule passes, and so does an important edge case. Name the scenario in the reason.
@@ -18,28 +18,28 @@ All paths below are under `plugins/lifecycle/`. Write the tests of each section 
   None of <scenarios> is a regression test added for a bug fix in place of an amended rule. It fails this item when it replays how a bug happened and no requirement text states the corrected rule. Name the scenario in the reason.
   ```
 
-- [ ] 1.3 `src/gate-agent.ts`: end the `design` list with `...contractItems("the scenarios that new-scenarios.md lists")` and the `amendment` list with `...contractItems("the added or changed scenarios")`.
+- [x] 1.3 `src/gate-agent.ts`: end the `design` list with `...contractItems("the scenarios that new-scenarios.md lists")` and the `amendment` list with `...contractItems("the added or changed scenarios")`.
 
 ## 2. The list of new scenarios
 
-- [ ] 2.1 `test/lifecycle-rework.test.ts`: add the test "the design check judges only new and reworded scenarios". Use `setup` with a main spec `openspec/specs/greeting/spec.md` that has one requirement with the scenarios "Known user" and "Leaving". The change has the same requirement under `## MODIFIED Requirements` with "Known user" (same text, different line breaks and spaces), "Leaving" (one word changed) and a new scenario "Returning". Each scenario of the change has a `Verified by` line, as in the other fixtures of the file. Call `set_stage` with stage build. Take the text after `=== new-scenarios.md ===` in the design prompt from `h.prompts`. Assert that it contains "Leaving" and "Returning" and does not contain "Known user".
-- [ ] 2.2 `src/design-changes.ts`: add `export function newScenariosFile(root: string, changeFolder: string): GateFile`, with `GateFile` imported as a type from `./gate-agent.ts`:
+- [x] 2.1 `test/lifecycle-rework.test.ts`: add the test "the design check judges only new and reworded scenarios". Use `setup` with a main spec `openspec/specs/greeting/spec.md` that has one requirement with the scenarios "Known user" and "Leaving". The change has the same requirement under `## MODIFIED Requirements` with "Known user" (same text, different line breaks and spaces), "Leaving" (one word changed) and a new scenario "Returning". Each scenario of the change has a `Verified by` line, as in the other fixtures of the file. Call `set_stage` with stage build. Take the text after `=== new-scenarios.md ===` in the design prompt from `h.prompts`. Assert that it contains "Leaving" and "Returning" and does not contain "Known user".
+- [x] 2.2 `src/design-changes.ts`: add `export function newScenariosFile(root: string, changeFolder: string): GateFile`, with `GateFile` imported as a type from `./gate-agent.ts`:
   - The key of a scenario is `squash` of its title and its markdown without the lines that match `CHECK_LINE`.
   - The known keys are those of every scenario in `specOutline(join(root, "openspec"))`, which reads the main specs.
   - For each scenario in `specOutline(changeFolder)` whose key is not known, and whose requirement does not have the badge "Removed", write the line `- specs/<group title>/spec.md, requirement "<item title>", scenario "<detail title>"`.
   - The path is `new-scenarios.md`. The content is the line "The scenarios that are new or reworded in this change. Every other scenario is old text that the change carries along.", a blank line, and the lines above, or `(none)` when there are none.
-- [ ] 2.3 `extensions/lifecycle.ts`, `set_stage` into build: pass `[...readTree(shownDir, snapshot), newScenariosFile(root, shownDir)]` to the design check. `root` is the worktree, because the snapshot holds only the change.
+- [x] 2.3 `extensions/lifecycle.ts`, `set_stage` into build: pass `[...readTree(shownDir, snapshot), newScenariosFile(root, shownDir)]` to the design check. `root` is the worktree, because the snapshot holds only the change.
 
 ## 3. The amendment check
 
-- [ ] 3.1 `test/lifecycle-amend.test.ts`: move the assertions on `prompt` out of "a failed amendment check shows no card and gives the lead its findings" into a new test "the amendment check sees the approved contract and asks about scope, weaker checks and test descriptions". It makes the same amendment, and it also asserts that the prompt contains "None of the added or changed scenarios reads as a test description".
+- [x] 3.1 `test/lifecycle-amend.test.ts`: move the assertions on `prompt` out of "a failed amendment check shows no card and gives the lead its findings" into a new test "the amendment check sees the approved contract and asks about scope, weaker checks and test descriptions". It makes the same amendment, and it also asserts that the prompt contains "None of the added or changed scenarios reads as a test description".
 
 ## 4. The designer's instructions
 
-- [ ] 4.1 `test/prompts.test.ts`:
+- [x] 4.1 `test/prompts.test.ts`:
   - Add the test "the designer writes specs as concise behavioural contracts". It uses `hasLines` on `designer.md` with every line of task 4.2 except the last one.
   - In "the designer writes a minimum viable contract in simplified technical English", replace the expected "Write the minimum viable contract" line with the last line of task 4.2 and the line of task 4.2 that starts "  - Prefer the smallest specification". Keep the test name and the other assertions.
-- [ ] 4.2 `prompts/designer.md`: replace the line that starts "- Write the minimum viable contract." with these lines:
+- [x] 4.2 `prompts/designer.md`: replace the line that starts "- Write the minimum viable contract." with these lines:
 
   ```text
   - Write OpenSpec specifications as durable, concise behavioural contracts, not as descriptions of automated tests:
@@ -57,8 +57,8 @@ All paths below are under `plugins/lifecycle/`. Write the tests of each section 
 
 ## 5. Finish
 
-- [ ] 5.1 Run `pnpm test` in `plugins/lifecycle`, then `pnpm check` at the repository root. Fix what this change broke.
-- [ ] 5.2 Only when the lead says so: run `openspec archive concise-behaviour-specs -y`, commit and push.
+- [x] 5.1 Run `pnpm test` in `plugins/lifecycle`, then `pnpm check` at the repository root. Fix what this change broke.
+- [x] 5.2 Only when the lead says so: run `openspec archive concise-behaviour-specs -y`, commit and push.
 
 ## Scenario checks
 
