@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-31T00:28:40Z'
+updated_date: '2026-12-31T03:00:19Z'
 labels:
   - desktop
   - testing
@@ -213,4 +213,6 @@ Not recorded here before:
 Changed error: new-thread-start:49 now fails because getByText('Start reply') finds 2 elements (line 38). The note above gives a missing "scripted-test:scripted" text.
 
 Still failing, already recorded: babysitter-merge-refresh:28, new-thread-process:244, sidebar-child-activity:462, task-pills:151, :212, :300, :446, task-summary:497; quiet-notifications:402 and :430 (TASK-527); sidebar-quick-answers:508 (TASK-533).
+
+2026-12-31 from TASK-473.7: runtime-process.spec.ts "a background process a shell command left behind ends when its family crashes" failed 10 of 10 on jk and 10 of 10 on the branch under heavy load (passed 2 of 5 once at lower load). Likely cause (read in the code, not measured): after a crash the app first lists processes, then ends the ones pi left behind (endChildGroups in runtime-families.ts), but the window shows "pi stopped unexpectedly" without waiting, and the test checks at once. Fix: the test waits until the background process has ended. First confirm that the process really does end a moment later, so this is not a real leak.
 <!-- SECTION:NOTES:END -->
