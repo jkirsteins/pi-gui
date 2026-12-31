@@ -21,3 +21,15 @@
 
 - The final pass goes through check_gate: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the implementer makes its final pass with check_gate"`
   (about 2 s)
+
+## Review fix round 1
+
+The one finding is accepted. No scenario and no check command changes.
+
+- [x] R1.1 (Rule 3: the check misses a failure that the review bar covers. The bar says the check proves the exact line at the exact place. When no line starts with `- After each scenario passes:`, `findIndex` returns -1, so `lines[at + 1]` is the first line of the file. The test then passes when the new line is there.) In `plugins/lifecycle/test/prompts.test.ts`, test "the implementer makes its final pass with check_gate", add this line between the `const at = ...` line and the `assert.equal(` call:
+
+  ```ts
+  assert.notEqual(at, -1);
+  ```
+
+  Change nothing else in the test, and do not change `implementer.md`. To prove the fix, edit `plugins/lifecycle/prompts/implementer.md` for a moment: delete the line that starts with `- After each scenario passes:` and move the line that starts with `- In the build stage` to the top of the file. Run the check under "Scenario checks": without the new assertion it exits 0, with it it exits 1. Undo that edit with `git checkout plugins/lifecycle/prompts/implementer.md`, and run the check again: it exits 0. Tick this task. Commit the test and `tasks.md`, and push.
