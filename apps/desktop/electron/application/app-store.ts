@@ -3703,7 +3703,13 @@ export class DesktopAppStore {
     await this.initialize();
     await this.ensureRuntimeLoaded(workspaceId);
     if (!this.runtimeByWorkspace.has(workspaceId)) return;
-    const runtimeByWorkspace = await this.serializeRuntimeStateForCurrentWorkspaces();
+    let published: DesktopAppState["runtimeByWorkspace"];
+    let runtimeByWorkspace: DesktopAppState["runtimeByWorkspace"];
+    // A publish made while this waited holds newer settings, so serialize again.
+    do {
+      published = this.state.runtimeByWorkspace;
+      runtimeByWorkspace = await this.serializeRuntimeStateForCurrentWorkspaces();
+    } while (this.state.runtimeByWorkspace !== published);
     this.state = { ...this.state, runtimeByWorkspace, revision: this.state.revision + 1 };
     this.emit();
   }

@@ -60,6 +60,15 @@ After the answer, the entry stays in the state until the workspace is removed or
 
 The phone core stores an answer only for the thread that is open now, or for the project that is chosen now (`crates/pi-remote-core/src/app.rs`, the arms `Message::ThreadModelOptions` and `Message::NewThreadOptions`). It drops a late answer for another one.
 
+### Decision 4: A load never publishes older data
+
+Added in review round 1. The phone can start a load at any time, so two races in the shared load path matter more.
+
+- `loadWorkspaceRuntime` serializes again when another refresh published while it waited. So it never puts back model settings that were just replaced.
+- A load that was running when its workspace was removed fills neither the context cache of the driver nor `runtimeByWorkspace` of the store. Both compare a removal count per workspace id. The id comes from the path, so an existence check is not enough when the project is added again. No load starts while a removal runs.
+
+A phone that asked just before the removal gets an answer without models if the project is added again before the load ends. The next ask loads them.
+
 ## Spike results
 
 The spikes ran in a clone in the scratch folder, with the real Electron app, a local relay and the Rust test phone. The app showed project A. Projects B and C were not opened.

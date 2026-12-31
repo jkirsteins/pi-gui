@@ -129,3 +129,27 @@ test("two global runtime changes reach a first load in flight", async () => {
   const loaded = (stub.runtimeByWorkspace as Map<string, { tag: string }>).get("B");
   expect(loaded?.tag).toBe("v2");
 });
+
+test("a runtime load does not bring back model settings saved while it waits", async () => {
+  const prototype = await storePrototype();
+  const releases: ((value: unknown) => void)[] = [];
+  const stub: Record<string, unknown> & { state: Record<string, unknown> } = {
+    state: { runtimeByWorkspace: { A: "old" }, revision: 1 },
+    runtimeByWorkspace: new Map(),
+    initialize: async () => {},
+    ensureRuntimeLoaded: async (id: string) =>
+      (stub.runtimeByWorkspace as Map<string, unknown>).set(id, { id }),
+    serializeRuntimeStateForCurrentWorkspaces: () => new Promise((done) => releases.push(done)),
+    emit: () => stub.state,
+  };
+
+  const load = prototype.loadWorkspaceRuntime!.call(stub, "B");
+  await until(() => releases.length === 1);
+  stub.state = { ...stub.state, runtimeByWorkspace: { A: "new" }, revision: 2 };
+  releases[0]!({ A: "old", B: "b" });
+  await new Promise((done) => setTimeout(done, 20));
+  releases[1]?.({ A: "new", B: "b" });
+  await load;
+
+  expect(stub.state.runtimeByWorkspace).toEqual({ A: "new", B: "b" });
+});
