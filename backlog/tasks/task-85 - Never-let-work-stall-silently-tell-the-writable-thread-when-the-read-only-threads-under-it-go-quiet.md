@@ -3,10 +3,10 @@ id: TASK-85
 title: >-
   Never let work stall silently: tell the writable thread when the read-only
   threads under it go quiet
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T14:31:20Z'
-updated_date: '2026-12-31T00:03:41Z'
+updated_date: '2026-12-31T00:03:43Z'
 labels:
   - lifecycle
   - orchestration
@@ -72,3 +72,9 @@ All five were found only because the user asked.
 
 2026-12-30: OpenSpec change quiet-task-check. Scope confirmed by the user, and it replaces the rule in the description where they differ: each writable thread is told about the read-only threads under it ("we message the writeable threads (leads) about the non writeable threads"). A regular lead is not watched itself (user: "We don't need to monitor a writable lead outside a workflow if that simplifies design"). Dropped: a user message in the recipient's thread clearing the stalled mark; new activity clears it.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #331: https://github.com/jkirsteins/pi-gui/pull/331
+<!-- SECTION:FINAL_SUMMARY:END -->
