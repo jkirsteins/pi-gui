@@ -1,6 +1,7 @@
 import {
   createContext,
   forwardRef,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -64,10 +65,12 @@ import {
   RestoreIcon,
   SettingsIcon,
   WarningIcon,
+  TaskProgressLoop,
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
 import { activityRows } from "../../../contracts/thread-activity-rows";
+import { describedBy, taskProgressRows } from "../../../contracts/task-progress";
 import {
   claudeCodeNeedsAttention,
   useClaudeCodeStatus,
@@ -141,6 +144,7 @@ import {
   type ThreadSidebarModel,
   type ThreadListEntry,
   type WorkspaceThreadGroup,
+  type ThreadIndicator,
 } from "../../../contracts/thread-groups";
 import { quietMarkTitle } from "../../../contracts/quiet-mark-title";
 import { useFolderActivity } from "./folder-activity-preference";
@@ -161,7 +165,7 @@ import {
 } from "../../app/actions/action-feedback";
 import {
   quickAnswerKey,
-  threadActionKeys,
+  threadRowActionKeys,
   PICK_WORKSPACE_KEY,
   SIDEBAR_REORDER_KEY,
   THREAD_GROUPING_KEY,
@@ -282,6 +286,14 @@ function pausedMarkTitle(thread: ThreadListEntry): PausedMarkKey {
 export function useExpandedThreads(): ExpandedThreadsState {
   return useState<ReadonlySet<string>>(() => new Set());
 }
+
+/** Marks that are a dot with at most a fixed title. */
+const PLAIN_MARKS: ReadonlyMap<ThreadIndicator, string | undefined> = new Map([
+  ["waiting", "Waiting for your answer"],
+  ["stalled", "Task stalled: no activity"],
+  ["failed", undefined],
+  ["unseen", undefined],
+]);
 
 const SIDEBAR_WIDTH_RANGE = { min: 200, max: 520 } as const;
 
@@ -1298,7 +1310,7 @@ function WorkspaceFolderContent(
   const activeActionKeys = useActiveActionKeys();
   const hasActionFeedback = (row: SidebarListRow) =>
     row.kind === "thread" &&
-    threadActionKeys(row.entry.workspaceId, row.entry.session.id).some((key) =>
+    threadRowActionKeys(row.entry.workspaceId, row.entry.session.id).some((key) =>
       activeActionKeys.has(key),
     );
   const history = rows
@@ -2129,13 +2141,14 @@ const ThreadSessionRow = memo(
     const onSelect = () => onSelectSession?.(target);
     const rowActive = active && Boolean(tree?.threadsViewActive);
     const actionStatuses = useActionStatuses(
-      threadActionKeys(thread.workspaceId, thread.session.id),
+      threadRowActionKeys(thread.workspaceId, thread.session.id),
     );
     const pendingActions = usePendingKeys([
       threadPinKey(thread.workspaceId, thread.session.id),
       threadArchiveKey(thread.workspaceId, thread.session.id),
     ]);
     const showActionFeedback = !overlay;
+    const progressRows = taskProgressRows(thread.session, overlay);
     const stageTitle = splitStageTitle(thread.session.title);
     const workers = rolledUpWorkers(thread);
     const workersElement = workers ? (
@@ -2233,9 +2246,10 @@ const ThreadSessionRow = memo(
             </button>
           ) : null}
           <button
-            aria-describedby={
-              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined
-            }
+            aria-describedby={describedBy(
+              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined,
+              progressRows,
+            )}
             className="session-row__select"
             onClick={(event) => {
               event.stopPropagation();
@@ -2246,10 +2260,10 @@ const ThreadSessionRow = memo(
             {...dragListeners}
           >
             <span className="session-row__leading" aria-hidden="true">
-              {indicatorVariant === "waiting" ? (
+              {PLAIN_MARKS.has(indicatorVariant) ? (
                 <span
-                  className="session-row__status session-row__status--waiting"
-                  title="Waiting for your answer"
+                  className={`session-row__status session-row__status--${indicatorVariant}`}
+                  title={PLAIN_MARKS.get(indicatorVariant)}
                 />
               ) : null}
               {indicatorVariant === "pausing" ? (
@@ -2310,12 +2324,6 @@ const ThreadSessionRow = memo(
                 >
                   <CheckIcon />
                 </span>
-              ) : null}
-              {indicatorVariant === "failed" ? (
-                <span className="session-row__status session-row__status--failed" />
-              ) : null}
-              {indicatorVariant === "unseen" ? (
-                <span className="session-row__status session-row__status--unseen" />
               ) : null}
             </span>
             <span className="session-row__body">
@@ -2394,6 +2402,23 @@ const ThreadSessionRow = memo(
             >
               {activity.text}
             </span>
+          ))}
+          {progressRows.map((row) => (
+            <Fragment key={row.id}>
+              <span
+                className="session-row__task-progress"
+                data-testid="task-progress"
+                title={row.line}
+              >
+                {row.loops.map((text) => (
+                  <TaskProgressLoop key={text} text={text} testId="task-progress-loop" />
+                ))}
+                <span className="session-row__task-progress-text">{row.short}</span>
+              </span>
+              <span id={row.id} hidden>
+                {row.line}
+              </span>
+            </Fragment>
           ))}
           {stageTitle.backlogTask && backlogLinked ? (
             <button

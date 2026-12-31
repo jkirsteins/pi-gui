@@ -107,8 +107,14 @@ type Script = (model: Model, requestNumber: number) => ReturnType<StreamFunction
 async function fixture(
   t: TestContext,
   script: Script,
-  options: { extension?: ExtensionFactory; queuedStartGate?: QueuedStartGate } = {},
+  options: {
+    extension?: ExtensionFactory;
+    queuedStartGate?: QueuedStartGate;
+    /** Use Anthropic with its key in auth.json, so the thread needs a credential to send. */
+    signedIn?: boolean;
+  } = {},
 ) {
+  const provider = options.signedIn ? "anthropic" : "pause-test";
   const root = await mkdtemp(join(tmpdir(), "pi-gui-thread-pause-"));
   const agentDir = join(root, "agent");
   const cwd = join(root, "workspace");
@@ -124,7 +130,13 @@ async function fixture(
     throw new Error("Thread pause tests must never use the network");
   });
   t.after(() => assert.equal(fetch.mock.callCount(), 0, "no network request is permitted"));
-  await writeFile(join(agentDir, "auth.json"), "{}");
+  const authPath = join(agentDir, "auth.json");
+  const signIn = () =>
+    writeFile(
+      authPath,
+      JSON.stringify(options.signedIn ? { anthropic: { type: "api_key", key: "k1" } } : {}),
+    );
+  await signIn();
   await writeFile(
     join(agentDir, "settings.json"),
     JSON.stringify({
@@ -138,9 +150,9 @@ async function fixture(
     join(agentDir, "models.json"),
     JSON.stringify({
       providers: {
-        "pause-test": {
+        [provider]: {
           baseUrl: "http://127.0.0.1:9/never-contact",
-          apiKey: "LOCAL_TEST_CANARY",
+          ...(options.signedIn ? {} : { apiKey: "LOCAL_TEST_CANARY" }),
           api: "openai-completions",
           models: [{ id: "scripted", input: ["text"], contextWindow: 128000, maxTokens: 4096 }],
         },
@@ -218,7 +230,7 @@ async function fixture(
   const driver = makeDriver(false);
   const { workspace } = await driver.syncWorkspace(cwd, "Pause");
   const snapshot = await driver.createSession(workspace, {
-    initialModel: { provider: "pause-test", modelId: "scripted" },
+    initialModel: { provider, modelId: "scripted" },
   });
   const ref = snapshot.ref;
   const unsubscribe = driver.subscribe(ref, (event) => {
@@ -248,6 +260,8 @@ async function fixture(
     requests,
     events,
     until,
+    signIn,
+    signOut: () => writeFile(authPath, "{}"),
     holdTools: () => {
       toolGate = gate();
     },
@@ -567,5 +581,66 @@ await test(
       ],
     );
     assert.deepEqual((await h.driver.openSession(h.ref)).queuedMessages ?? [], []);
+  },
+);
+
+await test(
+  "a resume that cannot start rejects and can be tried again",
+  { timeout: 60000 },
+  async (t) => {
+    const previousKey = process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    t.after(() => {
+      if (previousKey !== undefined) process.env.ANTHROPIC_API_KEY = previousKey;
+    });
+    for (const cause of ["no credential", "the start fails"] as const) {
+      await t.test(cause, async (t) => {
+        let broken = false;
+        const h = await fixture(
+          t,
+          (model, n) => (n === 1 ? reply(model, toolCalls(1)) : reply(model, textReply("resumed"))),
+          {
+            signedIn: cause === "no credential",
+            extension: (pi) => {
+              pi.on("before_agent_start", (event) => {
+                // Pi throws on this while it starts the run.
+                if (broken) event.systemPromptOptions.selectedTools = undefined;
+                return undefined;
+              });
+            },
+          },
+        );
+        h.holdTools();
+        const sending = h.driver.sendUserMessage(h.ref, { text: "go" });
+        await h.until(() => h.toolsStarted() === 1);
+        await h.driver.requestPause(h.ref);
+        h.releaseTools();
+        await sending;
+        await h.until(() => h.completions().length === 1);
+        const failures = () => h.events.filter((event) => event.type === "runFailed");
+
+        if (cause === "no credential") await h.signOut();
+        else broken = true;
+        await assert.rejects(
+          h.driver.resumeAfterPause(h.ref, RESUMED_NOTE),
+          cause === "no credential" ? /Anthropic/ : /selectedTools|undefined/,
+        );
+        assert.equal(h.requests.length, 1, "the model got no request");
+        assert.deepEqual(
+          failures().map((event) => event.resumeNotStarted),
+          cause === "no credential" ? [] : [true],
+        );
+
+        if (cause === "no credential") await h.signIn();
+        else broken = false;
+        await h.driver.resumeAfterPause(h.ref, RESUMED_NOTE);
+        await h.until(() => h.completions().length === 2);
+        assert.equal(h.requests.length, 2, "the model got one next request");
+        assert.equal(
+          h.requests[1]!.filter((message) => message.text === RESUMED_NOTE.text).length,
+          1,
+        );
+      });
+    }
   },
 );

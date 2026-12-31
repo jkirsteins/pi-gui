@@ -31,7 +31,7 @@
       "compares": 0
     },
     "apps/desktop/contracts/thread-groups.ts": {
-      "decisions": 127,
+      "decisions": 126,
       "state": 0,
       "compares": 2
     },
@@ -265,7 +265,7 @@
       "state": 2
     },
     "apps/desktop/src/features/conversation/context-meter.tsx": {
-      "decisions": 40,
+      "decisions": 37,
       "state": 3
     },
     "apps/desktop/src/features/conversation/conversation-timeline.tsx": {
@@ -697,7 +697,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx": {
-      "decisions": 68,
+      "decisions": 67,
       "state": 14
     },
     "apps/desktop/src/features/threads/hooks/use-open-in-editor.ts": {
@@ -765,7 +765,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/sidebar.tsx": {
-      "decisions": 303,
+      "decisions": 301,
       "state": 18
     },
     "apps/desktop/src/features/threads/thread-actions.tsx": {
@@ -773,7 +773,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/thread-pause-chip.tsx": {
-      "decisions": 15,
+      "decisions": 14,
       "state": 0
     },
     "apps/desktop/src/features/threads/thread-shortcut-hints.ts": {

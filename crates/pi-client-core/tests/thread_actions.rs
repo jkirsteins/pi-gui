@@ -1,10 +1,10 @@
 //! The rules of the thread and project actions.
 
 use pi_client_core::thread_actions::{
-    Action, Candidate, Change, Field, Folder, Live, MenuEntry, OrderEdit, Question, Removal,
-    RemovalKind, Selection, Set, ThreadFlags, apply_order_edit, archive_asks, can_fork, can_stop,
-    change_of, edit, name_changes, pinned_order, question, removal, row_button,
-    selection_after_archive, thread_menu,
+    Action, Candidate, Change, Field, Folder, Live, MenuEntry, OrderEdit, PauseAction, PauseFacts,
+    Question, Removal, RemovalKind, Selection, Set, ThreadFlags, apply_order_edit, archive_asks,
+    can_fork, can_stop, change_of, edit, name_changes, pause_action, pinned_order, question,
+    removal, row_button, selection_after_archive, thread_menu,
 };
 use pi_client_core::thread_tree::ThreadRef;
 
@@ -385,5 +385,78 @@ fn a_pin_edit_gives_the_pinned_order_of_the_core() {
             ..change
         };
         assert_eq!(edit(&no_thread, &live), None);
+    }
+}
+
+#[test]
+fn the_pause_action_follows_the_pause_facts() {
+    let pausable = PauseFacts {
+        available: true,
+        ..PauseFacts::default()
+    };
+    let paused = PauseFacts {
+        paused: true,
+        ..PauseFacts::default()
+    };
+    let disk_paused = PauseFacts {
+        disk: true,
+        ..paused
+    };
+    assert_eq!(pause_action(pausable), Some(PauseAction::Pause));
+    assert_eq!(pause_action(paused), Some(PauseAction::Resume));
+    assert_eq!(pause_action(disk_paused), Some(PauseAction::ResumeAnyway));
+    for none in [
+        PauseFacts::default(),
+        PauseFacts {
+            pausing: true,
+            ..PauseFacts::default()
+        },
+        PauseFacts {
+            pausing: true,
+            disk: true,
+            ..PauseFacts::default()
+        },
+        PauseFacts {
+            child: true,
+            ..paused
+        },
+        PauseFacts {
+            child: true,
+            ..disk_paused
+        },
+    ] {
+        assert_eq!(pause_action(none), None, "{none:?}");
+    }
+
+    let plain = thread_menu(ThreadFlags::default());
+    for (action, entry) in [
+        (PauseAction::Pause, MenuEntry::Pause),
+        (PauseAction::Resume, MenuEntry::Resume),
+        (PauseAction::ResumeAnyway, MenuEntry::ResumeAnyway),
+    ] {
+        let flags = ThreadFlags {
+            pause: Some(action),
+            ..ThreadFlags::default()
+        };
+        let mut expected = plain.clone();
+        let after_archive = expected
+            .iter()
+            .position(|entry| *entry == MenuEntry::Archive)
+            .expect("the menu has Archive")
+            + 1;
+        expected.insert(after_archive, entry);
+        assert_eq!(thread_menu(flags), expected, "{action:?}");
+        let archived = ThreadFlags {
+            archived: true,
+            ..flags
+        };
+        assert_eq!(
+            thread_menu(archived),
+            thread_menu(ThreadFlags {
+                archived: true,
+                ..ThreadFlags::default()
+            }),
+            "{action:?}"
+        );
     }
 }

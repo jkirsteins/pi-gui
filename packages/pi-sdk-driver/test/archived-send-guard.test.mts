@@ -16,6 +16,7 @@ function fixture() {
     runningRunId: undefined as string | undefined,
     promptStarting: false,
     extensionCommandsRunning: 0,
+    billingHolder: {},
     queuedStartScheduled: false,
     restoredRequestIds: new Set<string>(),
     queuedStartRecheck: false,
@@ -61,6 +62,7 @@ function fixture() {
       sessionManager: {
         getEntries: () => [],
         getBranch: () => [{ type: "message", id: "reply-1", message: { role: "assistant" } }],
+        getEntries: () => [],
       },
     },
   };

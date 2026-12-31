@@ -2,6 +2,8 @@ import { sessionKey } from "@pi-gui/session-driver";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppStore } from "../application/app-store";
 import type { DesktopAppState } from "../../contracts/desktop-state";
+import type { WatchedWork } from "../orchestration/silence-watch";
+import { limitStatusLines, type ProviderLimitStatus } from "../../contracts/limit-status";
 import { quickAnswerDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
 import { workflowLeadOf } from "../../contracts/task-threads";
 import { notificationTarget } from "../../contracts/workflow-cards";
@@ -23,6 +25,16 @@ export interface PhoneQuickAnswer {
   readonly options: readonly string[];
 }
 
+/** A plan-limit notification; it names no thread. */
+export interface LimitNotification {
+  readonly provider: string;
+  readonly title: string;
+  readonly body: string;
+}
+
+/** A thread key always holds ":", so this matches no thread and a tap opens the thread list. */
+export const LIMIT_PUSH_THREAD = "limits";
+
 /** What the phone push carries: the thread id and the desktop notification's text. */
 export interface PhonePush {
   readonly thread: string;
@@ -38,6 +50,7 @@ export interface ThreadNotifierOptions {
   /** Whether the user is looking at the thread now (focused window, selected thread). */
   readonly isActivelyViewed: (state: DesktopAppState, target: SessionRef) => boolean;
   readonly showOnDesktop: (notification: ThreadNotification) => Promise<void>;
+  readonly showLimitOnDesktop: (notification: LimitNotification) => Promise<void>;
   readonly pushToPhone: (push: PhonePush) => void;
   readonly now?: () => number;
 }
@@ -68,15 +81,57 @@ export class ThreadNotifier {
     this.send({ target, title: titleForSession(state, target), body });
   }
 
+  /** Names the thread the user can write in, since a workflow subtask's lead is muted. */
+  notifyStalled(work: WatchedWork, silentMs: number, state: DesktopAppState): void {
+    const target = work.recipient;
+    if (
+      this.options.isActivelyViewed(state, target) ||
+      this.options.isMuted(target.sessionId) ||
+      state.notificationPreferences?.backgroundFailure === false
+    ) {
+      return;
+    }
+    const minutes = Math.floor(silentMs / 60_000);
+    const hours = Math.floor(minutes / 60);
+    const silent = hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+    this.send({
+      target,
+      title: titleForSession(state, target),
+      body: `Task stalled: ${work.label} has written nothing for ${silent}.`,
+    });
+  }
+
+  /** Plan limits are the app's news, not a thread's: no thread mutes or hides them. */
+  notifyProviderLimit(status: ProviderLimitStatus, state: DesktopAppState): void {
+    const preferences = state.notificationPreferences;
+    if (
+      preferences &&
+      !(status.kind === "refused" ? preferences.backgroundFailure : preferences.attentionNeeded)
+    ) {
+      return;
+    }
+    const line = limitStatusLines([status], (this.options.now ?? Date.now)())[0];
+    if (!line) return;
+    const { title, detail: body } = line;
+    this.deliver(this.options.showLimitOnDesktop({ provider: status.provider, title, body }), {
+      thread: LIMIT_PUSH_THREAD,
+      title,
+      body,
+    });
+  }
+
   private send(pick: ThreadNotification): void {
-    const shown = this.options.showOnDesktop(pick);
+    this.deliver(this.options.showOnDesktop(pick), {
+      thread: sessionKey(pick.target),
+      title: pick.title,
+      body: pick.body,
+      ...(pick.quick ? { quick: pick.quick } : {}),
+    });
+  }
+
+  private deliver(shown: Promise<void>, push: PhonePush): void {
     try {
-      this.options.pushToPhone({
-        thread: sessionKey(pick.target),
-        title: pick.title,
-        body: pick.body,
-        ...(pick.quick ? { quick: pick.quick } : {}),
-      });
+      this.options.pushToPhone(push);
     } catch (error) {
       console.error("[thread-notifier] pushToPhone failed", error);
     }

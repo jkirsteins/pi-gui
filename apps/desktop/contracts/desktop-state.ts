@@ -25,6 +25,7 @@ import type { ScheduledTaskRecord } from "./scheduled-tasks";
 import type { ScriptRunRecord } from "./project-runs";
 import type { ProviderLimitStatus } from "./limit-status";
 import type { ThreadStartRecord } from "./thread-start";
+import { EMPTY_TASK_STORAGE, type TaskStorageView } from "./task-storage";
 export type {
   CreateScheduledTaskInput,
   ScheduledTaskFilter,
@@ -202,6 +203,19 @@ export interface QueuedComposerMessage {
   readonly updatedAt: string;
 }
 
+export interface TaskProgressView {
+  /** The full line, as in the task thread's status line. */
+  readonly line: string;
+  /** Short form without the stage, for the sidebar row. */
+  readonly short: string;
+  /** Short form with the stage, for the epic panel row. */
+  readonly stageShort: string;
+  /** The loop text; set only while the loop signal is on. */
+  readonly loop?: string;
+  /** The task's disk space, for example "38 GB"; set only for a task that takes a lot of space. */
+  readonly disk?: string;
+}
+
 export interface ThreadActivity {
   readonly text: string;
   readonly source: "output" | "summary";
@@ -230,8 +244,12 @@ export interface SessionRecord {
   readonly runtimeStatus?: RuntimeStatus;
   /** Set while an agent start for this thread waits at the turn gate. */
   readonly turnWait?: "slot" | "load" | "disk-low" | "disk-critical";
+  /** Set on a lead thread whose task has facts to show. */
+  readonly taskProgress?: TaskProgressView;
   /** One-line "what the agent is doing" text for the sidebar; not saved. */
   readonly activity?: ThreadActivity;
+  /** Set on the lead of a task that the silence watch reports as stalled. */
+  readonly stalled?: true;
   /** Set on a thread of a pausing or paused tree; `root` names the top-level thread, on any other. */
   readonly pause?: {
     readonly state: "pausing" | "paused";
@@ -740,6 +758,8 @@ export interface DesktopAppState {
   readonly mergeQueueMerged: readonly MergeQueueMergedRecord[];
   /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
   readonly worktreeTotals: { readonly created: number; readonly removed: number };
+  /** The disk space each open task takes, for Settings. */
+  readonly taskStorage: TaskStorageView;
   readonly notificationPreferences: NotificationPreferences;
   /** App-wide provider limit status, in memory only. */
   readonly providerLimits: readonly ProviderLimitStatus[];
@@ -835,6 +855,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     mergeQueue: [],
     mergeQueueMerged: [],
     worktreeTotals: { created: 0, removed: 0 },
+    taskStorage: EMPTY_TASK_STORAGE,
     notificationPreferences: {
       backgroundFailure: true,
       attentionNeeded: true,

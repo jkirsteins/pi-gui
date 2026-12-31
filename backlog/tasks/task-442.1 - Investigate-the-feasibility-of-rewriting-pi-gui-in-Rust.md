@@ -1,10 +1,10 @@
 ---
 id: TASK-442.1
 title: Investigate the feasibility of rewriting pi-gui in Rust
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T16:33:09Z'
-updated_date: '2026-12-17T16:33:43Z'
+updated_date: '2026-12-31T11:06:24Z'
 labels:
   - rust
   - architecture
@@ -72,6 +72,14 @@ Questions for the report:
 - How this fits the "one product identity" requirement: plugins are product-level SDLC modules, never pi or opencode extensions shown to the user.
 - Whether the abstraction can be built first in the current TypeScript stack (lower risk, proves the contracts) before or independently of a Rust rewrite.
 - Prior art to compare with: VS Code contribution points, Backstage plugins, Terraform providers, configurable Jira workflows, protocol-based contracts such as LSP and MCP.
+
+Added on 2026-12-31 for epic TASK-563 (a headless server runs your threads and workers, and you control it from the phone). The user's words: "Scope out and file an epic to allow our app to run as a server headless on some server. Ideally this would be a shared rust component reusable by the desktop app. Goal is to have a server that runs my workers and I control with a phone." The user chose to run this study before deciding how that server's host is built, so TASK-563.1 waits on this task.
+
+Extra requirement for the target product: the part that runs threads and workers (the host) also runs headless on a Linux or a macOS server as a service, controlled from the phone through the existing relay, and the desktop reuses the same host. The two ways weighed with the user:
+- One shared host in TypeScript now: the host logic moves out of Electron main into a package that runs under plain Node, the desktop keeps running it inside Electron, and the move to Rust comes later through epic TASK-442.
+- A new Rust host now, with pi kept in Node runtime processes, and the desktop moving onto it once it does everything the TypeScript host does.
+
+Facts found on 2026-12-31: apps/desktop/electron held about 62,000 non-test lines of TypeScript, about 50,000 of them host logic. 25 non-test files there imported Electron (windows, IPC, dialogs, notifications, the keychain, image decoding and three process spawners).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -86,10 +94,15 @@ Questions for the report:
 - [ ] #8 Performance claims (UI latency, startup time, memory, many concurrent threads) are backed by measurements from throwaway spikes or clearly marked as assumptions
 - [ ] #9 The report ends with a clear go / no-go / partial recommendation and, if go, a migration path and the first concrete step
 - [ ] #10 The report assesses whether the SDLC lifecycle can become a moddable core: it names each candidate contract (task tracker, change contract format, stages and gates, roles, code host and CI, orchestration), says which should be swappable and which fixed, sketches how a plugin implements one, and says whether this should be built before, with or without the Rust rewrite
+- [ ] #11 The report recommends how the host that runs threads and workers is built so that it runs headless on a Linux or macOS server and the desktop reuses it (epic TASK-563), comparing at least a shared TypeScript host now with Rust later against a new Rust host now, each with effort and risks
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Closed as duplicates: TASK-216
+
+Started 2026-12-31 as the task "Rust feasibility study". No OpenSpec change: the task writes no product code and opens no pull request. User decisions: full study with one report at the end (chosen over a host-only answer first), and "Document the results on the ticket for future reuse." openspec/specs holds 153 specs now, not 43; the map covers all of them.
+
+User decision, 2026-12-31: "Adjust effort for ai. This id obviously not going to take multiple weeks". All effort in the report is elapsed time for AI agents working in this repository, based on its merged pull requests, not weeks of a human developer. Work that agents cannot shorten (user decisions, real-use testing, upkeep) is listed apart.
 <!-- SECTION:NOTES:END -->

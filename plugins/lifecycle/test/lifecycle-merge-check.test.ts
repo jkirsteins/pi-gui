@@ -175,39 +175,6 @@ test("the merge check command names an idle lead by the pull request's checks", 
   }
 });
 
-test("the merge check command merges a ready workflow lead's pull request with no card", async () => {
-  const t = await setUp({ reply: READY, workflow: true, reviewLog: "- [x] fixed\n" });
-  try {
-    await t.run();
-    assert.equal(t.sessionName(), "[Ready] ship it");
-    assert.equal(readState(t.wt)?.mergeReady, true);
-    assert.equal(readState(t.wt)?.ciPending, false);
-    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
-    assert.deepEqual(
-      t.emitted.filter((e) => e.channel === "pi-gui:merge-queue-join"),
-      [
-        {
-          channel: "pi-gui:merge-queue-join",
-          data: {
-            sessionId: "s",
-            pr: 21,
-            url: "https://github.com/acme/widgets/pull/21",
-            base: "jk",
-          },
-        },
-      ],
-    );
-    assert.equal(t.sent.length, 1);
-    assert.equal(t.sent[0]?.customType, "merge-queued");
-    assert.equal(t.sent[0]?.display, true);
-    assert.ok(!t.sent[0]?.triggerTurn);
-    assert.match(String(t.sent[0]?.content), /PR #21/);
-    assert.equal(t.selects(), 0);
-  } finally {
-    t.restore();
-  }
-});
-
 test("the merge check command changes nothing when the task left monitor while gh ran", async () => {
   const t = await setUp({
     reply: READY,

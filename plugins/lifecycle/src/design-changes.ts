@@ -10,13 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import {
-  designSummary,
-  specOutline,
-  type BadgeTone,
-  type DesignOutline,
-  type DesignTab,
-} from "./ask.ts";
+import { specOutline, type BadgeTone, type DesignOutline, type DesignTab } from "./ask.ts";
 import { changeDir } from "./gates.ts";
 import { checksSection, reviewBar, specFiles } from "./spec.ts";
 import { taskDir } from "./state.ts";
@@ -367,6 +361,7 @@ export function designChanges(
   change: string,
   reason: string | undefined,
   current: string = changeDir(root, change),
+  summary = "",
 ): { message: string; tab: DesignTab } | undefined {
   const approved = approvedCopyDir(root, change);
   if (!existsSync(join(approved, "specs"))) return undefined;
@@ -399,7 +394,7 @@ export function designChanges(
       : []),
   ];
   return {
-    message: `${head}\n\n${designSummary(current, change)}`,
+    message: summary ? `${head}\n\n${summary}` : head,
     tab: {
       label: "Changes",
       markdown: head,

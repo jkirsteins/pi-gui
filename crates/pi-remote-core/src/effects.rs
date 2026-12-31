@@ -478,6 +478,16 @@ pub enum Event {
         /// The thread id.
         thread: String,
     },
+    /// The user asked to pause a thread from the list.
+    PauseThread {
+        /// The thread id.
+        thread: String,
+    },
+    /// The user asked to resume a thread from the list.
+    ResumeThread {
+        /// The thread id.
+        thread: String,
+    },
     /// The user opened a project's Run menu.
     OpenRunMenu {
         /// The project id.

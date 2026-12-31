@@ -159,6 +159,32 @@ pub enum ThreadStatus {
     Failed,
 }
 
+/// The pause of a thread. Left out for a thread that no pause holds.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadPause {
+    /// The running steps are finishing.
+    Pausing,
+    /// The tree is paused.
+    Paused,
+    /// A full disk paused the tree, and the disk is still full.
+    PausedDisk,
+}
+
+/// The pause action a thread offers.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PauseAction {
+    /// The `pause` thread action.
+    Pause,
+    /// The `resume` thread action.
+    Resume,
+    /// The `resume` thread action, although the disk is still full.
+    ResumeAnyway,
+}
+
 /// One row of the thread list.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -213,6 +239,16 @@ pub struct ThreadSummary {
     /// The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_status: Option<String>,
+    /// The disk space of the thread's task, as the desktop shows it, for example "38 GB". Set only
+    /// for a task that takes a lot of space. Optional in every protocol version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_size: Option<String>,
+    /// The thread's pause. Left out when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause: Option<ThreadPause>,
+    /// The pause action the desktop's thread menu offers. Left out when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_action: Option<PauseAction>,
 }
 
 #[allow(
@@ -1013,6 +1049,10 @@ pub enum ThreadAction {
     },
     /// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
     Archive,
+    /// Pause the thread's tree, like the desktop's Pause. Needs protocol version 19.
+    Pause,
+    /// Resume the thread's tree, like the desktop's Resume. Needs protocol version 19.
+    Resume,
     /// Act on an MCP server the thread's run waits for. Needs protocol version 17.
     Mcp {
         /// The id of the wait.

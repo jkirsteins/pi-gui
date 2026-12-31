@@ -63,6 +63,7 @@ export interface WorkspaceOwnerHost {
   readonly worktreeRoot: string;
   readonly isAppWorktreePath: (path: string) => Promise<boolean>;
   initialize(): Promise<void>;
+  whileRemovingWorkspace<T>(workspaceId: string, remove: () => Promise<T>): Promise<T>;
   workspaceState(): WorkspaceStateView;
   setActiveSession(sessionRef: SessionRef): void;
   /** Sets the draft of a thread no window has opened yet. */
@@ -210,7 +211,11 @@ export interface WorkspaceOwner {
   }) => Promise<{ readonly ref: SessionRef; readonly path: string }>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
-  tieLeftoverWorktreeEntries(): Promise<void>;
+  tieLeftoverWorktreeEntries(): Promise<number>;
+  tieUnlistedWorktreeEntries(
+    workspaces: Parameters<typeof worktree.tieUnlistedWorktreeEntries>[1],
+    worktrees: Parameters<typeof worktree.tieUnlistedWorktreeEntries>[2],
+  ): Promise<boolean>;
   syncAndListWorktrees(
     workspaces: Parameters<typeof worktree.syncAndListWorktrees>[1],
   ): ReturnType<typeof worktree.syncAndListWorktrees>;
@@ -245,6 +250,8 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
     tieLeftoverWorktreeEntries: () => worktree.tieLeftoverWorktreeEntries(store),
+    tieUnlistedWorktreeEntries: (workspaces, worktrees) =>
+      worktree.tieUnlistedWorktreeEntries(store, workspaces, worktrees),
     syncAndListWorktrees: (workspaces) =>
       section("workspace.sync", () => worktree.syncAndListWorktrees(store, workspaces)),
   };
@@ -332,12 +339,14 @@ async function removeWorkspace(
 ): Promise<DesktopAppState> {
   await store.initialize();
 
-  return store.withErrorHandling(async () => {
-    await store.driver.removeWorkspace(workspaceId);
-    return store.refreshState(
-      fallbackSelectionAfterWorkspaceRemoval(store.workspaceState(), workspaceId),
-    );
-  });
+  return store.withErrorHandling(() =>
+    store.whileRemovingWorkspace(workspaceId, async () => {
+      await store.driver.removeWorkspace(workspaceId);
+      return store.refreshState(
+        fallbackSelectionAfterWorkspaceRemoval(store.workspaceState(), workspaceId),
+      );
+    }),
+  );
 }
 
 async function changeWorkspaceIcon(

@@ -4290,6 +4290,13 @@ mark.thread-find-active {
   background: var(--status-error);
 }
 
+.task-pill__status--stalled {
+  width: 8px;
+  height: 8px;
+  background: transparent;
+  border: 2px solid var(--status-error);
+}
+
 .task-pill__status--unseen {
   background: var(--accent);
 }

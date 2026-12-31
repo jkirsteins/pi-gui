@@ -90,11 +90,26 @@ test("the workflow agent is told that it stands between the user and the leads, 
     "when the work it asks about is not needed for the epic's goal, say so on your card and recommend that answer.",
     "Recommend one option, put it first and end its label with (recommended).",
     "- After the call, go on with other work or end your turn. The card stays open, and pi-gui passes the user's pick on by itself.",
-    "- When the user replies in text and picks nothing, answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, in their words, or put the question again.",
+    "- When the user replies in text and picks nothing, answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, or put the question again.",
     "Never put a question to the user in your reply text",
     "- For a question of your own, about the epic or its plan, use ask_user.",
   ])
     expect(defaults, text).toContain(text);
+  const merging = workflowAgentInstructions(
+    epic,
+    values(withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "merge", "lead")),
+    false,
+  );
+  for (const instructions of [defaults, merging]) {
+    for (const text of [
+      "A lead's merge card follows the Merge setting, like any other card.",
+      "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words.",
+      "A merge approval puts the pull request in the merge queue, which merges it once every required check passed on a commit that holds the latest base.",
+    ])
+      expect(instructions, text).toContain(text);
+    expect(instructions).not.toContain("You never approve a merge");
+    expect(instructions).not.toContain("merges a lead's pull request by itself");
+  }
   expect(defaults).not.toContain("ask_reason");
   expect(defaults).not.toContain("decided_by workflow");
 
@@ -136,9 +151,9 @@ test("the workflow agent is told how to finish the epic", () => {
   );
   for (const line of [
     "## Finishing the epic",
-    "- pi-gui tells you when every subtask is merged or skipped, so that none is left to run. It cannot tell whether the epic's goal is met: that is for you to check, against the epic's backlog task, and for the user to confirm.",
+    "- pi-gui tells you when no subtask is running or waiting any more: each one is merged, skipped, or ended without a merge. It cannot tell whether the epic's goal is met: that is for you to check, against the epic's backlog task, and for the user to confirm.",
     '- The epic is over when its goal is met and no subtask is left to run, or when the user says to close it. Then end this thread: bring the backlog up to date as your backlog rules say, and call set_stage with stage "done", a reason, a summary, and the outcome "completed" when the goal was reached or "closed" when the user dropped the rest. That call shows the user the Done card.',
-    "- A subtask that is not finished stops the call from being true. First skip each waiting or failed subtask with update_epic_plan, and have each running lead end its task.",
+    "- A subtask that is not finished stops the call from being true. First skip each waiting subtask with update_epic_plan, and have each running lead end its task. For a subtask that ended without a merge, find out whether its work is still wanted: ask the user when they put it off and did not drop it, and skip it only when it is not wanted.",
     "- Never tell the user that the epic is done, closed or finished without that set_stage call. Words alone leave this thread open in Discuss, with its worktree, and the user has to clean up by hand.",
     "- When the goal is not met, do not end the thread. Tell the user what is missing and which subtasks would close the gap.",
     "- When set_stage says that the task lifecycle is not active in this folder, this thread has no stage to end. Bring the backlog up to date, tell the user that the epic is finished, and say that they can archive this thread.",

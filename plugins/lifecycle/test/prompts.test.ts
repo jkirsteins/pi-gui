@@ -242,7 +242,13 @@ test("the lead merges only at the head of the merge queue", () => {
   assert.match(monitor, /After a `merge-queue-left` message, do not merge/);
   assert.match(monitor, /"Leave queue"/);
   const workflow = read("workflow-lead.md");
-  assert.match(workflow, /puts the task in the merge queue/);
+  assert.match(workflow, /Your merge card is one of these cards/);
+  assert.match(
+    workflow,
+    /Only a Merge option on it approves the merge and puts the task in the merge queue/,
+  );
+  assert.match(workflow, /are answered in the workflow thread/);
+  assert.ok(!workflow.includes("standing approval"));
   assert.match(workflow, /Merge only when the queue says so, with the Merge section's steps/);
   assert.match(workflow, /report it to the workflow thread with `send_message_to_thread`/);
   assert.ok(!workflow.includes("merge-approved"));
@@ -364,17 +370,17 @@ test("the lead has the base merged only on the merge queue's update message, wit
   assert.doesNotMatch(decisions, /when the pull request is safe/);
 });
 
-test("a workflow lead is told that its task joins the merge queue as soon as the pull request is open", () => {
+test("a workflow lead is told that its task joins the merge queue only after a merge option", () => {
   const workflow = read("workflow-lead.md");
   assert.match(
     workflow,
-    /As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue/,
+    /Only a Merge option on it approves the merge and puts the task in the merge queue/,
   );
   assert.match(
     workflow,
     /The queue merges it only when every required check passed on a commit that holds the latest base/,
   );
-  assert.doesNotMatch(workflow, /has no conflicts/);
+  assert.doesNotMatch(workflow, /As soon as the pull request is open/);
 });
 
 test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
@@ -392,10 +398,13 @@ test("the implementer does not stop to confirm a plan or ask what it can answer 
   );
 });
 
-test("the lead starts implementers at medium and uses low for mechanical work", () => {
+test("the lead starts implementers at low and pi-gui raises them after a failed check", () => {
   const build = section(read("lead.md"), "Build");
-  assert.match(build, /^\s*- `medium` by default\./m);
-  assert.match(build, /^\s*- `low` for mechanical work/m);
+  assert.doesNotMatch(build, /`medium` by default/);
+  assert.match(build, /^\s*- `low` by default\./m);
+  hasLines(build, [
+    "  - Do not raise it yourself for a failed scenario check. When one fails at the gate into `pr` or `monitor`, pi-gui runs the implementer at `high` from its next run for the rest of the task, unless the user picked its effort.",
+  ]);
 });
 
 test("the lead raises effort only after a worker skipped work", () => {
@@ -985,6 +994,12 @@ test("the lead passes a short summary at monitor and done", async () => {
   const ending = section(lead, "Ending without merging");
   assert.match(ending, /outcome: "completed"[^\n]*a `summary`/);
   assert.match(ending, /outcome: "closed"[^\n]*a `summary`/);
+  const description = await summaryDescription();
+  for (const word of ["monitor", "done", "800"])
+    assert.ok(description.includes(word), `summary description lacks ${word}`);
+});
+
+async function summaryDescription(): Promise<string> {
   const tools = new Map<string, { parameters: any }>();
   const fakePi = new Proxy(
     {
@@ -995,9 +1010,16 @@ test("the lead passes a short summary at monitor and done", async () => {
   );
   const { default: lifecycle } = await import("../extensions/lifecycle.ts");
   lifecycle(fakePi as never);
-  const description = tools.get("set_stage")?.parameters.properties.summary?.description ?? "";
-  for (const word of ["monitor", "done", "800"])
-    assert.ok(description.includes(word), `summary description lacks ${word}`);
+  return tools.get("set_stage")?.parameters.properties.summary?.description ?? "";
+}
+
+test("the lead puts screenshots and a live preview in the summary", async () => {
+  hasLines(section(read("lead.md"), "Merge"), [
+    "- For work with a visible result, put screenshots of the final code after the text of the summary, each as `![<what it shows>, <commit>, <time>](</absolute/path.png>)`. They do not count toward the 800 characters. The implementer reports them; if they are missing, ask for them before the archive message. If a live preview runs, check that it answers, then add its link after the screenshots. If no screenshot can be taken, say so in the text and go on. Work with no visible result needs none.",
+  ]);
+  assert.ok(
+    (await summaryDescription()).includes("at most 800 characters; embedded images do not count."),
+  );
 });
 
 test("the lead's prompts call the monitor stage Merge", () => {
@@ -1231,7 +1253,7 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
     .find((l) => l.startsWith("2. "));
   assert.equal(
     rule2,
-    "2. Specs describe behaviour and carry no check commands. Every scenario has a check: a command that needs no human and exits non-zero when the behaviour is wrong. The change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section: a `### <capability>` heading, a `#### <requirement>` heading, then one line per scenario, exactly `- <scenario name>: \\`<command>\\``. A scenario that cannot be given such a command is reworded into something measurable or cut from scope with the user's agreement. \"Verified manually\" does not exist.",
+    "2. Specs describe behaviour and carry no check commands. Every scenario has a check: a command that needs no human and exits non-zero when the behaviour is wrong. The change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section: a `### <capability>` heading, a `#### <requirement>` heading, then one line per scenario, exactly `- <scenario name>: \\`<command>\\``, and right under it a cost line indented two spaces, exactly `(about <number> s|min|h)`, with `, expensive: <why>` before the closing bracket when the check is expensive. A scenario that cannot be given such a command is reworded into something measurable or cut from scope with the user's agreement. \"Verified manually\" does not exist.",
   );
   hasLines(read("implementer.md"), [
     "- Work one scenario at a time. Write the test or script that the change's `tasks.md` maps to the scenario under `## Scenario checks` first, run it and see it fail, then make it pass.",
@@ -1260,4 +1282,38 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
     );
   for (const file of [...walk(new URL("prompts/", root)), ...walk(new URL("src/", root))])
     assert.ok(!readFileSync(file, "utf8").includes("Verified by"), `${file} mentions Verified by`);
+});
+
+test("the implementer takes screenshots of visible work and reports them", () => {
+  hasLines(read("implementer.md"), [
+    "- When the work has a visible result, take screenshots of it after your last code commit and before you report. Take them again after each later fix that changes what is visible. Save them in the scratch folder and never commit them. Report each file's absolute path, what it shows, the commit and the time. If you have no way to take one, report that instead.",
+  ]);
+});
+
+test("the rules and the designer state each check's duration, prefer cheap checks and mark expensive ones", () => {
+  const rule2 = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("2. "));
+  assert.ok(
+    rule2?.includes(
+      "then one line per scenario, exactly `- <scenario name>: \\`<command>\\``, and right under it a cost line indented two spaces, exactly `(about <number> s|min|h)`, with `, expensive: <why>` before the closing bracket when the check is expensive.",
+    ),
+  );
+  hasLines(read("designer.md"), [
+    "- Give every check a cost line with a rough duration, as rule 2 shows: `(about <number> s)`, or `min`, or `h`. Estimate it from the kind of check: a named unit test takes seconds, a run that launches an app or a simulator takes minutes. The design gate refuses a check without it.",
+    "- Prefer one cheap check per behaviour: a unit test over an end-to-end run, and one representative case over a matrix. Checks that share a slow setup, for example a simulator or app launch, share one run: map their scenarios to the same command.",
+    "- Mark a check expensive when it runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite: write `expensive: <why>` after the duration in its cost line. The project can list more expensive checks under `expensiveChecks` in `openspec/lifecycle.json`. The approval card lists every expensive check first, and confirming the design approves them.",
+  ]);
+});
+
+test("the cost code and the designer prompt name no project, platform or suite", () => {
+  const files = [
+    readFileSync(new URL("../src/check-cost.ts", import.meta.url), "utf8"),
+    read("designer.md"),
+  ];
+  for (const text of files)
+    assert.doesNotMatch(
+      text,
+      /\b(pi-gui|ios|iphone|xcode|xcodebuild|simctl|playwright|electron)\b/i,
+    );
 });

@@ -24,6 +24,8 @@ export interface ThreadMessageDetails {
     readonly requestId: string;
     readonly title: string;
     readonly option: string;
+    /** An agent decided the answer. */
+    readonly byAgent?: true;
   };
 }
 
@@ -64,7 +66,12 @@ export function readThreadMessageDetails(details: unknown): ThreadMessageDetails
       typeof answer.requestId === "string" &&
       typeof answer.title === "string" &&
       typeof answer.option === "string"
-        ? { requestId: answer.requestId, title: answer.title, option: answer.option }
+        ? {
+            requestId: answer.requestId,
+            title: answer.title,
+            option: answer.option,
+            ...(answer.byAgent === true ? { byAgent: true as const } : {}),
+          }
         : undefined;
     const hasWorkspace = nonEmpty(record.senderWorkspaceId);
     if (hasWorkspace !== nonEmpty(record.senderSessionId)) return undefined;

@@ -170,7 +170,7 @@ For a card it notifies, `ThreadNotifier` SHALL add `quick` to the phone push whe
 
 ### Requirement: A merge the user did not approve is announced once
 
-When `set_stage` to done finds the pull request merged, and the saved approval for it is marked as made by the lead or the thread is a workflow subtask lead with a saved approval for it, the lifecycle plugin SHALL announce the merge once per pull request, also after a restart. When a Done card follows, it SHALL put the merge line in that card's heading and mark the card `alwaysNotify`. Otherwise it SHALL emit `pi-gui:merge-notice` with the merge line. Other merges SHALL not be announced.
+When `set_stage` to done finds the pull request merged, and the saved approval for it is marked as made by the lead or by another agent, the lifecycle plugin SHALL announce the merge once per pull request, also after a restart. For the lead's own approval, when a Done card follows, it SHALL put the merge line in that card's heading and mark the card `alwaysNotify`. Otherwise it SHALL emit `pi-gui:merge-notice` with the merge line. Other merges SHALL not be announced.
 
 #### Scenario: A lead-decided merge puts its merge line in the first Done card
 
@@ -188,8 +188,9 @@ When `set_stage` to done finds the pull request merged, and the saved approval f
 
 #### Scenario: A workflow merge sends one merge notice
 
-- **WHEN** a workflow subtask lead settles in monitor while PR #21 is open, ready and has no open blocking finding, then `gh` reports PR #21 merged and the lead calls `set_stage` to done with the summary "Ships it."
-- **THEN** no `pi-gui:merge-notice` event is emitted after the settle, no card is shown, and exactly one is emitted after `set_stage`, with `{ "sessionId": "s", "body": "PR #21 merged into main on the workflow's standing approval. Ships it." }`
+- **WHEN** a subtask lead's merge card for PR #21 is answered "Merge, keep open" by an agent, then `gh` reports PR #21 merged, the lead calls `set_stage` to done with the summary "Ships it.", the Done card is closed with no answer, and the lead calls `set_stage` to done again
+- **THEN** exactly one `pi-gui:merge-notice` event is emitted, before the first Done card, with `{ "sessionId": "s", "body": "PR #21 merged into main by the workflow lead's decision. Ships it." }`
+- **AND** both Done cards' titles start with the line "PR #21 merged. Mark ship it done?" and their dialog options hold no `alwaysNotify`
 
 #### Scenario: A merge the user approved is not announced
 
@@ -241,3 +242,32 @@ When a run starts to wait for an MCP server that its thread does not already wai
 - **WHEN** a `ThreadNotifier` with a recording desktop sink and a recording phone sink gets an `mcpWaitStarted` event with the servers "github" for thread A (no role, `w1:a`), with "github" and "linear" for helper H (a child thread with no role, `w1:h`), with "github" for the lead L of a workflow subtask (`w1:l`), with "github" for a muted worker W, with "github" for thread V that is actively viewed, and, with the "Needs input or approval" preference off, with "github" for A
 - **THEN** the desktop sink gets exactly three notifications, for A, H and L in this order, with these threads' titles and the bodies `Waiting for MCP server "github"`, `Waiting for MCP servers "github" and "linear"` and `Waiting for MCP server "github"`
 - **AND** the phone sink gets exactly three pushes, with the thread ids `w1:a`, `w1:h` and `w1:l`, the same titles and bodies, and no `quick`
+
+### Requirement: The Claude bridge's limit notices notify nobody
+
+The app SHALL take over the warning notices of pi-claude-bridge about limit use, a reached limit and Extra Usage billing, by their text, in every thread, viewed or not. A taken-over notice SHALL show no toast and send no notification and no push. The Extra Usage billing notice SHALL start the extra-usage status, because no response header reports that case. All other notices SHALL notify by the other rules of this spec.
+
+#### Scenario: Every limit notice text of the bridge is taken over
+
+- **WHEN** a selected thread and a background thread each get these warning notices as bridge versions 0.13.2 and 0.13.4 write them: "Claude rate limit warning: 85% used (seven_day)", the same with an empty window name "()", the "Claude subscription rate limit reached (five_hour)" notice that ends in "resets at 5:00:00 PM", the one that ends in "requests are now billed to Extra Usage until 5:00:00 PM", and the "Claude Code request billed to Extra Usage: ..." notice
+- **THEN** the app state holds no extension notice for either thread, and the notification log holds no entry with a thread
+- **AND** the strip has exactly one entry, titled "Anthropic extra usage is billed", and the notification log holds exactly one entry, with that title
+
+### Requirement: A limit notification goes to the Mac and the phone
+
+When the app sends a limit notification, `ThreadNotifier` SHALL show it on the desktop and send one phone push with the same title and body and the thread value `limits`, which is no thread's id. Reached SHALL follow the "Background failures" setting. Approaching and extra usage SHALL follow the "Needs input or approval" setting. A muted or viewed thread SHALL not hold it back.
+
+#### Scenario: Limit notifications reach both devices and follow the settings
+
+- **WHEN** a `ThreadNotifier` with a recording desktop sink and a recording phone sink gets a reached, an extra-usage and an approaching status with both settings on, then the same three with "Background failures" off, then the same three with "Needs input or approval" off
+- **THEN** the desktop sink gets, in order: reached, extra usage, approaching, extra usage, approaching, reached
+- **AND** the phone sink gets six pushes, each with thread `limits`, no `quick`, and the title and body of the desktop notification at the same position
+
+### Requirement: A stalled task notifies once
+
+When the silence watch reports a stalled task, the app SHALL send one notification whose text starts with "Task stalled" and says which work is silent and for how long. Its target SHALL be the task's lead, or for a workflow subtask the workflow thread. It SHALL NOT be sent when the user is viewing the target, when the target is muted, or when notifications for background failures are off.
+
+#### Scenario: The stalled notification goes to the thread the user can write in
+
+- **WHEN** the notifier is told that a worker of the regular lead A is stalled, and that a workflow subtask with the muted lead L is stalled, whose workflow thread is F; and then the first again while the user views A, again while A is muted, and again with notifications for background failures off
+- **THEN** the desktop and the phone each get exactly two notifications, the first for thread A and the second for thread F, and both texts start with "Task stalled"

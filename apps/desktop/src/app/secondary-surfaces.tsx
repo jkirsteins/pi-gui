@@ -630,6 +630,7 @@ export function SecondarySurfaces({
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}
           integratedTerminalShell={snapshot.integratedTerminalShell}
           worktreeTotals={snapshot.worktreeTotals}
+          taskStorage={snapshot.taskStorage}
           themeMode={snapshot.themeMode}
           themePresetId={snapshot.themePresetId}
           enableTransparency={snapshot.enableTransparency}

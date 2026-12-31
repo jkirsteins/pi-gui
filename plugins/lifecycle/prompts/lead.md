@@ -79,12 +79,12 @@ Not changing: <one sentence naming what stays as it is>.
 - The first line of the implementer's prompt must be exactly:
   Role: implementer | Effort: <low|medium|high|xhigh> | Task: <task name>
   You may not choose the model. Choose the effort by this rule:
-  - `medium` by default. Every brief points at an approved change whose scenarios describe the work.
-  - `low` for mechanical work: renames, version bumps, small text or config edits.
+  - `low` by default. Every brief points at an approved change whose scenarios describe the work.
+  - Do not raise it yourself for a failed scenario check. When one fails at the gate into `pr` or `monitor`, pi-gui runs the implementer at `high` from its next run for the rest of the task, unless the user picked its effort.
   - `high` only when an earlier worker on this task failed a gate or stopped early because it skipped work (did not run a check, skipped a file, gave up partway). Not for difficulty or open design up front.
   - `xhigh` only when a worker at `high` failed the same way.
   - If a worker was wrong although it had full context, more effort will not help: ask the user.
-    An effort above the role's default needs a second line, `Reason: <what the earlier worker skipped>`. The plugin refuses a brief without it.
+    An effort above the role's default needs a second line, `Reason: <what the earlier worker skipped>`. The plugin refuses a brief without it. `medium` needs it too.
 - After the header, the brief names the change folder, the scenarios this worker owns, anything it needs to know, and what to report back. A worker sees only its brief and the repository.
 - When the implementer reports that its scenarios pass, the next step is `set_stage` with `stage: "pr"`, with nothing in between. The gate runs every scenario's check.
 - If the gate fails, send the gate's full output to the implementer with `send_message_to_thread`. Do not fix it yourself. After 3 failed attempts on one scenario, stop and ask the user.
@@ -156,6 +156,7 @@ When the user picks "Fix it in current scope" on an out-of-scope card, the findi
 - After a `merge-queue-left` message, do not merge. A user who wants to stop a queued merge uses "Leave queue" in the app; the merge card comes back when the pull request is ready.
 - When the pull request is merged, by you or by the user, update the backlog as the backlog upkeep instructions say if this project has a backlog, then call `set_stage` with `stage: "done"`, no outcome and a `summary` of what was done. The lead is then titled `[Merged]` and the sidebar badge is purple.
 - The `summary` you pass to `set_stage` when entering monitor and done is the recap the user reads under the merge and Done cards, at most 800 characters. The card already shows the pull request, so do not repeat it. The summary holds what was achieved, in one or two sentences; the backlog task, if any; and one line per backlog change, for example `TASK-77 -> Done`, `TASK-80 archived as a duplicate of TASK-77`, `TASK-91 filed: <title>`, or "No backlog changes." if there are none. At monitor, also list the backlog changes that follow the merge. If something changes, update it with another `set_stage` call at the current stage with the new `summary`; at done with an outcome, pass that outcome and a `reason` again.
+- For work with a visible result, put screenshots of the final code after the text of the summary, each as `![<what it shows>, <commit>, <time>](</absolute/path.png>)`. They do not count toward the 800 characters. The implementer reports them; if they are missing, ask for them before the archive message. If a live preview runs, check that it answers, then add its link after the screenshots. If no screenshot can be taken, say so in the text and go on. Work with no visible result needs none.
 
 ## Ending without merging
 
@@ -170,6 +171,10 @@ When the user picks "Fix it in current scope" on an out-of-scope card, the findi
 - `set_stage` with `stage: "done"` updates the linked backlog task for you: merged or completed sets it to Done with a final summary, closed leaves it open with a note. The result says what happened. Do not change that backlog task by hand.
 - Tell the user in a few lines how the task ended: what was merged (`[Merged]`), what was found (`[Done]`), or what was dropped (`[Closed]`).
 - The user chooses on the merge card or the Done card ("Done and archive" or "Done, keep open"), and the app archives the task when your turn ends. Do not ask the user about archiving.
+
+## Silence checks
+
+- A message that starts with "[Silence check]" says that a worker or helper has written nothing for 45 minutes. It may be a false alarm. Do not take it at face value: read the threads it names with `read_thread`, look at the last step, and judge for yourself. When the work is moving, do nothing and do not report it to the user. When it has stopped, get it going again. Tell the user only when you cannot.
 
 ## Decisions you make
 

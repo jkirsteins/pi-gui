@@ -5,6 +5,7 @@
 import {
   changeOf as coreChangeOf,
   edit as coreEdit,
+  pauseAction as corePauseAction,
   removal as coreRemoval,
   rowButton as coreRowButton,
   selectionAfterArchive as coreSelectionAfterArchive,
@@ -21,6 +22,30 @@ import type {
 } from "./desktop-state";
 import { ranksOf, refOf, type Ref } from "./thread-list-facts";
 
+/** The pause action a thread offers, as the core names it. */
+export type PauseActionName = "pause" | "resume" | "resumeAnyway";
+
+type PauseSource = Pick<SessionRecord, "pause" | "pauseAvailable">;
+
+/** The order of the core's bits. */
+const bitsOf = (flags: readonly boolean[]) =>
+  flags.reduce((all, flag, bit) => all | (Number(flag) << bit), 0);
+
+/** The pause facts of a thread, as the core reads them: available, paused, pausing, child, disk. */
+const pauseBits = ({ pause, pauseAvailable }: PauseSource) =>
+  bitsOf([
+    Boolean(pauseAvailable),
+    pause?.state === "paused",
+    pause?.state === "pausing",
+    Boolean(pause?.root),
+    pause?.cause === "disk",
+  ]);
+
+/** The pause action a thread offers; undefined for none. */
+export function pauseAction(session: PauseSource): PauseActionName | undefined {
+  return corePauseAction(pauseBits(session)) as PauseActionName | undefined;
+}
+
 /** The names of the menu's entries, as the core gives them. */
 export type ThreadMenuName =
   | "rename"
@@ -28,6 +53,7 @@ export type ThreadMenuName =
   | "pin"
   | "unpin"
   | "archive"
+  | PauseActionName
   | "markRead"
   | "addScheduledTask"
   | "editScheduledTask"
@@ -40,19 +66,21 @@ export interface ThreadMenuFlags {
   readonly taskMember: boolean;
   readonly worktreeRemoved: boolean;
   readonly scheduled: boolean;
+  /** The thread, for its pause facts. */
+  readonly session: PauseSource;
 }
 
 /** The entries of a thread's menu, in order. */
 export function threadMenu(flags: ThreadMenuFlags): ThreadMenuName[] {
-  // The order of the core's bits.
-  const bits = [
+  const facts = [
     flags.archived,
     flags.pinned,
     flags.unseen,
     flags.taskMember,
     flags.worktreeRemoved,
     flags.scheduled,
-  ].reduce((all, flag, bit) => all | (Number(flag) << bit), 0);
+  ];
+  const bits = bitsOf(facts) | (pauseBits(flags.session) << facts.length);
   return coreThreadMenu(bits) as ThreadMenuName[];
 }
 

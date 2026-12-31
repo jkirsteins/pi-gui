@@ -87,7 +87,7 @@ export async function designToBuild(
   root: string,
   change: string,
   exec: Exec,
-  options: { reviewBar?: boolean } = {},
+  options: { reviewBar?: boolean; durations?: boolean } = {},
 ): Promise<GateResult> {
   const dir = changeDir(root, change);
   if (!existsSync(dir))
@@ -121,6 +121,10 @@ export async function designToBuild(
       continue;
     }
     seen.add(key);
+    if (options.durations !== false && e.takesSeconds === undefined)
+      failures.push(
+        `tasks.md:${e.line} check of scenario "${e.scenario}" does not say how long it takes. Add a line under it, indented two spaces: (about <number> s|min|h).`,
+      );
     const known = scenarios.some(
       (s) =>
         s.capability === e.capability && s.requirement === e.requirement && s.name === e.scenario,
@@ -190,6 +194,8 @@ export interface GateRun {
   onProgress?: (text: string) => void;
   /** True once the user waived the scenario checks; no command starts and a running one is killed. */
   waived?: () => boolean;
+  /** Called when a check ran and failed or timed out, not when it is missing or was stopped. */
+  onCheckFailed?: () => void;
 }
 
 const WAIVER_POLL_MS = 500;
@@ -262,6 +268,7 @@ export async function runChecks(
       failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
       return failures;
     }
+    if (result.killed === "timeout" || result.code !== 0) run.onCheckFailed?.();
     if (result.killed === "timeout") {
       failures.push(
         `Scenario "${s.name}" fails: \`${s.verifiedBy}\` timed out after ${CHECK_TIMEOUT_MS / 60000} minutes and was killed.\n${tail(result)}`,

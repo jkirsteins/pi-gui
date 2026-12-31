@@ -3,9 +3,10 @@ id: TASK-470.6
 title: >-
   A billing check in Settings proves each signed-in maker and billing type is
   charged as shown
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-24T07:13:06Z'
+updated_date: '2026-12-30T20:36:38Z'
 labels:
   - providers
   - billing
@@ -27,8 +28,17 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Settings has a check action that sends one tiny request per signed-in maker and billing type and shows expected vs reported billing for each
-- [ ] #2 A mismatch is shown as an error with the two billing types named
-- [ ] #3 The check sends nothing for makers the user is not signed in to
-- [ ] #4 Verified on the real Electron app
+- [ ] #1 The user can verify how each signed-in maker and billing type is billed with what the app already has: one thread per billing type and its Billed to row
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scope decision, 2026-12-30, by the user: build nothing, use a thread per billing type. The four criteria for a check button in Settings were dropped. Why: since TASK-470.2 each thread shows Billed to from what the provider reported, and since TASK-470.5 a reply billed differently from the thread's billing type stops the run with both types named. Known gaps that stay: a full check takes one thread per maker and billing type (up to 4), and a reply with unknown billing does not stop a run.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: The user chose to build nothing. The app already lets the user verify billing: each thread shows "Billed to" from the provider's report, and a reply billed differently from the thread's billing type stops the run.
+<!-- SECTION:FINAL_SUMMARY:END -->

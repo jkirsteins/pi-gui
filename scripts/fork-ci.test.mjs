@@ -30,7 +30,10 @@ const ghJson = (...args) => JSON.parse(gh(...args));
 
 test("the fork CI workflow runs its checks on pull requests into jk and pushes to jk", () => {
   const { on, jobs, concurrency, defaults } = workflow();
-  assert.deepEqual(on, { pull_request: { branches: ["jk"] }, push: { branches: ["jk"] } });
+  assert.deepEqual(on, {
+    pull_request: { branches: ["jk"] },
+    push: { branches: ["jk"], "paths-ignore": ["backlog/**"] },
+  });
   assert.deepEqual(concurrency, {
     group: "fork-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
     "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",

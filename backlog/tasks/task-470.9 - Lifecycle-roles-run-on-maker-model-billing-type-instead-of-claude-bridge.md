@@ -4,12 +4,14 @@ title: Lifecycle roles run on maker + model + billing type instead of claude-bri
 status: To Do
 assignee: []
 created_date: '2026-12-24T07:13:15Z'
+updated_date: '2026-12-31T10:54:06Z'
 labels:
   - providers
   - billing
 dependencies:
   - TASK-470.4
   - TASK-470.5
+  - TASK-470.20
 parent_task_id: TASK-470
 priority: high
 type: feature
@@ -30,3 +32,21 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #2 A role whose billing type has no sign-in reports it plainly instead of failing a run
 - [ ] #3 Role and fallback tests pass with the new choices
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Waits on TASK-470.20: the user decides which Claude plan sign-in stays before the bridge is removed (found by TASK-442.1, 2026-12-31).
+<!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-30T11:02:38Z
+
+---
+
+2026-12-30, from the workflow thread: TASK-470.17 (a thread loses its billing pick when an extension switches its provider) is not fixed yet. The lifecycle plugin switches models: it sets role models, switches worker models, and falls back from the reviewer's OpenAI model to Anthropic. After such a provider switch, the thread gets that provider's default billing type. That is harmless only while every role uses the default billing type (plan). If this task makes any role use a non-default billing type (API key or Extra usage), or the reviewer fallback lands on the wrong type, raise it with the workflow thread before design: TASK-470.17 then has to land first.
+
+---
+<!-- COMMENTS:END -->

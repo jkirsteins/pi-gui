@@ -1,5 +1,5 @@
 import type { BillingType } from "./billing.js";
-import type { SessionUsageSnapshot } from "./usage.js";
+import type { SessionUsageSnapshot, SessionPlanLimit } from "./usage.js";
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type {
   SessionTranscriptCard,
@@ -92,6 +92,8 @@ export interface SessionConfig {
   readonly thinkingLevel?: string;
   /** The thread's billing type, when one is stored for its current provider. */
   readonly billing?: BillingType;
+  /** Why a run stopped for its billing; nothing is sent until the user sends or picks. */
+  readonly billingStop?: string;
 }
 
 export type SessionTreeNodeKind =
@@ -186,7 +188,7 @@ export interface CreateSessionOptions {
   readonly initialModel?: SessionModelSelection;
   readonly initialThinkingLevel?: string;
   /** The thread's billing type for its initial model's provider; set by the default rule when omitted. */
-  readonly billing?: "plan" | "api";
+  readonly billing?: BillingType;
   /** Values for flags the session's extensions registered, applied when pi loads them. */
   readonly extensionFlagValues?: ExtensionFlagValues;
 }
@@ -327,6 +329,8 @@ export interface RunFailedEvent extends SessionEventBase {
   readonly unsentMessageId?: string;
   /** The provider whose refusal ended this run: the run's last provider response was refused. */
   readonly limitProvider?: string;
+  /** A Resume whose run never started: the thread is still to continue. */
+  readonly resumeNotStarted?: true;
 }
 
 export type HostUiResponse =
@@ -335,6 +339,8 @@ export type HostUiResponse =
       readonly value: string;
       /** Text the user typed with the answer, for a question that takes a note. */
       readonly note?: string;
+      /** An agent decided the answer. */
+      readonly byAgent?: true;
     }
   | {
       readonly requestId: string;
@@ -528,6 +534,8 @@ export interface ProviderLimitEvent extends SessionEventBase {
   readonly state: ProviderLimitState;
   /** Refused only, when known. */
   readonly resetsAt?: Timestamp;
+  /** The plan windows of the response, when it has any. */
+  readonly limits?: readonly SessionPlanLimit[];
 }
 
 /** The merge queue took the task's head place away: it stays approved and is fixed outside the queue. */

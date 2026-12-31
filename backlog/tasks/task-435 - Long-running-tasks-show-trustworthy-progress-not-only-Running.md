@@ -1,9 +1,10 @@
 ---
 id: TASK-435
 title: Long-running tasks show trustworthy progress, not only "Running"
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T09:57:47Z'
+updated_date: '2026-12-30T11:10:33Z'
 labels:
   - lifecycle
   - progress
@@ -25,7 +26,13 @@ References: https://www.anthropic.com/engineering/effective-harnesses-for-long-r
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A running lifecycle task shows facts-based progress on its own row and rolled up to its lead, epic panel and sidebar
-- [ ] #2 A running task shows a short line saying what it is currently doing
-- [ ] #3 No progress signal stops or changes a run automatically
+- [x] #1 A running lifecycle task shows facts-based progress on its own row and rolled up to its lead, epic panel and sidebar
+- [x] #2 A running task shows a short line saying what it is currently doing
+- [x] #3 No progress signal stops or changes a run automatically
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+All three slices merged into jk. TASK-435.1 (PR #179): a lifecycle task's status line shows time in stage, scenarios passing with age, last commit, gate tries, quiet time and a narrow repeated-failure note. TASK-435.3 (PR #181): each thread's sidebar row shows a 'what it is doing now' line, model-free while running plus a small-model summary at run end and every 3 minutes; the excerpt sent to the model leaves out user text and tool input and redacts secrets. TASK-435.2 (PR #182): the progress line rolls up to the lead's sidebar row and each running subtask in the epic panel, with a mark for the repeated-failure note; display decisions live in the shared Rust core per the client-core rule. No signal stops or changes a run.
+<!-- SECTION:FINAL_SUMMARY:END -->

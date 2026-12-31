@@ -1,12 +1,14 @@
 import { expect, test } from "@playwright/test";
 import type { HostUiRequest, SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import { createEmptyDesktopAppState, type DesktopAppState } from "../../contracts/desktop-state";
+import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import type { WorkflowView } from "../../contracts/workflows";
 import type { BridgeProcess } from "../../electron/remote/bridge-process";
 import { phonePushSink, RemoteBridgeOwner } from "../../electron/remote/remote-bridge-owner";
 import {
   ThreadNotifier,
   type PhonePush,
+  type LimitNotification,
   type ThreadNotification,
   type ThreadNotifierOptions,
 } from "../../electron/platform/thread-notifier";
@@ -98,6 +100,7 @@ function recordingNotifier(pushToPhone: (push: PhonePush) => void) {
     showOnDesktop: async (notification) => {
       desktop.push(notification);
     },
+    showLimitOnDesktop: async () => undefined,
     pushToPhone,
   }).start();
   return { emit, desktop, stop };
@@ -317,6 +320,7 @@ test("a merge notice and a marked Done card reach the Mac and the phone the same
     showOnDesktop: async (notification) => {
       desktop.push(notification);
     },
+    showLimitOnDesktop: async () => undefined,
     pushToPhone: (push) => phone.push(push),
   });
   const stop = notifier.start();
@@ -412,6 +416,136 @@ test("a run that starts to wait for an MCP server notifies once and names it", (
   expect(phone).toEqual(
     desktop.map(({ title, body }, index) => ({
       thread: ["w1:a", "w1:h", "w1:l"][index],
+      title,
+      body,
+    })),
+  );
+});
+
+test("limit notifications reach both devices and follow the settings", () => {
+  const desktop: LimitNotification[] = [];
+  const phone: PhonePush[] = [];
+  const notifier = new ThreadNotifier({
+    store: fakeStore().store,
+    isMuted: () => true,
+    isActivelyViewed: () => true,
+    showOnDesktop: async () => undefined,
+    showLimitOnDesktop: async (notification) => {
+      desktop.push(notification);
+    },
+    pushToPhone: (push) => phone.push(push),
+  });
+  const reset = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  const statuses: ProviderLimitStatus[] = [
+    { provider: "anthropic", kind: "refused", billing: "plan", resetsAt: reset, stoppedThreads: 0 },
+    { provider: "anthropic", kind: "extraUsage", billing: "plan", stoppedThreads: 0 },
+    {
+      provider: "anthropic",
+      kind: "approaching",
+      billing: "plan",
+      resetsAt: reset,
+      windowMinutes: 300,
+      usedPercent: 82,
+      stoppedThreads: 0,
+    },
+  ];
+  const all = (backgroundFailure: boolean, attentionNeeded: boolean) => {
+    const base = createEmptyDesktopAppState();
+    const state = {
+      ...base,
+      notificationPreferences: {
+        ...base.notificationPreferences,
+        backgroundFailure,
+        attentionNeeded,
+      },
+    };
+    for (const status of statuses) notifier.notifyProviderLimit(status, state);
+  };
+
+  all(true, true);
+  all(false, true);
+  all(true, false);
+
+  const reached = "Anthropic plan limit reached";
+  const extra = "Anthropic extra usage is billed";
+  const near = "Anthropic plan: 82% of 5-hour limit used";
+  expect(desktop.map((notification) => notification.title)).toEqual([
+    reached,
+    extra,
+    near,
+    extra,
+    near,
+    reached,
+  ]);
+  expect(phone).toEqual(desktop.map(({ title, body }) => ({ thread: "limits", title, body })));
+});
+
+test("a stalled task notifies the thread the user can write in", () => {
+  const { store } = fakeStore();
+  const desktop: ThreadNotification[] = [];
+  const phone: PhonePush[] = [];
+  let viewed = false;
+  const muted = new Set([L.sessionId]);
+  const notifier = new ThreadNotifier({
+    store,
+    isMuted: (id) => muted.has(id),
+    isActivelyViewed: () => viewed,
+    showOnDesktop: async (notification) => {
+      desktop.push(notification);
+    },
+    showLimitOnDesktop: async () => undefined,
+    pushToPhone: (push) => phone.push(push),
+  });
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      {
+        id: "w1",
+        sessions: [
+          { id: "a", title: "Regular lead" },
+          { id: "f", title: "Epic" },
+        ],
+      },
+    ],
+  } as unknown as DesktopAppState;
+  const work = (label: string, lead: SessionRef, recipient: SessionRef) => ({
+    key: label,
+    label,
+    lead,
+    recipient,
+    threads: [],
+    waiting: false,
+  });
+  const silentMs = 135 * 60_000;
+
+  notifier.notifyStalled(work("Implementer", A, A), silentMs, state);
+  notifier.notifyStalled(work("TASK-1.1 (Sub)", L, F), silentMs, state);
+  viewed = true;
+  notifier.notifyStalled(work("Implementer", A, A), silentMs, state);
+  viewed = false;
+  muted.add(A.sessionId);
+  notifier.notifyStalled(work("Implementer", A, A), silentMs, state);
+  muted.delete(A.sessionId);
+  notifier.notifyStalled(work("Implementer", A, A), silentMs, {
+    ...state,
+    notificationPreferences: { ...state.notificationPreferences, backgroundFailure: false },
+  });
+
+  expect(desktop).toEqual([
+    {
+      target: A,
+      title: "Regular lead",
+      body: "Task stalled: Implementer has written nothing for 2 h 15 min.",
+    },
+    {
+      target: F,
+      title: "Epic",
+      body: "Task stalled: TASK-1.1 (Sub) has written nothing for 2 h 15 min.",
+    },
+  ]);
+  expect(phone).toEqual(
+    desktop.map(({ title, body }, index) => ({
+      thread: ["w1:a", "w1:f"][index],
       title,
       body,
     })),

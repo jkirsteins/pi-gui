@@ -29,6 +29,7 @@ mod mcp_waits;
 mod merge_queue;
 mod mirror;
 mod notification_answers;
+mod pause;
 mod queue;
 mod runs;
 mod uploads;

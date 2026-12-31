@@ -5,7 +5,26 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const iosDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const read = (name) => fs.readFileSync(path.join(iosDir, name), "utf8");
+// The source without its comments, so commented-out code does not count.
+const read = (name) => withoutComments(fs.readFileSync(path.join(iosDir, name), "utf8"));
+
+// Swift block comments nest, and a comment sign in a string is text.
+function withoutComments(source) {
+  const code = /"(?:\\.|[^"\\\n])*"|\/\/.*|\/\*|[\s\S]/y;
+  const comment = /\/\*|\*\/|[\s\S]/y;
+  let kept = "";
+  let depth = 0;
+  for (let at = 0; at < source.length;) {
+    const next = depth > 0 ? comment : code;
+    next.lastIndex = at;
+    const [token] = next.exec(source);
+    at += token.length;
+    if (token === "/*") depth += 1;
+    else if (depth > 0) depth -= token === "*/" ? 1 : 0;
+    else if (!token.startsWith("//")) kept += token;
+  }
+  return kept;
+}
 
 // The block of the first `{` after `head`, found by counting braces.
 function blockAfter(source, head) {
@@ -22,18 +41,15 @@ function blockAfter(source, head) {
   throw new Error("the braces do not close");
 }
 
-// Throws when the sources lack the row or the form wired to the core.
+// Throws when the sources lack the entry or the form wired to the core.
 function check({ sheet, form, theme }) {
   assert.match(theme, /static\s+let\s+newProject\s*=\s*"folder\.badge\.plus"/);
 
-  const listEnd = sheet.indexOf("ForEach(newThread.projects");
-  assert.ok(listEnd >= 0, "the project list has no ForEach");
-  const afterList = sheet.slice(listEnd);
-  const row = blockAfter(afterList, /if\s+core\.view\.newProject\.available\s*/).body;
-  assert.match(row, /Text\("New project\.\.\."\)/);
-  assert.match(row, /Theme\.Icon\.newProject/);
-  assert.equal((row.match(/Theme\.Palette\.accent/g) ?? []).length >= 2, true, "row is not accent");
-  assert.match(row, /core\.send\(\.openNewProject\)/);
+  const menu = blockAfter(sheet, /var\s+projectMenu\b[\s\S]*?\bMenu\s*(?=\{)/).body;
+  const entry = blockAfter(menu, /if\s+core\.view\.newProject\.available\s*/).body;
+  assert.match(entry, /Button\s*\{/);
+  assert.match(entry, /Label\("New project\.\.\.",\s*systemImage:\s*Theme\.Icon\.newProject\)/);
+  assert.match(entry, /core\.send\(\.openNewProject\)/);
 
   for (const text of ["Location", "Name", "Creates ", "What do you want to build?"]) {
     assert.ok(form.includes(`"${text}`), `the form lacks "${text}"`);
@@ -49,7 +65,7 @@ function check({ sheet, form, theme }) {
   assert.deepEqual(clears, [], "the form clears a field");
 }
 
-test("new project sheet: the row and the form are wired to the core", () => {
+test("new project sheet: the entry and the form are wired to the core", () => {
   const sources = {
     sheet: read("Pi/Views/NewThreadSheet.swift"),
     form: read("Pi/Views/NewProjectForm.swift"),
@@ -59,8 +75,15 @@ test("new project sheet: the row and the form are wired to the core", () => {
 
   assert.throws(
     () => check({ ...sources, sheet: sources.sheet.replace("New project...", "More") }),
-    "a sheet without the row passes",
+    "a sheet without the entry passes",
   );
+  for (const comment of ["// $&", "/* $& */", "/* outer /* nested */ $& */"]) {
+    const unsent = sources.sheet.replace("core.send(.openNewProject)", comment);
+    assert.throws(
+      () => check({ ...sources, sheet: withoutComments(unsent) }),
+      `an entry with the send in "${comment}" passes`,
+    );
+  }
   assert.throws(
     () =>
       check({
@@ -69,15 +92,14 @@ test("new project sheet: the row and the form are wired to the core", () => {
       }),
     "a form without the error passes",
   );
-  const at = sources.sheet.indexOf("ForEach(newThread.projects");
-  const guard = blockAfter(sources.sheet.slice(at), /if\s+core\.view\.newProject\.available\s*/);
+  const guard = blockAfter(sources.sheet, /if\s+core\.view\.newProject\.available\s*/);
   const outside =
-    sources.sheet.slice(0, at + guard.start) +
+    sources.sheet.slice(0, guard.start) +
     `if core.view.newProject.available { EmptyView() }\n` +
     guard.body +
-    sources.sheet.slice(at + guard.end);
+    sources.sheet.slice(guard.end);
   assert.notEqual(outside, sources.sheet, "the mutation changed nothing");
-  assert.throws(() => check({ ...sources, sheet: outside }), "a row outside the guard passes");
+  assert.throws(() => check({ ...sources, sheet: outside }), "an entry outside the guard passes");
   const sent = sources.form.replace(
     /(core\.send\(\s*\.createProject\([^)]*\)\s*\))/,
     '$1\n        name = ""',

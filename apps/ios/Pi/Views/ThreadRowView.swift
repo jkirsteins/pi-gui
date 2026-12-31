@@ -182,6 +182,13 @@ struct ThreadRowView: View {
                     .lineLimit(2)
                     .accessibilityIdentifier("thread-\(thread.id)-merge-status")
             }
+            if let size = thread.diskSize {
+                Text(verbatim: size)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("thread-\(thread.id)-disk-size")
+            }
             if let progress = thread.workflowProgress {
                 Text(verbatim: progress)
                     .font(Theme.Font.rowMeta)
@@ -292,6 +299,14 @@ struct ThreadRowView: View {
         case .failed:
             Circle().fill(Theme.Palette.error).frame(width: 8, height: 8)
                 .markLabel(thread.markLabel ?? "", id: thread.id)
+        case .pausing, .resuming:
+            RunningSpinner(color: Theme.Palette.mutedStrong)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
+        case .paused, .pausedDisk:
+            Image(systemName: Theme.Icon.paused)
+                .font(Theme.Font.badge)
+                .foregroundStyle(Theme.Palette.mutedStrong)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         }
     }
 }
@@ -308,6 +323,10 @@ extension ThreadRow {
             QuietMarkText.label(indicator, wakesAt: wakesAt) ?? ""
         case .ready: "Ready"
         case .failed: "Failed"
+        case .pausing: "Pausing"
+        case .paused: "Paused"
+        case .pausedDisk: "Paused, disk almost full"
+        case .resuming: "Resuming"
         }
     }
 }

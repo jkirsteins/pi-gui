@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-30T02:00:18Z'
+updated_date: '2026-12-31T03:00:19Z'
 labels:
   - desktop
   - testing
@@ -188,4 +188,31 @@ Fail in some runs:
 - runtime-process:1599 "a thread message held by Stop goes with the next run after a crash": the held message is not in the next request. Failed 2 times, then passed 15 of 15 with the repair; passed 16 of 16 without it.
 - Failed once with 2 parallel workers, passed alone: child-completion-notice:397, disk-space:483, thread-pause:975.
 - tree-command "opens /tree from the composer, navigates branches, and blocks it on the new-thread surface": app fault, TASK-473.35.
+
+2026-12-30 from TASK-473.7, cause found for the TASK-281.20 item: runtime-process.spec.ts "a family runtime crash leaves shared MCP servers and other families' calls working" fails with "No runtime process holds Shared A" because its helper sharedWhoami (line 1357) takes the last answer on screen, so the second ask returns the old answer at once and the test looks for a process that has not started. Fix: wait for the old answer to be drawn, count answers before sending, then wait for one more. A temporary version passed once. A test fault, not a product fault.
+
+2026-12-30 from TASK-473.7, for the slow-quit item (TASK-78/111/190): the diagnostic helper processGroupListing in apps/desktop/tests/helpers/electron-app.ts (line 459) runs ps with Node's default 1 MiB output limit. With about 7,500 processes on a busy Mac (mostly iOS simulator) it printed "ps failed: ... maxBuffer length exceeded", so the leftover-process listing is lost exactly when quits are slow. Raise the limit or filter to the app's process group before investigating slow quits.
+
+2026-12-30 from TASK-473.39, for two items above:
+- remote-api "a phone archives a thread with the thread it started...": cause found, being fixed in TASK-473.39. Leave it out of this task once TASK-473.39 is merged.
+- archived-schedules-removed:92 "archive_child_threads deletes the archived child's schedules": fails every time on clean jk ee4b4659b. Likely cause (not traced): the test's child has no "Role:" header, so it is archived when its report reaches the parent, before the test adds the schedule (commits f01268d45, 0db25240d). Probable fix: start the child with a role, for example "Role: implementer".
+
+2026-12-30 from TASK-473.7 (PR #322): runtime-process.spec.ts "a family that keeps crashing ..." fails in some runs: 4 of 27 on the PR, 6 of 27 before its review fixes, 5 of 27 on jk without it, on a busy Mac. In all failures but one the crash count is wrong after a message is sent: sometimes one message crashes two processes, sometimes the new process has not crashed after 5 s. The second may be a slow machine. The first MAY BE AN APP FAULT (a message reaching a second process after the first crashed); check that first, it is not proven to be only a test problem.
+
+2026-12-31 from TASK-470.7 (PR #327): these core tests failed 3 of 3 on unchanged jk (e92a3bbf0) and 3 of 3 on the branch, each run alone. Machine load was about 300 to 900. Causes were not investigated.
+
+Not recorded here before:
+
+| Test | First error |
+| --- | --- |
+| cut-off-lead:235 "a lifecycle lead cut off by a quit of the app continues after launch, and a Freeform thread does not" | getByText('said: barrier') finds 2 elements, line 220 |
+| new-thread-start:230 "a local and a worktree start record the time of each step" | getByText('Timed reply') finds 2 elements, line 38 |
+| sidebar-quick-answers:650 "a runtime failure of a sidebar answer keeps the card and asks again" | the alert "forced runtime failure" is not found, line 661 |
+| task-pills:261 "clicking the implementer pill shows the implementer" | "Lead reply." is found once, none expected, line 278 |
+
+Changed error: new-thread-start:49 now fails because getByText('Start reply') finds 2 elements (line 38). The note above gives a missing "scripted-test:scripted" text.
+
+Still failing, already recorded: babysitter-merge-refresh:28, new-thread-process:244, sidebar-child-activity:462, task-pills:151, :212, :300, :446, task-summary:497; quiet-notifications:402 and :430 (TASK-527); sidebar-quick-answers:508 (TASK-533).
+
+2026-12-31 from TASK-473.7: runtime-process.spec.ts "a background process a shell command left behind ends when its family crashes" failed 10 of 10 on jk and 10 of 10 on the branch under heavy load (passed 2 of 5 once at lower load). Likely cause (read in the code, not measured): after a crash the app first lists processes, then ends the ones pi left behind (endChildGroups in runtime-families.ts), but the window shows "pi stopped unexpectedly" without waiting, and the test checks at once. Fix: the test waits until the background process has ended. First confirm that the process really does end a moment later, so this is not a real leak.
 <!-- SECTION:NOTES:END -->

@@ -20,6 +20,8 @@ import {
   type ThreadIntent as PhoneIntent,
   type TaskThread,
   type ThreadSummary,
+  PauseAction,
+  ThreadPause,
   type TranscriptEntry,
   type WorkflowBoard as PhoneBoard,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
@@ -55,6 +57,7 @@ import {
   threadIndicator,
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
+import { pauseAction, type PauseActionName } from "../../contracts/thread-action-facts";
 import type { TimelineTranscriptItem, TranscriptMessage } from "../../contracts/timeline-types";
 import { compareWorkflowNodes } from "../../contracts/workflow-order";
 import { readOnlyEntryOf, taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
@@ -276,6 +279,36 @@ export function projectWorkflow(
   return board;
 }
 
+/** The disk size of a heavy task, as the desktop's row shows it. */
+function wireDiskSize(disk: string | undefined): Pick<ThreadSummary, "disk_size"> {
+  return disk === undefined ? {} : { disk_size: disk };
+}
+
+function wirePause(session: SessionRecord): Pick<ThreadSummary, "pause" | "pause_action"> {
+  const { pause, pauseAvailable } = session;
+  if (!pause && !pauseAvailable) return {};
+  const action = pauseAction(session);
+  return {
+    ...(pause
+      ? {
+          pause:
+            pause.state === "pausing"
+              ? ThreadPause.Pausing
+              : pause.cause === "disk"
+                ? ThreadPause.PausedDisk
+                : ThreadPause.Paused,
+        }
+      : {}),
+    ...(action ? { pause_action: PHONE_PAUSE_ACTION[action] } : {}),
+  };
+}
+
+const PHONE_PAUSE_ACTION: Record<PauseActionName, PauseAction> = {
+  pause: PauseAction.Pause,
+  resume: PauseAction.Resume,
+  resumeAnyway: PauseAction.ResumeAnyway,
+};
+
 function wireQuietMark(mark: SidebarQuietMark | undefined): { quiet_mark?: PhoneQuietMark } {
   if (!mark) return {};
   return {
@@ -443,6 +476,8 @@ export function projectThreads(
       ...workflowFields(state, entry, entryByKey),
       ...(entry.workflowProgress ? { workflow_progress: entry.workflowProgress } : {}),
       ...(entry.mergeStatus ? { merge_status: entry.mergeStatus } : {}),
+      ...wireDiskSize(entry.session.taskProgress?.disk),
+      ...wirePause(entry.session),
     };
     threads.push(summary);
   }

@@ -21,6 +21,7 @@ function fixture() {
     runningRunId: undefined as string | undefined,
     promptStarting: false,
     extensionCommandsRunning: 0,
+    billingHolder: {},
     queuedStartScheduled: false,
     restoredRequestIds: new Set<string>(),
     queuedStartRecheck: false,
