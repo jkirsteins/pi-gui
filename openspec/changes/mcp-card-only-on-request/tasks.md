@@ -9,17 +9,17 @@
 - [x] 2.1 In `mcp-use-hold.spec.ts`, delete "a call that names a server needing sign-in waits on the card and sign in continues the run" and "skip on a waiting call tells the agent the server is unavailable"; the `request_mcp_server` tests cover both. Move the first one's last check (no waiting note after the sign-in) to "request_mcp_server waits on the card and sign in continues the run". Start "stop ends a run that waits on the card" with `requestThenEcho`. Remove `searchThenEcho` and the `request` argument of `startWaitingOnSrv`.
 - [x] 2.2 In `apps/desktop/tests/unit/mcp-thread-cards.spec.ts`, replace each `holdForUse` with `holdForRequest` and the server's name. Where a test compares the answer, expect the request's text.
 - [x] 2.3 In `apps/desktop/tests/core/phone-mcp-sign-in.spec.ts`, script the model to call `request_mcp_server` for "srv", then `tool_search` with "echo", then `mcp__srv__echo`.
-- [ ] 2.4 In `apps/desktop/tests/production/ios-app.spec.ts`, script "the simulator app continues a helper's run without an MCP server" to call `request_mcp_server` for "srv" in place of `tool_search`. Run that test once: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app continues a helper's run without an MCP server"`.
+- [x] 2.4 In `apps/desktop/tests/production/ios-app.spec.ts`, script "the simulator app continues a helper's run without an MCP server" to call `request_mcp_server` for "srv" in place of `tool_search`. Run that test once: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app continues a helper's run without an MCP server"`.
 
 ## 3. The eval
 
 - [x] 3.1 Write `apps/desktop/tests/unit/mcp-request-eval.spec.ts` with "the verdict fails missed and stray requests and never passes runs that did not happen" from its scenario. See it fail. Write `apps/desktop/scripts/mcp-request-eval/verdict.ts` (Decision 3).
-- [ ] 3.2 Write `run.mts` and the script `eval:mcp-request` (Decision 3). Try it with one model and one task first. Then run the whole eval once. If it exits 2 because of a usage limit, report it to the lead and stop. If it exits 1, report the failing runs before changing any wording.
+- [x] 3.2 Write `run.mts` and the script `eval:mcp-request` (Decision 3). Try it with one model and one task first. Then run the whole eval once. If it exits 2 because of a usage limit, report it to the lead and stop. If it exits 1, report the failing runs before changing any wording.
 - [x] 3.3 Add one line on the command to `apps/desktop/tests/AGENTS.md`: when to run it (after a change to the note, the tool description or the servers' descriptions), that it uses real accounts, and that CI does not run it.
 
 ## 4. Finish
 
-- [ ] 4.1 Search `apps`, `packages` and `docs` for `callNamesServer`, `holdForUse`, `mcpUse.wait`, `McpUseRequest` and `McpUseAnswer`: none is left. Run `pnpm check` and the scenario checks. Commit and push.
+- [x] 4.1 Search `apps`, `packages` and `docs` for `callNamesServer`, `holdForUse`, `mcpUse.wait`, `McpUseRequest` and `McpUseAnswer`: none is left. Run `pnpm check` and the scenario checks. Commit and push.
 
 ## Scenario checks
 
