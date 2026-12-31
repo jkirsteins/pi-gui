@@ -4,7 +4,7 @@ title: The host runs on a server with no screen, and the desktop runs the same h
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:12:52Z'
-updated_date: '2026-12-31T10:25:36Z'
+updated_date: '2026-12-31T14:48:35Z'
 labels:
   - server
   - architecture
@@ -41,3 +41,18 @@ Read the confirmed decisions in TASK-563 before starting.
 - [ ] #4 The host stores its secrets (phone keys, API keys) without a keychain prompt, and only the user that runs the host can read them
 - [ ] #5 Focused tests cover the headless start and the shared host, and docs/architecture.md describes the host and what the desktop and the server each add to it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Answer from TASK-442.1, 2026-12-31 (doc-5, sections 8 and 12): build one shared TypeScript host now; pieces move to Rust later through TASK-442, only where a measurement shows a gain. This task owns the host work and comes before TASK-442.
+
+Suggested split (6 to 8 pull requests, estimated 1.5 to 4 days elapsed; 2 to 5 with the phone bridge on Linux and packaging):
+0. Find the cause of TASK-566 (lost first message in headless runs on macOS).
+1. A host package that imports no Electron, with a HostPlatform interface for starting processes, storing secrets, reading image sizes, opening links and finding folders. Mostly file moves; needs a short pause in other host changes.
+2. Split main.ts into host and desktop shell; in parallel, the Node version of HostPlatform.
+3. Headless start command with focused tests (send, stream, Stop, restart) on Linux and macOS; phone bridge on Linux in parallel.
+4. Two to three days of desktop use on the shared host.
+
+Proven by a spike: the store ran under plain Node on macOS and Linux arm64, started real pi runtimes and streamed; Stop worked. Not run headless: orchestration, workflows, scheduled tasks, the MCP process, the phone bridge.
+<!-- SECTION:NOTES:END -->
