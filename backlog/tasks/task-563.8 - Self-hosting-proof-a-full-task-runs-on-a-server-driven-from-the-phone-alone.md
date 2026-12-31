@@ -4,6 +4,7 @@ title: 'Self-hosting proof: a full task runs on a server, driven from the phone 
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:13:33Z'
+updated_date: '2026-12-31T10:25:49Z'
 labels:
   - server
   - remote
@@ -14,6 +15,7 @@ dependencies:
   - TASK-563.5
   - TASK-563.6
   - TASK-563.7
+  - TASK-563.9
 parent_task_id: TASK-563
 priority: medium
 type: task
@@ -32,7 +34,7 @@ Needs every other subtask of TASK-563.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A real task, from discuss to merged pull request, ran on a Linux server with every user action taken on the phone, while the user's Mac was off or asleep
+- [ ] #1 A fresh Linux server was installed and paired in its terminal, its setup was finished on the phone, and a real task ran from discuss to merged pull request with every user action taken on the phone, while the user's Mac was off or asleep
 - [ ] #2 A lifecycle task ran the same way on a Mac server with no desktop app window open
 - [ ] #3 After a reboot of each server, the host came back by itself and the phone reconnected without pairing again
 - [ ] #4 Every gap found during the proof is fixed or filed as a backlog task
