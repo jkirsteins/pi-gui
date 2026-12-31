@@ -9,7 +9,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { marked } from "marked";
@@ -1289,15 +1288,14 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
       'has a check command on its "Check:" line that could actually fail if the behaviour were wrong.',
     ),
   );
-  const root = new URL("../", import.meta.url);
-  const walk = (folder: URL): string[] =>
-    readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory()
-        ? walk(new URL(`${entry.name}/`, folder))
-        : [fileURLToPath(new URL(entry.name, folder))],
+  const prompts = new URL("../prompts/", import.meta.url);
+  for (const file of readdirSync(prompts))
+    assert.ok(
+      !readFileSync(new URL(file, prompts), "utf8").includes("Verified by"),
+      `${file} mentions Verified by`,
     );
-  for (const file of [...walk(new URL("prompts/", root)), ...walk(new URL("src/", root))])
-    assert.ok(!readFileSync(file, "utf8").includes("Verified by"), `${file} mentions Verified by`);
+  for (const kind of ["design", "scope", "amendment"] as const)
+    assert.ok(!buildGatePrompt(kind, []).includes("Verified by"), `${kind} mentions Verified by`);
 });
 
 test("the implementer takes screenshots of visible work and reports them", () => {

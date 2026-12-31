@@ -86,6 +86,10 @@ All paths below are under `plugins/lifecycle/`. Write the tests of each section 
 
 - The writing rules in the designer's instructions: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer writes a minimum viable contract in simplified technical English"`
 
+#### The prompts and checklists put scenario checks in tasks.md
+
+- Rule 2, the role lines and the checklists name the mapping: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the prompts and gate checklists put scenario checks in tasks.md and none mentions Verified by"`
+
 ## Review fix round 1
 
 No scenario, check command or requirement changes.
@@ -104,3 +108,91 @@ No scenario, check command or requirement changes.
   4. Run `node_modules/.bin/prettier --write plugins/lifecycle/src/design-changes.ts` at the repository root.
   5. Run `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "the design check judges only new and reworded scenarios"`. It must pass. Then run `pnpm test` in `plugins/lifecycle`. All tests must pass.
   6. Commit the fix, the test and this section together, and push.
+
+## Review fix round 2
+
+Contract change: the `role-instructions` scenario "Rule 2, the role lines and the checklists name the mapping" is reworded. Its check command stays the same. The spec, `proposal.md`, `design.md` and the `## Scenario checks` section are already edited.
+
+- [x] R2.1 Accepted, blocking rule 1 (a run reproduces it): `LABELLED_COMMAND` in `newScenariosFile` drops every step that is a bold label and a code span. A change to such a step, for example an exact response body, is then not listed as reworded. The fix recognises a check exactly: the check that `specOutline` adds is only ever the last line of a scenario of the change, and the old check line has the label "Verified by". Every other line counts. Do these steps in order:
+  1. Test: `plugins/lifecycle/test/lifecycle-rework.test.ts`, "the design check judges only new and reworded scenarios".
+     - In the main spec `openspec/specs/greeting/spec.md`, add these lines after the scenario "Leaving":
+
+       ```ts
+       scenario("Reply", "- **WHEN** Ann asks\n- **Body:** `hello`"),
+       scenario("Receipt", "- **WHEN** Ann pays\n- **Check:** `paid`"),
+       ```
+
+     - In the change's spec, add these lines after the scenario "Leaving":
+
+       ```ts
+       scenario("Reply", "- **WHEN** Ann asks\n- **Body:** `hello 42`"),
+       scenario("Receipt", "- **WHEN** Ann pays\n- **Check:** `paid 42`"),
+       ```
+
+     - Replace the last three assertions, on "Leaving", "Returning" and "Known user", with:
+
+       ```ts
+       assert.deepEqual(
+         [...list.matchAll(/scenario "(.+)"$/gm)].map((match) => match[1]),
+         ["Leaving", "Reply", "Receipt", "Returning"],
+       );
+       ```
+
+     - Run the test. It must fail, because "Reply" and "Receipt" are missing from the list.
+  2. Fix: `plugins/lifecycle/src/design-changes.ts`. Remove `LABELLED_COMMAND` with its comment, and the whole function `newScenariosFile` with its comment. Put this in their place. Do not change `CHECK_LINE`, `checkLines` or `sameText`.
+
+     ```ts
+     /** The check line that scenarios held before checks moved to tasks.md. Main specs can still have it. */
+     const OLD_CHECK_LINE = /^\s*- \*\*Verified by:\*\* `.+`\s*$/;
+     const scenarioKey = (title: string, lines: string[]) =>
+       squash([title, ...lines.filter((line) => !OLD_CHECK_LINE.test(line))].join("\n"));
+
+     /** The design check judges only these; a MODIFIED requirement also repeats its old scenarios. */
+     export function newScenariosFile(root: string, changeFolder: string): GateFile {
+       const known = new Set(
+         specOutline(join(root, "openspec")).groups.flatMap((group) =>
+           group.items.flatMap((item) =>
+             item.details.map((detail) => scenarioKey(detail.title, detail.markdown.split("\n"))),
+           ),
+         ),
+       );
+       const listed = specOutline(changeFolder).groups.flatMap((group) =>
+         group.items
+           .filter((item) => item.badge !== "Removed")
+           .flatMap((item) =>
+             item.details
+               .filter((detail) => {
+                 const lines = detail.markdown.split("\n");
+                 // specOutline ends a scenario with the check from tasks.md; that line is not spec text.
+                 if (CHECK_LINE.test(lines[lines.length - 1]!)) lines.pop();
+                 return !known.has(scenarioKey(detail.title, lines));
+               })
+               .map(
+                 (detail) =>
+                   `- specs/${group.title}/spec.md, requirement "${item.title}", scenario "${detail.title}"`,
+               ),
+           ),
+       );
+       return {
+         path: "new-scenarios.md",
+         content: `The scenarios that are new or reworded in this change. Every other scenario is old text that the change carries along.\n\n${listed.join("\n") || "(none)"}`,
+       };
+     }
+     ```
+
+  3. Test: `plugins/lifecycle/test/prompts.test.ts`, "the prompts and gate checklists put scenario checks in tasks.md and none mentions Verified by". Keep its name. Replace everything from `const root = new URL("../", import.meta.url);` to the end of the test body with the code below. Then remove the import of `fileURLToPath`, which nothing else uses.
+
+     ```ts
+       const prompts = new URL("../prompts/", import.meta.url);
+       for (const file of readdirSync(prompts))
+         assert.ok(
+           !readFileSync(new URL(file, prompts), "utf8").includes("Verified by"),
+           `${file} mentions Verified by`,
+         );
+       for (const kind of ["design", "scope", "amendment"] as const)
+         assert.ok(!buildGatePrompt(kind, []).includes("Verified by"), `${kind} mentions Verified by`);
+     ```
+
+  4. Run `node_modules/.bin/prettier --write` at the repository root on the three files.
+  5. Run `pnpm test` in `plugins/lifecycle`, then `env -u PI_GUI_PROCESS_ROLE pnpm check` at the repository root. Both must pass.
+  6. Commit the code, the tests and all edits under `openspec/changes/concise-behaviour-specs/` together, and push.

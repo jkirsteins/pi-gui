@@ -24,6 +24,7 @@ Plain code compares the scenarios of the change with the scenarios of the main s
 
 - A scenario counts as old when any main spec holds a scenario with the same name and the same text. Whitespace is ignored. This also covers a requirement that was renamed or moved to another capability.
 - A reworded scenario counts as new as a whole. A designer who touches a test-like scenario rewrites it.
+- A check is not scenario text. The comparison leaves out the check that `specOutline` adds as the last line of a mapped scenario, and the old `Verified by` line that main specs can still hold. It recognises the old line by its label. It keeps every other line, because a pattern for "a label and a command" also hides real steps.
 - Scenarios of removed requirements are not listed.
 - `specOutline` already parses both the main specs and the change, so no new parser is needed.
 

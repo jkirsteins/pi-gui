@@ -8,6 +8,7 @@ People and agents read a project's specs to learn what the product does. Specs w
 - The independent design check fails a new or reworded scenario that reads as a test description. It also fails a regression scenario that stands in for an amended rule. The failure names the scenario and the reason.
 - The independent amendment check asks the same about scenarios that an amendment adds or changes.
 - The design check gets a list of the scenarios that are new or reworded, so old text that a change carries along does not fail.
+- The plugin's code may name the old `Verified by` check line, so that it can ignore that line when it compares scenarios. Prompts and checklists still may not mention it.
 
 ## Not in this change
 

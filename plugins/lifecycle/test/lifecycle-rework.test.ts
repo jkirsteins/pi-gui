@@ -339,10 +339,14 @@ test("the design check judges only new and reworded scenarios", async () => {
     "openspec/specs/greeting/spec.md": `## Requirements\n\n${requirement(
       scenario("Known user", "- **WHEN** Ann opens the app\n- **THEN** it says hello"),
       scenario("Leaving", "- **WHEN** Ann leaves\n- **THEN** it says bye"),
+      scenario("Reply", "- **WHEN** Ann asks\n- **Body:** `hello`"),
+      scenario("Receipt", "- **WHEN** Ann pays\n- **Check:** `paid`"),
     )}`,
     "openspec/changes/greeting/specs/greeting/spec.md": `## MODIFIED Requirements\n\n${requirement(
       scenario("Known user", "- **WHEN** Ann  opens\n  the app\n- **THEN** it says hello"),
       scenario("Leaving", "- **WHEN** Ann leaves\n- **THEN** it says goodbye"),
+      scenario("Reply", "- **WHEN** Ann asks\n- **Body:** `hello 42`"),
+      scenario("Receipt", "- **WHEN** Ann pays\n- **Check:** `paid 42`"),
       scenario("Returning", "- **WHEN** Ann returns\n- **THEN** it says welcome"),
     )}`,
   });
@@ -350,7 +354,8 @@ test("the design check judges only new and reworded scenarios", async () => {
   const prompt = h.prompts.find((p) => p.includes("=== new-scenarios.md ==="));
   assert.ok(prompt, "no design prompt holds new-scenarios.md");
   const list = prompt.slice(prompt.indexOf("=== new-scenarios.md ==="));
-  assert.ok(list.includes("Leaving"));
-  assert.ok(list.includes("Returning"));
-  assert.ok(!list.includes("Known user"));
+  assert.deepEqual(
+    [...list.matchAll(/scenario "(.+)"$/gm)].map((match) => match[1]),
+    ["Leaving", "Reply", "Receipt", "Returning"],
+  );
 });
