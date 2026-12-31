@@ -8,6 +8,8 @@ export interface TrackedWorktree {
   readonly projectPath: string;
   readonly owner: { readonly workspaceId: string; readonly sessionId: string };
   readonly createdAt: string;
+  /** The worktree and its scratch folder were marked, while empty, to keep a running total. */
+  readonly totalsKept?: true;
   readonly retiredAt?: string;
   readonly removedAt?: string;
 }
@@ -71,6 +73,11 @@ export class WorktreeTracker {
         .filter((entry) => entry.retiredAt !== undefined)
         .map((entry) => [entry.path, entry.projectPath] as const),
     );
+  }
+
+  /** The worktrees whose owner is not archived. */
+  live(): readonly TrackedWorktree[] {
+    return this.worktrees.filter((entry) => entry.retiredAt === undefined);
   }
 
   async record(entry: Omit<TrackedWorktree, "createdAt">): Promise<void> {

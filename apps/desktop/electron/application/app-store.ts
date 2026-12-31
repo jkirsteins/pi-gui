@@ -314,6 +314,15 @@ import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-ow
 import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { TASK_PROGRESS_EXEC_TIMEOUT_MS, TaskProgressOwner } from "../workflows/task-progress-owner";
+import { TaskStorageOwner } from "../platform/worktrees/task-storage-owner";
+import { readFolderTotal } from "../platform/worktrees/folder-totals";
+import { scratchDirOf } from "../../../../plugins/lifecycle/src/scratch";
+import { formatDiskSize, HEAVY_TASK_BYTES } from "../../contracts/disk-size";
+import {
+  EMPTY_TASK_STORAGE,
+  taskStorageView,
+  type TaskStorageView,
+} from "../../contracts/task-storage";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { runGh } from "../merge-queue/gh-runner";
@@ -602,6 +611,8 @@ export class DesktopAppStore {
   private workflowTimer: NodeJS.Timeout | undefined;
   private progressTimer: NodeJS.Timeout | undefined;
   private readonly taskProgress: TaskProgressOwner;
+  private readonly taskStorage: TaskStorageOwner;
+  private taskStorageList: TaskStorageView = EMPTY_TASK_STORAGE;
   private readonly attachmentStore: AttachmentStore;
   private readonly uiStatePersistence: UiStatePersistence;
   private readonly workspaceIcons: WorkspaceIconOwner;
@@ -700,6 +711,22 @@ export class DesktopAppStore {
         this.emit();
       },
       warn: (message, error) => console.error(`[app-store] ${message}`, error),
+      heavy: (path) => {
+        const bytes = this.taskStorage.bytesFor(path);
+        return bytes !== undefined && bytes >= HEAVY_TASK_BYTES ? formatDiskSize(bytes) : undefined;
+      },
+    });
+    this.taskStorage = new TaskStorageOwner({
+      tasks: () =>
+        this.worktreeTracker
+          .live()
+          .filter((entry) => entry.totalsKept)
+          .map(({ path }) => {
+            const scratch = scratchDirOf(path);
+            return { path, folders: scratch ? [path, scratch] : [path] };
+          }),
+      read: (folder) => readFolderTotal(folder),
+      changed: () => this.updateTaskStorageList(),
     });
     this.providerApiKeys = options.providerApiKeys;
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
@@ -1187,7 +1214,11 @@ export class DesktopAppStore {
       handOverThreadStart: (id, ref) => this.handOverThreadStart(id, ref),
       showThreadStart: (id) => this.showThreadStart(id),
       ensureSessionSubscription: (ref) => this.ensureSessionSubscription(ref),
-      recordWorktree: (entry) => this.worktreeTracker.record(entry),
+      recordWorktree: (entry) =>
+        this.worktreeTracker.record({
+          ...entry,
+          ...(this.worktreeManager.keepsTotals(entry.path) ? { totalsKept: true as const } : {}),
+        }),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       runSlowStep: (lane, work) => this.runSlowStep(lane, work),
@@ -2706,14 +2737,24 @@ export class DesktopAppStore {
     return this.workflowOwner.tick();
   }
 
-  tickTaskProgress(): Promise<void> {
+  async tickTaskProgress(): Promise<void> {
+    await this.tickTaskStorage();
     return this.taskProgress.refresh();
   }
 
+  /** Reads the sizes, then rebuilds the list: a title or the set of tasks may have changed too. */
+  private async tickTaskStorage(): Promise<void> {
+    await this.taskStorage.tick();
+    this.updateTaskStorageList();
+  }
+
   private tickTaskProgressInBackground(): void {
-    this.taskProgress.tick().catch((error: unknown) => {
-      console.error("[app-store] tickTaskProgress failed", error);
-    });
+    // Sizes first: the progress pass puts a heavy task's size on its row.
+    this.tickTaskStorage()
+      .then(() => this.taskProgress.tick())
+      .catch((error: unknown) => {
+        console.error("[app-store] tickTaskProgress failed", error);
+      });
   }
 
   private taskProgressLeads(): { key: string; path: string }[] {
@@ -2732,6 +2773,10 @@ export class DesktopAppStore {
       for (const node of record.nodes)
         if (node.status === "running" && node.lead)
           leads.set(sessionKey(node.lead), node.lead.path);
+    // The owner of a worktree with a known size, so that a heavy task shows it at any stage.
+    for (const entry of this.worktreeTracker.live())
+      if (entry.totalsKept && !leads.has(sessionKey(entry.owner)))
+        leads.set(sessionKey(entry.owner), entry.path);
     return [...leads].map(([key, path]) => ({ key, path }));
   }
 
@@ -7463,19 +7508,21 @@ export class DesktopAppStore {
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
-    this.state = this.withStalled(
-      this.withTaskProgress(
-        this.withThreadActivity(
-          this.withThreadPause(
-            this.withTurnWait(
-              this.withDiskSpace(
-                this.withArchivePending(
-                  this.withPhoneAccess(
-                    this.withRuntimeStatus(
-                      this.withTaskStateRevisions({
-                        ...this.state,
-                        revision: this.publishRevision,
-                      }),
+    this.state = this.withTaskStorage(
+      this.withStalled(
+        this.withTaskProgress(
+          this.withThreadActivity(
+            this.withThreadPause(
+              this.withTurnWait(
+                this.withDiskSpace(
+                  this.withArchivePending(
+                    this.withPhoneAccess(
+                      this.withRuntimeStatus(
+                        this.withTaskStateRevisions({
+                          ...this.state,
+                          revision: this.publishRevision,
+                        }),
+                      ),
                     ),
                   ),
                 ),
@@ -7666,6 +7713,35 @@ export class DesktopAppStore {
       return { ...workspace, sessions };
     });
     return changed ? { ...input, workspaces } : input;
+  }
+
+  /** Puts the storage list on the state. The list is built once per pass, never per publish. */
+  private withTaskStorage(input: DesktopAppState): DesktopAppState {
+    return input.taskStorage === this.taskStorageList
+      ? input
+      : { ...input, taskStorage: this.taskStorageList };
+  }
+
+  /** Builds the storage list for Settings and publishes it when it changed. */
+  private updateTaskStorageList(): void {
+    const workspaces = new Map(this.state.workspaces.map((entry) => [entry.id, entry] as const));
+    const titleOf = (owner: SessionRef) =>
+      workspaces.get(owner.workspaceId)?.sessions.find((entry) => entry.id === owner.sessionId)
+        ?.title;
+    const list = taskStorageView(
+      this.worktreeTracker.live().map((entry) => {
+        const title = titleOf(entry.owner);
+        return {
+          path: entry.path,
+          title: title === undefined ? basename(entry.path) : splitStageTitle(title).title,
+          project: basename(entry.projectPath),
+          bytes: entry.totalsKept ? this.taskStorage.bytesFor(entry.path) : undefined,
+        };
+      }),
+    );
+    if (JSON.stringify(list) === JSON.stringify(this.taskStorageList)) return;
+    this.taskStorageList = list;
+    this.emit();
   }
 
   /** Projects each lead's task progress onto its record; rows that did not change keep their identity. */
