@@ -177,6 +177,16 @@ async function send(window: Page, text: string): Promise<void> {
   await window.getByTestId("send").click();
 }
 
+/**
+ * With an empty composer, Send reads "Send message" only once the window shows the thread idle.
+ * A reply shows, and a message is saved, while the run that did so is still ending.
+ */
+async function expectIdle(window: Page): Promise<void> {
+  await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Send message", {
+    timeout: 30_000,
+  });
+}
+
 function reply(window: Page, text: string) {
   return window.locator(".timeline-item--assistant .message__content").filter({ hasText: text });
 }
@@ -723,6 +733,7 @@ test("a message pi accepted but did not save becomes a failed message", async ()
     const rows = (text: string) => rig.window.locator(".timeline-item--user", { hasText: text });
     const failedStatus = rig.window.getByTestId("send-status");
 
+    await expectIdle(rig.window);
     await send(rig.window, "die after accept");
     await expect(failedStatus).toContainText("Failed to send", { timeout: 30_000 });
     await expect(failedStatus).toContainText("The pi runtime process exited");
@@ -735,6 +746,8 @@ test("a message pi accepted but did not save becomes a failed message", async ()
     await expect(failedStatus).toHaveCount(0, { timeout: 30_000 });
     await expect(rows("die after accept")).toHaveCount(1);
     await expect.poll(() => savedCount(rig, "die after accept")).toBe(1);
+    await expect(reply(rig.window, "Thread title")).toBeVisible({ timeout: 30_000 });
+    await expectIdle(rig.window);
 
     await writeFile(switchFile, "");
     const go = rig.file("reply-go");
