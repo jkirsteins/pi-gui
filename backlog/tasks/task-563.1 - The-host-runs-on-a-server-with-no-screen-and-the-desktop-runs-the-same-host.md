@@ -4,6 +4,7 @@ title: The host runs on a server with no screen, and the desktop runs the same h
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:12:52Z'
+updated_date: '2026-12-31T10:25:36Z'
 labels:
   - server
   - architecture
@@ -26,6 +27,8 @@ Why: today the code that runs threads and workers (the host) is Electron main, s
 How the host is built (language, process layout, what stays in Node) follows the recommendation of TASK-442.1, which the user chose to run first. The two ways weighed with the user on 2026-12-31: one shared host in TypeScript now, moved to Rust later through epic TASK-442; or a new Rust host now, with the desktop moving onto it once it does everything the TypeScript host does. If the recommended way is large, split this task into several subtasks under TASK-563 before building, and agree with epic TASK-442 which epic owns the host work, so it is not built twice.
 
 Context on 2026-12-31: apps/desktop/electron held about 62,000 non-test lines of TypeScript, about 50,000 of them host logic. 25 non-test files there imported Electron: windows, IPC, dialogs, notifications, the keychain (safeStorage), image decoding (nativeImage) and the process spawners for pi runtimes, the MCP hub and the phone bridge. pi runs in separate runtime processes over a versioned protocol (packages/pi-sdk-driver/src/process).
+
+The server's setup runs in its terminal (TASK-563.3) and on the paired phone (TASK-563.9), with the steps of the desktop's first-run setup (TASK-470.7). Today the setup decision of TASK-470.7 is made in Electron main and saved in ui-state.json.
 
 Read the confirmed decisions in TASK-563 before starting.
 <!-- SECTION:DESCRIPTION:END -->

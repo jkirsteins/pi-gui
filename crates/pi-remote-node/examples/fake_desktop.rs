@@ -244,6 +244,8 @@ impl Desktop {
             } else if t.id == "idle-3" {
                 t.pause = Some(ThreadPause::PausedDisk);
                 t.pause_action = Some(PauseAction::ResumeAnyway);
+            } else if t.id == "idle-4" {
+                t.disk_size = Some("38 GB".into());
             }
         }
         threads.push(thread("beta-1", "beta", "Beta thread"));

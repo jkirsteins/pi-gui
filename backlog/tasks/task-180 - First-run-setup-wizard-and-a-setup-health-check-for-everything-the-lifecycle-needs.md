@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T22:49:54Z'
-updated_date: '2026-12-24T07:13:39Z'
+updated_date: '2026-12-31T10:26:21Z'
 labels:
   - onboarding
   - settings
@@ -21,6 +21,9 @@ references:
   - apps/desktop/src/features/settings/model-onboarding.ts
   - apps/desktop/electron/mcp/mcp-status-owner.ts
   - openspec/changes/archive/2026-12-06-mcp-sign-in-ui/design.md
+  - >-
+    backlog/tasks/task-563 -
+    Epic-a-headless-server-runs-your-threads-and-workers-and-you-control-it-from-the-phone.md
 priority: medium
 type: feature
 ordinal: 178000
@@ -72,6 +75,14 @@ created: 2026-12-24T07:13:39Z
 ---
 
 2026-12-24: provider sign-in, default billing type, model and effort now come from TASK-470.7 (onboarding in epic TASK-470). This wizard should reuse that step for Anthropic and OpenAI and drop the claude CLI check (the bridge is retired in TASK-470.11).
+
+---
+
+created: 2026-12-31T10:26:21Z
+
+---
+
+2026-12-31: epic TASK-563 (a headless server runs your threads and workers, and you control it from the phone) offers the app's first-run setup in a server's terminal (TASK-563.3) and on the paired phone (TASK-563.9). The user's words: "Also consider that setup can happen via cli or a paired phone. I assume setup is provider login etc. So we could pair phone and finish connecting there." Once this wizard and health check exist, a server's setup offers their items too.
 
 ---
 <!-- COMMENTS:END -->

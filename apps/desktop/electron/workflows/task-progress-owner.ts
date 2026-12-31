@@ -26,7 +26,8 @@ const sameView = (a: TaskProgressView | undefined, b: TaskProgressView | undefin
   a?.line === b?.line &&
   a?.short === b?.short &&
   a?.stageShort === b?.stageShort &&
-  a?.loop === b?.loop;
+  a?.loop === b?.loop &&
+  a?.disk === b?.disk;
 
 /** Computes each lead thread's progress from its task facts. It never runs a check. */
 export class TaskProgressOwner {
@@ -66,7 +67,8 @@ export class TaskProgressOwner {
         const state = readState(lead.path);
         if (!state || state.stage === "discuss" || state.stage === "done") {
           // A task without progress still shows a size worth knowing.
-          if (size) next.set(lead.key, { line: `Disk ${size}`, short: size, stageShort: size });
+          if (size)
+            next.set(lead.key, { line: `Disk ${size}`, short: size, stageShort: size, disk: size });
           continue;
         }
         const facts = await readProgressFacts(lead.path, state, this.exec);
@@ -79,6 +81,7 @@ export class TaskProgressOwner {
           short: sized(progressShort(state, facts, now, false)),
           stageShort: sized(progressShort(state, facts, now, true)),
           ...(loop ? { loop } : {}),
+          ...(size ? { disk: size } : {}),
         });
       } catch (error) {
         this.deps.warn(`task progress failed for ${lead.path}`, error);
