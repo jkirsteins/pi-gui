@@ -272,9 +272,10 @@ final class FakeDesktopTests: XCTestCase {
         XCTAssertFalse(app.buttons["composer-thinking"].exists, "the effort is no menu")
         app.element("pill-plain-worker").tap()
         XCTAssertTrue(model.waitForNonExistence(timeout: 10), "no model chip")
-        XCTAssertTrue(notice.exists)
         XCTAssertFalse(app.element("composer-model").exists)
         XCTAssertFalse(app.element("composer-thinking").exists, "no effort chip")
+        let below = app.staticTexts.allElementsBoundByIndex.filter { $0.frame.minY >= notice.frame.maxY }
+        XCTAssertEqual(below.map(\.label).filter { $0 != "Chat with Lead" }, [], "no placeholder")
 
         app.buttons["chat-with-lead"].tap()
         XCTAssertTrue(app.buttons["composer-model"].waitForExistence(timeout: 10), "the lead's model is a menu")
