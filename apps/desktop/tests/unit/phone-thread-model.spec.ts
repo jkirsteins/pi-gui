@@ -319,3 +319,54 @@ test("the phone gets one named entry per model", async () => {
     billing: "plan",
   });
 });
+
+test("a failed model load still gets an answer, and loaded models are not loaded again", async () => {
+  const fake = fakeHost({ ...stateOf(), runtimeByWorkspace: {} });
+  const loads: string[] = [];
+  const view = new PhoneView({
+    ...fake.host,
+    loadModels: async (workspaceId) => {
+      loads.push(workspaceId);
+      throw new Error("load failed");
+    },
+  });
+  const ask = () => {
+    view.receive({ type: "thread_model_options_request", content: { thread: "W1:s1" } });
+    view.receive({ type: "new_thread_options_request", content: { project: "W0" } } as never);
+  };
+  const answers = () =>
+    fake.sent.map((entry) => entry.message) as Extract<Message, { type: "thread_model_options" }>[];
+  // Where each answer goes; the phone drops one that names another thread or project.
+  const destinations = (from: number) =>
+    fake.sent
+      .slice(from)
+      .map(({ message }) =>
+        message.type === "thread_model_options"
+          ? [message.type, message.content.thread]
+          : message.type === "new_thread_options"
+            ? [message.type, message.content.project]
+            : [message.type],
+      )
+      .sort();
+  const asked = [
+    ["new_thread_options", "W0"],
+    ["thread_model_options", "W1:s1"],
+  ];
+  ask();
+  await expect.poll(() => answers().length).toBe(2);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(loads).toEqual(["W1", "W0"]);
+  expect(destinations(0)).toEqual(asked);
+  for (const answer of answers()) {
+    expect(answer.content.models ?? []).toEqual([]);
+    expect(answer.content.thinking_levels).toEqual(THINKING_OPTIONS.map((option) => option.value));
+  }
+
+  fake.setState(stateOf());
+  ask();
+  await expect.poll(() => answers().length).toBe(4);
+  expect(destinations(2)).toEqual(asked);
+  for (const answer of answers().slice(2)) expect(answer.content.models?.length).toBeGreaterThan(0);
+  expect(loads).toEqual(["W1", "W0"]);
+  view.dispose();
+});

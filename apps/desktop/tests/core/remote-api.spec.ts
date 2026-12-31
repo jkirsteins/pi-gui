@@ -1,4 +1,4 @@
-import { rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { RuntimeClient } from "@pi-gui/pi-sdk-driver";
@@ -69,6 +69,7 @@ async function launchPhoneApp(options: {
   seed?: (agentDir: string, workspacePath: string) => Promise<void>;
   userDataDir?: string;
   workspacePath?: string;
+  extraWorkspaces?: readonly string[];
   envOverrides?: Readonly<Record<string, string | undefined>>;
 }) {
   const relay = await startLocalRelay();
@@ -79,6 +80,7 @@ async function launchPhoneApp(options: {
     workspacePath,
     userDataDir,
     reply: options.reply ?? (() => ({ text: "Scripted reply" })),
+    ...(options.extraWorkspaces ? { extraWorkspaces: options.extraWorkspaces } : {}),
     ...(options.envOverrides ? { envOverrides: options.envOverrides } : {}),
     ...(options.seed ? { seed: (agentDir) => options.seed!(agentDir, workspacePath) } : {}),
   });
@@ -1349,6 +1351,104 @@ test("A phone with the thread open drops the old branch", async () => {
     // A later read of the session file must not bring the old branch back.
     await window.waitForTimeout(1_000);
     expect(copy()).toEqual(["one", "answer to one"]);
+  } finally {
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+test("the phone lists and picks models of projects the desktop has not opened", async () => {
+  test.setTimeout(180_000);
+  const second = await makeWorkspace("remote-api-models-b");
+  const third = await makeWorkspace("remote-api-models-c");
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-models-a",
+    extraWorkspaces: [second, third],
+    seed: async (agentDir) => {
+      const modelsPath = join(agentDir, "models.json");
+      const models = JSON.parse(await readFile(modelsPath, "utf8")) as {
+        providers: { "scripted-test": { models: { id: string }[] } };
+      };
+      const scripted = models.providers["scripted-test"];
+      scripted.models.push({ ...scripted.models[0], id: "scripted-two" });
+      await writeFile(modelsPath, JSON.stringify(models));
+      const settingsPath = join(agentDir, "settings.json");
+      const settings = JSON.parse(await readFile(settingsPath, "utf8")) as {
+        enabledModels: string[];
+      };
+      settings.enabledModels.push("scripted-test/scripted-two");
+      await writeFile(settingsPath, JSON.stringify(settings));
+      await seedLongSessionFixture(agentDir, second, {
+        title: "In B",
+        pairs: 1,
+        replayable: { provider: "scripted-test", model: "scripted" },
+      });
+    },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const shown = await getDesktopState(window);
+    const workspaceNamed = (name: string) =>
+      shown.workspaces.find((workspace) => workspace.path.includes(name))!;
+    const b = workspaceNamed("remote-api-models-b");
+    const c = workspaceNamed("remote-api-models-c");
+    const bThread = `${b.id}:${b.sessions[0]!.id}`;
+    expect(shown.runtimeByWorkspace[b.id]).toBeUndefined();
+    expect(shown.runtimeByWorkspace[c.id]).toBeUndefined();
+
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+
+    phone.send({ type: "thread_model_options_request", content: { thread: bThread } });
+    const threadOptions = (await phone.next(
+      (message) => message.type === "thread_model_options",
+    )) as Extract<Message, { type: "thread_model_options" }>;
+    phone.send({ type: "new_thread_options_request", content: { project: c.id } });
+    const newOptions = (await phone.next(
+      (message) => message.type === "new_thread_options",
+    )) as Extract<Message, { type: "new_thread_options" }>;
+    for (const options of [threadOptions, newOptions]) {
+      expect(options.content.models?.map((model) => model.model).sort()).toEqual([
+        "scripted",
+        "scripted-two",
+      ]);
+    }
+
+    phone.send(
+      sendCommand("m1", bThread, {
+        type: "set_model",
+        content: { provider: "scripted-test", model: "scripted-two" },
+      }),
+    );
+    expect((await resultOf(phone, "m1")).content).toEqual({ id: "m1", ok: true });
+    phone.send({
+      type: "start_thread",
+      content: {
+        id: "s1",
+        project: c.id,
+        environment: "local",
+        kind: "spec",
+        text: "start in C",
+        model: { provider: "scripted-test", model: "scripted-two" },
+      },
+    } as Message);
+    const started = await phone.next(
+      (message) => message.type === "command_result" && message.content.id === "s1",
+    );
+    expect(started).toMatchObject({ content: { id: "s1", ok: true } });
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.workspaces.find((workspace) => workspace.id === b.id)!.sessions[0]!.config
+          ?.modelId;
+      })
+      .toBe("scripted-two");
+    const after = await getDesktopState(window);
+    expect(after.selectedWorkspaceId).toBe(shown.selectedWorkspaceId);
+    expect(after.selectedSessionId).toBe(shown.selectedSessionId);
+    await expect(window.locator(".chat-header__title")).toHaveText("Alpha");
   } finally {
     await phone?.close();
     await rig.close();
