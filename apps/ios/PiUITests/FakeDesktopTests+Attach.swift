@@ -1,5 +1,9 @@
 import XCTest
 
+// For every wait on Apple's picker processes. iOS can take long to start one: on a Mac with a load of 400 to
+// 900 the first photo took 73 s and a picker up to 31 s. A passing run does not wait longer for the higher limit.
+private let pickerTimeout: TimeInterval = 120
+
 extension FakeDesktopTests {
     func testARecentPhotoAttachesToANewThread() throws {
         let app = try launchOnline()
@@ -15,7 +19,7 @@ extension FakeDesktopTests {
         XCTAssertLessThanOrEqual(photo.frame.maxY, library.frame.minY, "the photo is above Photo Library")
         XCTAssertLessThanOrEqual(library.frame.maxY, file.frame.minY, "Photo Library is above Choose File")
         photo.tap()
-        XCTAssertTrue(library.waitForNonExistence(timeout: 10), "the panel closes")
+        XCTAssertTrue(library.waitForNonExistence(timeout: pickerTimeout), "the panel closes")
         waitForImageAttachments(app, 1)
         assertNoPermissionQuestion()
     }
@@ -30,7 +34,8 @@ extension FakeDesktopTests {
         for count in 1...2 {
             app.buttons["composer-attach"].tap()
             firstRecentPhoto(app).tap()
-            XCTAssertTrue(app.buttons["Photo Library"].waitForNonExistence(timeout: 10), "the panel closes")
+            let library = app.buttons["Photo Library"]
+            XCTAssertTrue(library.waitForNonExistence(timeout: pickerTimeout), "the panel closes")
             waitForImageAttachments(app, count)
         }
     }
@@ -45,18 +50,17 @@ extension FakeDesktopTests {
         _ = firstRecentPhoto(app)
         app.buttons["Photo Library"].tap()
         let picker = app.element("photos_layout")
-        XCTAssertTrue(picker.waitForExistence(timeout: 20), "the photo picker opens")
+        XCTAssertTrue(picker.waitForExistence(timeout: pickerTimeout), "the photo picker opens")
         XCTAssertFalse(app.element("recent-photos").exists, "the panel is closed")
         // The sheet behind the picker has its own Cancel.
         let close = app.navigationBars["Photos"].buttons["Cancel"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10), "the picker can be closed")
+        XCTAssertTrue(close.waitForExistence(timeout: pickerTimeout), "the picker can be closed")
         close.tap()
-        XCTAssertTrue(picker.waitForNonExistence(timeout: 10), "the photo picker closes")
+        XCTAssertTrue(picker.waitForNonExistence(timeout: pickerTimeout), "the photo picker closes")
         attach.tap()
         app.buttons["Choose File"].tap()
-        XCTAssertTrue(
-            app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForExistence(timeout: 20),
-            "the file picker opens")
+        let files = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(files.waitForExistence(timeout: pickerTimeout), "the file picker opens")
     }
 
     private func firstRecentPhoto(_ app: XCUIApplication) -> XCUIElement {
@@ -64,13 +68,12 @@ extension FakeDesktopTests {
         let photo = row.images.matching(
             NSPredicate(format: "label BEGINSWITH 'Photo, ' OR label BEGINSWITH 'Screenshot, '")
         ).firstMatch
-        // The first photo waits for iOS to start the picker's process, which took over 30 s on a loaded Mac.
-        XCTAssertTrue(photo.waitForExistence(timeout: 120), "the row shows a photo")
+        XCTAssertTrue(photo.waitForExistence(timeout: pickerTimeout), "the row shows a photo")
         // iOS shows its own notice over the row once per install; a photo does nothing until it is closed.
         let accept = row.buttons["OK"]
         if accept.waitForExistence(timeout: 4) {
             accept.tap()
-            XCTAssertTrue(accept.waitForNonExistence(timeout: 10), "the notice closes")
+            XCTAssertTrue(accept.waitForNonExistence(timeout: pickerTimeout), "the notice closes")
         }
         return photo
     }
@@ -79,7 +82,7 @@ extension FakeDesktopTests {
         let attachments = app.descendants(matching: .any).matching(
             NSPredicate(
                 format: "identifier BEGINSWITH 'attachment-' AND NOT identifier BEGINSWITH 'attachment-remove-'"))
-        let end = Date().addingTimeInterval(20)
+        let end = Date().addingTimeInterval(pickerTimeout)
         while Date() < end, attachments.count != count { Thread.sleep(forTimeInterval: 0.25) }
         XCTAssertEqual(attachments.count, count, "image attachments")
     }
