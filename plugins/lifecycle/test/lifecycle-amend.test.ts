@@ -214,6 +214,20 @@ test("a failed amendment check shows no card and gives the lead its findings", a
   );
   assert.ok(!existsSync(join(h.root, "ran.txt")));
   assert.deepEqual(h.state(), before);
+});
+
+test("the amendment check sees the approved contract and asks about scope, weaker checks and test descriptions", async () => {
+  const h = await approved([scenario("Hello on arrival", "a guest arrives", "true")], {
+    amendment: FAIL_AMENDMENT,
+  });
+  writeSpec(
+    h,
+    spec(
+      scenario("Hello on arrival", "a guest arrives", "true"),
+      scenario("Wave on return", "a guest returns", "touch ran.txt"),
+    ),
+  );
+  await h.call("amend_contract", { reason: "Add waving" });
   const prompt = h.prompts.at(-1)!;
   assert.ok(prompt.includes("Greet people."));
   assert.ok(prompt.includes("Hello on arrival"));
@@ -222,6 +236,7 @@ test("a failed amendment check shows no card and gives the lead its findings", a
   assert.ok(prompt.includes("Wave on return"));
   assert.ok(prompt.includes("serves something proposal.md says will change"));
   assert.ok(prompt.includes("with a weaker check"));
+  assert.ok(prompt.includes("None of the added or changed scenarios reads as a test description"));
 });
 
 test("an amendment is refused for another role, another stage, or a missing or edited approved copy", async () => {
