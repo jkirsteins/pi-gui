@@ -169,6 +169,8 @@ pub struct ThreadRow {
     pub workflow_progress: Option<String>,
     /// The "Approved for merge - ..." line of a task in the merge queue.
     pub merge_status: Option<String>,
+    /// The disk space line of a task that takes a lot of space, for example "38 GB on disk".
+    pub disk_size: Option<String>,
     /// The queue mark of a task in the merge queue.
     pub queue_mark: Option<QueueMarkView>,
     /// Whether needs you.

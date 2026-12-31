@@ -7761,7 +7761,8 @@ export class DesktopAppStore {
             view.line === old.line &&
             view.short === old.short &&
             view.stageShort === old.stageShort &&
-            view.loop === old.loop)
+            view.loop === old.loop &&
+            view.disk === old.disk)
         ) {
           return session;
         }

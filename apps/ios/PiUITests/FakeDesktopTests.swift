@@ -91,6 +91,23 @@ final class FakeDesktopTests: XCTestCase {
         XCTAssertTrue(app.buttons["archive-idle-1"].waitForExistence(timeout: 5), "Archive stays")
     }
 
+    func testAHeavyTaskShowsItsDiskSizeUnderTheTitle() throws {
+        let app = try launchOnline()
+        let title = app.element("thread-idle-4-title")
+        var swipes = 0
+        while !title.exists, swipes < 6 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the row shows")
+        let line = app.element("thread-idle-4-disk-size")
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the size shows")
+        XCTAssertEqual(line.label, "38 GB on disk")
+        XCTAssertGreaterThanOrEqual(line.frame.minY, title.frame.maxY)
+        XCTAssertTrue(app.element("thread-idle-5-title").exists)
+        XCTAssertFalse(app.element("thread-idle-5-disk-size").exists)
+    }
+
     func testPausingAndDiskPausedThreadsShowTheirMarks() throws {
         let app = try launchOnline()
         waitForMark(app, "idle-2", "Pausing")
