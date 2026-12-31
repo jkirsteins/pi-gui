@@ -4,7 +4,7 @@ title: Investigate the feasibility of rewriting pi-gui in Rust
 status: In Progress
 assignee: []
 created_date: '2026-12-17T16:33:09Z'
-updated_date: '2026-12-31T10:40:00Z'
+updated_date: '2026-12-31T11:06:24Z'
 labels:
   - rust
   - architecture
@@ -103,4 +103,6 @@ Facts found on 2026-12-31: apps/desktop/electron held about 62,000 non-test line
 Closed as duplicates: TASK-216
 
 Started 2026-12-31 as the task "Rust feasibility study". No OpenSpec change: the task writes no product code and opens no pull request. User decisions: full study with one report at the end (chosen over a host-only answer first), and "Document the results on the ticket for future reuse." openspec/specs holds 153 specs now, not 43; the map covers all of them.
+
+User decision, 2026-12-31: "Adjust effort for ai. This id obviously not going to take multiple weeks". All effort in the report is elapsed time for AI agents working in this repository, based on its merged pull requests, not weeks of a human developer. Work that agents cannot shorten (user decisions, real-use testing, upkeep) is listed apart.
 <!-- SECTION:NOTES:END -->
