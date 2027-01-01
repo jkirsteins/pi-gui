@@ -1117,21 +1117,6 @@ test("the lead writes an understanding summary and the user confirms it on a car
   const lead = read("lead.md");
   const discuss = section(lead, "Discuss");
   for (const phrase of [
-    "**Here's my understanding of what you want:**",
-    "**Problem**",
-    "**Requirements**",
-    "**Simpler options considered**",
-    "**MVP scope**",
-    "Not changing:",
-    "mermaid",
-    "**Dropped or deferred**",
-    "back when",
-    "**Assumptions**",
-    "**Backlog suggestions**",
-    "**Validation**",
-    "2 to 4",
-    "not a second spec",
-    "no commands, file paths or scenario syntax",
     "`understanding`",
     "Does this capture what you want?",
     "Yes, that's right",
@@ -1140,30 +1125,59 @@ test("the lead writes an understanding summary and the user confirms it on a car
     "call `set_stage` again",
   ])
     assert.ok(discuss.includes(phrase), phrase);
-  assert.ok(!discuss.includes("Why:"));
-  const between = (from: string, to: string) =>
-    discuss.slice(discuss.indexOf(from), discuss.indexOf(to));
+  const start = discuss.indexOf("- The summary is concise");
+  const end = discuss.indexOf("\n````\n", discuss.indexOf("\n````\n", start) + 1) + 6;
   assert.equal(
-    between("**Problem**", "**Requirements**"),
+    discuss.slice(start, end),
     [
+      "- The summary is concise, high level and user-facing: no file paths or commands. Keep each section to a few lines; the designer turns the summary into the proposal, so it is not a second spec. Put each title on its own line, with a blank line after it. Leave out Assumptions, Validation and Backlog suggestions when they have nothing. Use this shape (the Mermaid diagram shows the proposed solution, such as a user flow, a lifecycle or state change, or an architecture or data flow; leave it out when it does not help):",
+      "",
+      "````",
+      "**Here's my understanding of what you want:**",
+      "",
       "**Problem**",
+      "",
       'For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>',
       "",
+      "**Requirements**",
       "",
-    ].join("\n"),
-  );
-  assert.equal(
-    between("**Simpler options considered**", "**MVP scope**"),
-    [
-      "**Simpler options considered**",
+      "- <What must be true after the change, as an observable result: 2 to 5 bullets. Name no solution: each one must still hold if a different solution were picked.>",
+      "",
+      "**Proposed solution**",
+      "",
+      '<The smallest solution that meets the requirements: say what will be done, in one to three direct sentences in plain words. Add short bullets when they help. Anything beyond the smallest solution goes under "Left out and why".>',
+      "",
+      "<A Mermaid diagram in a ```mermaid block, only when it helps>",
+      "",
+      "**Alternatives considered**",
+      "",
       '- <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">',
-      "- <The solution the user named: its code, its setup and admin work, and who can use it>",
-      "- <The cheapest different solution: the same three points>",
-      "- <The chosen one, and why it wins against the problem, not against the features of the named solution>",
+      "- <Each other solution, also the one the user named if it lost: compare the code to write, the setup and admin work, and who can use it>. Pro: <its main pro>. Con: <its main con>. It lost because <why, judged against the problem and the requirements, not against the features of the named solution>.",
+      "- <Only when there is no real alternative: say so, in place of the lines above>",
       "",
+      "**Left out and why**",
+      "",
+      "- <What is left out>: <why the problem is solved without it>. Back when <the trigger that would bring it back>.",
+      "",
+      "Not changing: <one sentence naming what stays as it is>.",
+      "",
+      "**Assumptions**",
+      "",
+      "- <A default you picked instead of asking: one line each>",
+      "",
+      "**Validation**",
+      "",
+      "- <2 to 4 high-level checks in plain words, with no commands, file paths or scenario syntax>",
+      "",
+      "**Backlog suggestions**",
+      "",
+      "- <A rare, impactful, non-obvious concern, at most 3, filed only if the user agrees>",
+      "````",
       "",
     ].join("\n"),
   );
+  for (const old of ["MVP scope", "Simpler options considered", "Dropped or deferred"])
+    assert.ok(!lead.includes(old), old);
   assert.ok(section(lead, "Design").includes("word for word"));
   const card = read("workflow-lead.md")
     .split("\n")
@@ -1249,7 +1263,7 @@ test("a ticket gives the lead the problem, not the solution", () => {
 
 test("a side remark of the user gets no requirement, scenario or check", () => {
   hasLines(section(read("lead.md"), "Discuss"), [
-    '- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under MVP scope. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer\'s brief.',
+    '- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under Proposed solution. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer\'s brief.',
   ]);
   hasLines(read("designer.md"), [
     "- A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.",
