@@ -33,6 +33,11 @@ A message to a running thread SHALL be handed over as a steer, so pi delivers it
 - **WHEN** the recipient is in the middle of a turn
 - **THEN** the tool returns `queued` while that turn is still running
 
+#### Scenario: The recipient is in a long tool call
+
+- **WHEN** the recipient would make more model calls after its current tool call
+- **THEN** its next model call already holds the message, before its run ends
+
 ### Requirement: The sender's turn ends while the recipient keeps working
 
 A sender whose agent messages an idle thread and then finishes its reply SHALL become idle, and its sidebar row SHALL stop showing the running mark, even while the recipient's turn is still running.
