@@ -11,7 +11,7 @@ The second one finds common left-overs only. Step 5 of the method is the real ch
 
 ## 1. Before the first edit
 
-- [ ] 1.1 Commit this change folder.
+- [x] 1.1 Commit this change folder.
 
 ## 2. Small files
 
