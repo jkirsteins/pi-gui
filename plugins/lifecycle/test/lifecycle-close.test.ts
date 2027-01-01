@@ -81,6 +81,7 @@ async function setup(
     events: {
       on: () => () => {},
       emit: (channel: string, data: unknown) => {
+        if (channel === "pi-gui:reply-owed") return;
         if (channel !== "pi-gui:decision-policy") emitted.push({ channel, data });
         else if (epic)
           (data as { reply: (answer: Promise<unknown>) => void }).reply(

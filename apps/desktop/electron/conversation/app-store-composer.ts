@@ -1582,7 +1582,13 @@ async function closeCardAs(
   if (lost) return { lost };
   const attempt: CardAttempt = {};
   try {
-    const state = await respondToCard(store, sessionRef, response, attempt);
+    const closes = "cancelled" in response || ("confirmed" in response && !response.confirmed);
+    const state = await respondToCard(
+      store,
+      sessionRef,
+      closes ? { ...response, byUser: true } : response,
+      attempt,
+    );
     return { state, ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}) };
   } finally {
     finishAttempt(store, sessionRef, requestId, attempt);
@@ -1681,12 +1687,15 @@ async function answerCardAs(
     }
   }
   const running = store.sessionFromState(sessionRef)?.status === "running";
+  const takesNote = dialog.kind === "select" && dialog.takesNote === true;
+  // A card that takes a note marks the typed text by its note.
+  const replied = text && !takesNote ? { replied: true as const } : {};
   const pick: HostUiResponse | undefined =
     option === undefined
       ? undefined
       : dialog.kind === "select"
-        ? { requestId, value: option }
-        : { requestId, confirmed: true };
+        ? { requestId, value: option, ...replied }
+        : { requestId, confirmed: true, ...replied };
 
   const attachments = attachmentsFrom
     ? [
@@ -1694,7 +1703,7 @@ async function answerCardAs(
           []),
       ]
     : [];
-  const note = pick && dialog.kind === "select" && dialog.takesNote === true ? text : undefined;
+  const note = pick && takesNote ? text : undefined;
   const messageText = note ? "" : (text ?? "");
   const hasMessage = messageText !== "" || attachments.length > 0;
   const deliver = (closesQuestions: boolean) =>

@@ -4,6 +4,7 @@ import type { ThreadMessageDetails } from "./thread-message.js";
 import type {
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
+  SessionTranscriptMessage,
   SessionTranscriptPin,
   SessionTranscriptQuestion,
   SessionTranscriptShell,
@@ -269,6 +270,7 @@ export interface TranscriptItemAppendedEvent extends SessionEventBase {
   readonly type: "transcriptItemAppended";
   readonly item:
     | SessionTranscriptCustomMessage
+    | SessionTranscriptMessage
     | SessionTranscriptCard
     | SessionTranscriptPin
     | SessionTranscriptQuestion
@@ -341,17 +343,23 @@ export type HostUiResponse =
       readonly note?: string;
       /** An agent decided the answer. */
       readonly byAgent?: true;
+      readonly replied?: true;
     }
   | {
       readonly requestId: string;
       readonly confirmed: boolean;
       readonly note?: string;
+      readonly replied?: true;
+      /** The user pressed Cancel. */
+      readonly byUser?: true;
     }
   | {
       readonly requestId: string;
       readonly cancelled: true;
       /** The user answered in text, which reaches the thread as a message. */
       readonly replied?: true;
+      /** The user closed the card. Stop and the app close cards too, without this mark. */
+      readonly byUser?: true;
     };
 
 export interface HostUiTab {

@@ -184,10 +184,17 @@ export interface QuestionRecordSubtask {
 }
 
 export type QuestionRecordOutcome =
-  | { readonly type: "picked"; readonly option: string; readonly byAgent?: true }
+  | {
+      readonly type: "picked";
+      readonly option: string;
+      readonly byAgent?: true;
+      readonly typed?: true;
+      /** On Cancel only: the user pressed it. */
+      readonly byUser?: true;
+    }
   /** The user answered in text and picked nothing. */
   | { readonly type: "replied" }
-  | { readonly type: "closed" };
+  | { readonly type: "closed"; readonly byUser?: true };
 
 /** A question card kept in the transcript. It has no outcome while the card is still open. */
 export interface SessionTranscriptQuestion {

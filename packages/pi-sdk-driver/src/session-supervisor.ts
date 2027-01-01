@@ -154,6 +154,8 @@ import {
   nowIso,
   persistedToolOutput,
   questionOutcome,
+  userAnswerItem,
+  userAnswerText,
   restorableQuestionIds,
   pendingRestoredAnswers,
   answersFirst,
@@ -177,6 +179,12 @@ import {
   workspaceToRef,
   type RunOutcome,
 } from "./session-supervisor-utils.js";
+import {
+  ANSWER_USER_TOOL,
+  createAnswerUserExtension,
+  owedReply,
+  replyOwedText,
+} from "./reply-owed.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import {
@@ -406,6 +414,21 @@ interface BilledRequest {
 }
 
 const preparing = new AsyncLocalStorage<BilledRequest>();
+
+/** Set in the work of a user's slash command, which raises cards of its own while a run is active. */
+const userCommand = new AsyncLocalStorage<boolean>();
+const runsLeaveCommand = new WeakSet<object>();
+
+/** A run that a command starts inherits the command's context, but its cards are the agent's. */
+function leaveCommandInRuns({ agent }: AgentSession): void {
+  if (runsLeaveCommand.has(agent)) return;
+  runsLeaveCommand.add(agent);
+  const prompt = agent.prompt.bind(agent) as (...args: unknown[]) => Promise<void>;
+  agent.prompt = ((...args: unknown[]) =>
+    userCommand.run(false, () => prompt(...args))) as typeof agent.prompt;
+  const resume = agent.continue.bind(agent);
+  agent.continue = () => userCommand.run(false, resume);
+}
 
 /** The thread's type for a credential read, noted on the request that sends the credential. */
 function billingForRead(
@@ -1039,6 +1062,7 @@ export class SessionSupervisor {
               },
             }),
           },
+          { name: "pi-gui-answer-user", hidden: true, factory: createAnswerUserExtension() },
           ...(this.mcpAttention
             ? [
                 {
@@ -1670,7 +1694,7 @@ export class SessionSupervisor {
     let selectedText: string | undefined;
     if (position === "after") {
       const selectedIndex = branch.findIndex((entry) => entry.id === selectedEntry.id);
-      if (selectedEntry.message.role === "assistant") {
+      if (selectedEntry.message.role !== "user") {
         // Assistant entries can be followed by tool-result entries that belong
         // to the same visible response. Include those, but stop before the next
         // assistant/user message so forking an earlier response does not keep a
@@ -1679,7 +1703,9 @@ export class SessionSupervisor {
           (entry, index) =>
             index > selectedIndex &&
             entry.type === "message" &&
-            (entry.message.role === "user" || entry.message.role === "assistant"),
+            (entry.message.role === "user" ||
+              entry.message.role === "assistant" ||
+              userAnswerText(entry.message) !== undefined),
         );
         targetLeafId =
           nextMessageIndex > selectedIndex
@@ -1989,7 +2015,8 @@ export class SessionSupervisor {
     // from here so a pending reload cannot start during the awaits before pi runs it.
     if (isExtensionCommand) record.extensionCommandsRunning += 1;
     try {
-      await this.sendCheckedMessage(record, session, input, isExtensionCommand);
+      const send = () => this.sendCheckedMessage(record, session, input, isExtensionCommand);
+      await (isExtensionCommand ? userCommand.run(true, send) : send());
     } finally {
       if (isExtensionCommand) {
         record.extensionCommandsRunning -= 1;
@@ -3896,6 +3923,7 @@ export class SessionSupervisor {
     this.watchBillingStop(record, session);
     useSseTransport(session);
     installMessageId(session);
+    leaveCommandInRuns(session);
     installStepEnd(session, (turn) => {
       if (!record.pauseRequested) return false;
       record.pauseEndedStep = turn.toolResults.length > 0;
@@ -4060,6 +4088,12 @@ export class SessionSupervisor {
       const question = questionOf(request);
       const replayed = question ? this.takeRestoredAnswer(record, requestId, question) : undefined;
       if (replayed !== undefined) return Promise.resolve(parseResponse(replayed));
+      const session = record.session;
+      // Only a tool call can hand the refusal to the model; a hook before the first one cannot.
+      if (session?.agent.state.pendingToolCalls.size && !userCommand.getStore()) {
+        const heading = owedReply(session.sessionManager.getBranch());
+        if (heading !== undefined) return Promise.reject(new Error(replyOwedText(heading)));
+      }
       const recorder = question
         ? this.questionRecorder(record, requestId, question, cardOriginOf(request))
         : undefined;
@@ -4823,7 +4857,7 @@ export class SessionSupervisor {
     }
 
     switch (event.type) {
-      case "agent_start":
+      case "agent_start": {
         // A turn that did not come through the gate (an extension's) withdraws a pending request.
         this.abortQueuedStartWait(record);
         if (record.abortOnRunStart && record.session) {
@@ -4841,6 +4875,7 @@ export class SessionSupervisor {
         record.billingHolder.warmingStop = undefined;
         record.handQueueOnRunStart?.();
         return [sessionUpdatedEvent(record)];
+      }
       case "turn_start":
         record.status = "running";
         return [sessionUpdatedEvent(record)];
@@ -4937,6 +4972,7 @@ export class SessionSupervisor {
       }
       case "tool_execution_start":
         record.status = "running";
+        if (event.toolName === ANSWER_USER_TOOL) return [];
         return toDriverEvents(
           {
             type: "toolStarted" as const,
@@ -4963,6 +4999,12 @@ export class SessionSupervisor {
         );
       }
       case "tool_execution_end":
+        if (event.toolName === ANSWER_USER_TOOL && !event.isError) {
+          const item = userAnswerItem(event.toolCallId, event.result, timestamp);
+          return item
+            ? [{ type: "transcriptItemAppended" as const, sessionRef: record.ref, timestamp, item }]
+            : [];
+        }
         return toDriverEvents(
           {
             type: "toolFinished" as const,
@@ -5541,6 +5583,9 @@ function findBranchEntryForRenderedMessageIndex(
       if (index < branchStartIndex) {
         return false;
       }
+      const answer = userAnswerText(entry.message);
+      if (answer !== undefined)
+        return renderedMessage.role === "assistant" && answer === renderedMessage.text;
       return (
         entry.message.role === renderedMessage.role &&
         messageText(entry.message as unknown as Record<string, unknown>) === renderedMessage.text

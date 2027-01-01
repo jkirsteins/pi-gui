@@ -460,50 +460,6 @@ The system SHALL keep the unchanged rows that are at most three rows away from a
 - **AND** each table row's block is the table's three lines, unchanged
 - **AND** the changed row's parts are "Run step 15" unchanged, "once." removed and "twice." added
 
-### Requirement: An agent answers the user's reply before it asks again
-
-After the user replies to an `ask_user` card, the agent SHALL answer what they said before it puts a new card to them. It answers in plain text and ends its turn, or in the `answer_to_reply` parameter of its next `ask_user` call. Every reply SHALL count the same, however it was sent. The new card SHALL show the answer first. A refusal of an early card SHALL name the reply.
-
-#### Scenario: The guidance says to answer first
-
-- **WHEN** an agent reads how to ask the user
-- **THEN** it is told to answer what the user said in a reply first, in plain text or in `answer_to_reply`, before it puts the next decision to them
-
-#### Scenario: The text after a reply says to answer first
-
-- **WHEN** the user picks an option, or closes a card without picking one
-- **THEN** the text the agent gets back tells it to answer what the user said first, in plain text or in `answer_to_reply`, before it puts the next decision to them
-
-#### Scenario: Every reply requires an answer before the next card
-
-- **WHEN** the user replies to the card "Which way?" in any of these ways: ticks the option "Lazy picker"; ticks "Lazy picker" and adds text; ticks "Lazy picker" and then sends a message that waits until the run ends; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
-- **THEN** in every case the tool shows no card and returns a refusal that tells the agent to answer in `answer_to_reply`, or in plain text and end its turn
-- **AND** the refusal does not contain "The user replied to your last question"
-- **AND** after a tick with no text, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "That pick is the whole reply." and "Nothing is missing."
-- **AND** after a tick with text, or a tick and then a message, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "also typed a message", "Nothing is missing." and "If the message is not in the thread yet, it reaches you when you end your turn."
-- **AND** after text with no tick, the refusal contains the question "Which way?", "got a reply: the user's message.", "Nothing is missing." and "If it is not in the thread yet, it reaches you when you end your turn.", and it does not contain "picked"
-
-#### Scenario: The refusal names the reply that armed it
-
-- **WHEN** the agent has two cards open at once, "First?" and "Second?", the user ticks "Lazy picker" on "First?" and then dismisses "Second?" with no text, and the agent calls `ask_user` again without `answer_to_reply`
-- **THEN** the tool shows no card, and the refusal contains `On your question "First?" the user picked "Lazy picker"` and "That pick is the whole reply.", and it does not contain "Second?"
-- **AND** when the run then ends and the user types a message that starts a new run, the next `ask_user` call without `answer_to_reply` shows no card, and its refusal contains `Your question "Second?" got a reply: the user's message.`, and it does not contain "First?" or "picked"
-
-#### Scenario: The answer is shown first on the next card
-
-- **WHEN** the user replied to a card, and the agent calls `ask_user` with `answer_to_reply`
-- **THEN** the card shows the question, then the answer under the heading "Answer to your reply", then the context
-
-#### Scenario: When a reply counts as answered
-
-- **WHEN** a card with `answer_to_reply` was shown and the user dismissed it with no text; or the agent answered in plain text, the run ended, and the user's next message started a new run
-- **THEN** the next `ask_user` call without `answer_to_reply` shows its card
-
-#### Scenario: What is not a reply
-
-- **WHEN** the user dismisses a card with no text and no message follows in the run; or the next run is started by another thread's message; or an extension sends a message after a closed card; or the epic workflow answers or closes a workflow lead's card
-- **THEN** the next `ask_user` call without `answer_to_reply` shows its card
-
 ### Requirement: A card and the message box share one border and one input
 
 A question card SHALL be drawn at the top of the thread's message box, inside its one border, and the message box SHALL keep all its parts. The card SHALL have no text field and no Send button. The message box's text field and send button SHALL answer the card. Tab SHALL reach the options, Dismiss or Cancel, then the text field, where Enter sends. Without a card, the message box SHALL work as before.
@@ -681,3 +637,83 @@ When an agent decides the answer to a choice card, the driver SHALL tell the ext
 - **WHEN** an extension asks the choice "Merge?" with the options "Yes" and "No", and the host answers "Yes" marked as an agent's answer; and in a second thread the session is closed with the card open, a new driver on the same files restores it, and the host answers "Yes" with the same mark
 - **THEN** in the first, the dialog's `onAgentAnswer` is called once and the choice returns "Yes"; in the second, the thread message of the answer holds `byAgent: true` in its `restoredAnswer`
 - **AND** the same two answers without the mark call no `onAgentAnswer` and leave no `byAgent`
+
+### Requirement: A typed reply is answered before the next card
+
+After the user types text in reply to a card, pi-gui SHALL refuse every card that a tool call of the agent raises until the agent has answered. A refused call SHALL fail with a text that names the card the user replied to, says that it is not a "no" from the user, and says how to answer. The rule SHALL NOT depend on the name of the tool or the kind of card. The agent answers with the tool `answer_user` or with plain text that ends its turn.
+
+#### Scenario: Every kind of card is refused after every kind of typed reply
+
+- **WHEN** the user replies to the card "Which way?" in one of these ways: types text with no option; picks an option and adds text; or closes the card with no answer, or with Cancel on a confirmation, and then types a message. Then the agent, with no answer, raises a choice from a made-up tool, a confirmation, a card from a hook that runs before another tool, a card from a script, and `request_mcp_server`
+- **THEN** no card shows, and each call fails with a text that contains "Which way?", `This is not a "no" from the user` and `answer_user`
+- **AND** after a typed reply, when the thread is closed and opened again before the agent answered, the next card is refused with the same text
+
+#### Scenario: What needs no answer
+
+- **WHEN** one of these happens: the user picks an option with no text; the user closes a card and types nothing; an agent answers the card and the user later types a message; or the reply is not answered yet and a card is raised while no run is active
+- **THEN** the next card shows and takes its answer
+- **AND** while a typed reply is not answered, a tool that shows no card still runs
+
+#### Scenario: What counts as the answer
+
+- **WHEN** the user typed a reply to a card, and the agent then calls `answer_user` with text, or ends its turn with plain text after the reply reached it
+- **THEN** the next card shows
+- **AND** when one agent message holds `answer_user` and then a card, the answer is in the thread before the card shows
+- **AND** the next card is still refused after `answer_user` with only blanks, which fails with "The answer is empty.", and after text that stands next to another tool call
+
+### Requirement: The answer shows as the agent's message before the next card
+
+The text of `answer_user` SHALL show in the thread as a normal message of the agent, in the place where it was given, live and after a reload. It SHALL NOT show as a tool row or on a card.
+
+#### Scenario: The answer is in the thread when the next card shows
+
+- **WHEN** in the desktop app a scripted model asks "Which way?", the user types "how long is left?", and the model calls `ask_user` for "Which speed?" and is refused, then calls `answer_user` with "Left is **shorter** by 2 km.", then asks "Which speed?" again
+- **THEN** when the card "Which speed?" shows, the thread shows "Left is shorter by 2 km." after the user's message, with "shorter" in bold, and the card does not contain that text
+- **AND** there is no tool row for the `answer_user` call, and after a reload the answer is still one message in the same place
+
+#### Scenario: Fork works on the answer and after it
+
+- **WHEN** a thread holds a typed reply, an `answer_user` answer, a card and two later messages, and the user forks from each message in turn
+- **THEN** every fork opens and ends with the turn part of the message it was made from
+- **AND** the fork made from the answer ends with the answer and does not hold the card after it
+
+### Requirement: Long steps and background cards tell the agent early
+
+A lifecycle step that runs long checks before its card SHALL find out that the card would be refused before the checks run. A tool that opens a card and does not wait for it SHALL return the refusal to the agent.
+
+#### Scenario: A lifecycle step stops before its checks and keeps what the user answered
+
+- **WHEN** a typed reply is not answered, and the lead calls `set_stage` or `amend_contract` in a step that would show a card
+- **THEN** the call returns the refusal, no check runs, no card shows, and the stage and the approved contract do not change
+- **AND** with the card's type on "Lead decides", the same call goes on
+- **AND** when the user picks "Continue without one" on the backlog card inside a `set_stage` call and types text with it, the call stops before the summary card, and the next `set_stage` call shows the summary card and not the backlog card again
+
+#### Scenario: A lead's card for the user returns the refusal
+
+- **WHEN** a typed reply is not answered, and an agent calls `put_subtask_question_to_user`
+- **THEN** the call returns the refusal, no card shows, and after the answer the same call shows its card
+
+### Requirement: Agents are told to answer typed replies in the thread
+
+The guidance on asking the user, and the text an agent gets after the user closes a card or picks an option, SHALL tell it to answer typed text with `answer_user` or with plain text that ends its turn. The guidance SHALL also say that a picked option with no text needs no answer. `ask_user` SHALL have no parameter for an answer.
+
+#### Scenario: The guidance and the tools name one way to answer
+
+- **WHEN** an agent reads the ask guidance, the parameters of `ask_user`, and the results of a picked and of a closed `ask_user` card
+- **THEN** the guidance and both results name `answer_user` and plain text that ends the turn, and the guidance says that a picked option with no text needs no answer
+- **AND** none of these texts contains `answer_to_reply`
+
+### Requirement: The lead's real model answers typed replies in the thread
+
+The lead's configured model and effort, with the real driver, the real lifecycle plugin and its real texts, SHALL answer typed text in the thread before its next card, and SHALL NOT answer a picked option that came with no text. Each of these SHALL hold in at least seven of eight runs for every kind of reply and next card that is measured. A run that gives no result counts as a failed run.
+
+#### Scenario: The lead answers typed text before its next card
+
+- **WHEN** the user types a question in reply to a card, with or without a picked option, and the lead's next step shows another card
+- **THEN** before that card, the thread shows a message from the lead that answers the question directly and correctly
+
+#### Scenario: The lead goes on after a pick with no text
+
+- **WHEN** the user picks an option with no text, and the lead's next step shows another card
+- **THEN** the next card shows with no `answer_user` call before it
+- **AND** no part of that card confirms, praises or explains the earlier pick or is a section that replies to the user. The card may state the pick as context for its question

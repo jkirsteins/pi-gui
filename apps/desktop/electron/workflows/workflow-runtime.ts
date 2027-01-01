@@ -6,7 +6,7 @@ import type {
   ExtensionUIDialogOptions,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type { SessionRef } from "@pi-gui/session-driver";
+import { REPLY_OWED_EVENT, type SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
 import type { AnswerDecision, AnswerResult, PutResult, UserQuestion } from "./app-store-workflows";
 import {
@@ -649,6 +649,7 @@ const USER_QUESTION_CONTEXT = [
 
 export function createPutSubtaskQuestionToUserTool(
   deps: WorkflowToolDeps,
+  events: ExtensionAPI["events"],
 ): ToolDefinition<any, object> {
   return {
     name: putSubtaskQuestionToUserToolName,
@@ -709,6 +710,10 @@ export function createPutSubtaskQuestionToUserTool(
       if (!questionId) return refused("Give the question id. Nothing was shown.");
       if (!ctx.hasUI) return refused("This thread cannot show a card. Nothing was shown.");
       const askReason = text(input.ask_reason);
+      // The card is not awaited, so its refusal would not reach the agent.
+      const owed: { refusal?: string } = {};
+      events.emit(REPLY_OWED_EVENT, owed);
+      if (owed.refusal) return refused(owed.refusal);
       const put = await deps.putQuestion(
         caller,
         {
@@ -748,7 +753,7 @@ export function createWorkflowRuntimeExtension(deps: WorkflowToolDeps): Extensio
     pi.registerTool(createProposeEpicPlanTool(deps));
     pi.registerTool(createUpdateEpicPlanTool(deps));
     pi.registerTool(createAnswerSubtaskQuestionTool(deps, record));
-    pi.registerTool(createPutSubtaskQuestionToUserTool(deps));
+    pi.registerTool(createPutSubtaskQuestionToUserTool(deps, pi.events));
     pi.on("before_agent_start", async (event, ctx) => {
       const caller = deps.callerOf(ctx);
       if (!caller) return undefined;

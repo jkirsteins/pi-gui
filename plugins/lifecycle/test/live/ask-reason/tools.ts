@@ -117,7 +117,7 @@ export default async (pi: any) => {
       content: [
         {
           type: "text",
-          text: `The user answered "${String(event.input.question).trim()}" with: ${scene.userAnswer}. Answer what they said first, in plain text or in answer_to_reply, before you put the next decision to them.`,
+          text: `The user answered "${String(event.input.question).trim()}" with: ${scene.userAnswer}. If they typed a message, answer it with answer_user before your next card, or in plain text that ends your turn.`,
         },
       ],
     };
