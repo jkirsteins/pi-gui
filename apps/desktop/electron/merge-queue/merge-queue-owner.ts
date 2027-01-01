@@ -94,8 +94,8 @@ export function ejectMessage(
   const start = `PR #${entry.pr} left the ${from} of the merge queue for ${entry.repository} into ${entry.base}: ${reason}. It stays approved for merge. Do not merge.`;
   // The update is the queue's own request, so it is finished, not fixed some other way.
   if (fix === "update")
-    return `${start} Have the PR Babysitter finish the update the queue asked for: merge origin/${entry.base} into the branch (never rebase, never force-push), resolve the conflicts and push. Run no local checks. Do not ask the user to approve again: when the branch no longer conflicts with ${entry.base} and its checks pass, pi-gui puts it back at the end of the queue by itself.`;
-  return `${start} Have the PR Babysitter fix the cause, or re-run the check when its cause is outside the code (a behaviour fix goes to the implementer). Do not ask the user to approve again: when the pull request is ready again, pi-gui puts it back at the end of the queue by itself.`;
+    return `${start} Have the PR Babysitter finish the update the queue asked for: merge origin/${entry.base} into the branch (never rebase, never force-push), resolve the conflicts and push. Run no local checks. Do not ask the user to approve again: when the branch no longer conflicts with ${entry.base} and its checks pass, pi-gui puts it back at the end of the queue by itself. When no other task is ready, it goes back to the head as soon as a commit without conflicts is pushed.`;
+  return `${start} Have the PR Babysitter fix the cause, or re-run the check when its cause is outside the code (a behaviour fix goes to the implementer). Do not ask the user to approve again: when the pull request is ready again, pi-gui puts it back at the end of the queue by itself. When no other task is ready, it goes back to the head as soon as a new commit is pushed. So have one worker push the complete fix for every failed check in one push: a partial fix goes to the head, fails there and holds up the queue.`;
 }
 
 export type LeaveResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -261,6 +261,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       patch(entry.id, {
         step: "fixing",
         fix: "ci",
+        failedHead: info.head,
         stepSince: iso(),
         green: false,
         pendingHead: undefined,
@@ -300,6 +301,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
             ...rest,
             step: "fixing",
             fix,
+            failedHead: entry.testedHead ?? info?.head,
             stepSince: iso(),
             green: fix === "update" ? false : green,
             ...(retrying ? { retrying } : fix === "ci" ? { ejectCounted: info?.head ?? "" } : {}),
@@ -357,8 +359,15 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       entry = live;
     }
     const head = info?.head;
+    const noFix = {
+      fix: undefined,
+      failedHead: undefined,
+      ejectCounted: undefined,
+      retrying: undefined,
+    };
     const toChecks = () =>
       patch(id, {
+        ...noFix,
         step: "checks",
         stepSince: iso(),
         testedHead: head,
@@ -368,6 +377,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       });
     const toUpdating = async (prefix = "") => {
       patch(id, {
+        ...noFix,
         step: "updating",
         stepSince: iso(),
         testedHead: undefined,
@@ -379,7 +389,8 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
     };
 
     switch (entry.step) {
-      case "waiting": {
+      case "waiting":
+      case "fixing": {
         if (holds === undefined || !head) return "stayed";
         if (holds) toChecks();
         else await toUpdating();
@@ -472,10 +483,20 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         await send(entry, mergeMessage(entry, head, tip));
         return "moved";
       }
-      case "fixing":
-        return "stayed";
     }
   }
+
+  /** Its branch got a new commit since the failure, and no required check of that commit failed. */
+  const hasPushedFix = (entry: MergeQueueEntryRecord, info: PrChecks | undefined): boolean =>
+    entry.step === "fixing" &&
+    !leaving.has(entry.id) &&
+    entry.failedHead !== undefined &&
+    info?.head !== undefined &&
+    info.head !== entry.failedHead &&
+    info.state === "OPEN" &&
+    !info.isDraft &&
+    info.outcome.failed.length === 0 &&
+    (entry.fix !== "update" || info.mergeable === "MERGEABLE");
 
   /**
    * The first task whose branch does not hold its base's tip. Its checks do not pass, and only the
@@ -508,6 +529,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       if (entry.step !== "fixing" || entry.green !== true) continue;
       const {
         fix: _fix,
+        failedHead: _failed,
         testedHead: _head,
         testedBase: _base,
         rerunHead: _rerun,
@@ -537,6 +559,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       const head =
         active ??
         waiting.find((entry) => entry.green !== false) ??
+        members.find((entry) => hasPushedFix(entry, infos.get(entry.id))) ??
         (await firstBehind(waiting, infos));
       if (!head) return;
       const outcome = await stepHead(head.id, infos.get(head.id));
@@ -603,6 +626,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         // A retargeted pull request goes to the back of its new base's lane, to be updated and tested there.
         const {
           fix: _fix,
+          failedHead: _failed,
           testedHead: _head,
           testedBase: _base,
           rerunHead: _rerun,

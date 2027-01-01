@@ -33,6 +33,8 @@ export interface MergeQueueEntryRecord {
   readonly stepSince: string;
   /** Only at step `fixing`. */
   readonly fix?: MergeQueueFix;
+  /** Only at step `fixing`: the head commit that failed. */
+  readonly failedHead?: string;
   /** Last seen, for waiting and fixing entries. */
   readonly green?: boolean;
   /** Last seen. */

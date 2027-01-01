@@ -54,6 +54,7 @@ function decodeEntry(value: unknown): MergeQueueEntryRecord {
     (value.step === "fixing") !== (value.fix !== undefined) ||
     (value.green !== undefined && typeof value.green !== "boolean") ||
     (value.checks !== undefined && !isChecks(value.checks)) ||
+    !optionalText(value.failedHead) ||
     !optionalText(value.testedHead) ||
     !optionalText(value.testedBase) ||
     !optionalText(value.rerunHead) ||
