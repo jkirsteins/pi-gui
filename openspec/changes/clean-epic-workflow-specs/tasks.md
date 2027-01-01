@@ -395,7 +395,7 @@ Refuted, no change:
 
 ### R6. `silence-watch`
 
-- [ ] R6.1 (F19) A file that is being written.
+- [x] R6.1 (F19) A file that is being written.
 
   In "Only a thread's own entries count as activity", replace:
 
@@ -409,7 +409,7 @@ Refuted, no change:
   SHALL NOT count. A last line that is only half written SHALL be skipped.
   ````
 
-- [ ] R6.2 (F54) The text starts with these words and goes on.
+- [x] R6.2 (F54) The text starts with these words and goes on.
 
   In "The user is told about a stalled task", replace:
 
@@ -423,7 +423,7 @@ Refuted, no change:
   The notification SHALL start with "Task stalled" and
   ````
 
-- [ ] R6.3 (next to F54) "As usual" says nothing.
+- [x] R6.3 (next to F54) "As usual" says nothing.
 
   In "Work that waits on purpose is not reported", replace:
 

@@ -8,7 +8,7 @@ Notices when the work of a task goes silent, asks the thread that leads it to ch
 
 ### Requirement: Only a thread's own entries count as activity
 
-The app SHALL take a thread's last activity from its session file: the time of the newest entry that is a message with the role `assistant` or `toolResult`. Any other entry, a thread's running status and an open tool call SHALL NOT count.
+The app SHALL take a thread's last activity from its session file: the time of the newest entry that is a message with the role `assistant` or `toolResult`. Any other entry, a thread's running status and an open tool call SHALL NOT count. A last line that is only half written SHALL be skipped.
 
 #### Scenario: Others wrote after the thread
 
@@ -74,7 +74,7 @@ The app SHALL send nothing about work that waits: a watched thread has an open c
 #### Scenario: The merge queue entry is at "fixing"
 
 - **WHEN** the lead's merge queue entry is at the step "fixing"
-- **THEN** the work is watched as usual
+- **THEN** 45 minutes of silence send a message
 
 ### Requirement: Two messages, then the user is told once
 
@@ -155,7 +155,7 @@ The message SHALL arrive as a thread message from pi-gui, SHALL start a run when
 
 ### Requirement: The user is told about a stalled task
 
-The notification SHALL read "Task stalled" and belong to the recipient thread, and the sidebar SHALL mark the lead's row as stalled.
+The notification SHALL start with "Task stalled" and belong to the recipient thread, and the sidebar SHALL mark the lead's row as stalled.
 
 #### Scenario: A subtask stalls
 
