@@ -8,7 +8,7 @@ The task lead can switch one of its workers to another model. The switch needs a
 
 ### Requirement: The lead proposes a worker model switch
 
-The lifecycle plugin SHALL register a tool `switch_worker_model` with the parameters `worker` (one of `designer`, `implementer`, `reviewer`, `babysitter`), `model` (`provider/model-id`) and `reason`. The lead MAY call it at any stage. An approved switch SHALL be recorded as pending for that worker's session.
+The lifecycle plugin SHALL register a tool `switch_worker_model` with the parameters `worker` (one of `designer`, `implementer`, `reviewer`, `babysitter`), `model` (`provider/model-id`) and `reason`. The lead MAY call it at any stage. An approved switch SHALL be recorded as pending for that worker's session, with the model and the reason.
 
 #### Scenario: A switch is approved
 
@@ -44,7 +44,7 @@ The plugin SHALL refuse a call, with no card and no pending switch, when the mod
 
 ### Requirement: Only the lead switches a worker of its task
 
-The plugin SHALL refuse a call, with no card and no pending switch, when the caller is not the lead, or the named role is not a worker role or has no worker recorded in this task. The result SHALL say what is wrong.
+The plugin SHALL refuse a call, with no card and no pending switch, when the caller is not the lead, or the named role is not a worker role or has no worker recorded in this task. The result SHALL say what is wrong and that nothing changed.
 
 #### Scenario: Another thread calls the tool
 
@@ -58,7 +58,7 @@ The plugin SHALL refuse a call, with no card and no pending switch, when the cal
 
 ### Requirement: A switch needs a reason and a way to ask
 
-The plugin SHALL refuse a call, with no card and no pending switch, when the reason is empty, or when the user has to decide and the thread has no window to ask in. The result SHALL say what is wrong.
+The plugin SHALL refuse a call, with no card and no pending switch, when the reason is empty, or when the user has to decide and the thread has no window to ask in. The result SHALL say what is wrong and that nothing changed.
 
 #### Scenario: The reason is missing
 

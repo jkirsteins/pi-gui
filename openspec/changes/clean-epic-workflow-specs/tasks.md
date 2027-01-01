@@ -73,7 +73,7 @@ Refuted, no change:
 
 ### R1. `worker-model-switch`
 
-- [ ] R1.1 (F1) Every refusal says what is wrong and that nothing changed.
+- [x] R1.1 (F1) Every refusal says what is wrong and that nothing changed.
 
   In "Only the lead switches a worker of its task", replace:
 
@@ -99,7 +99,7 @@ Refuted, no change:
   The result SHALL say what is wrong and that nothing changed.
   ````
 
-- [ ] R1.2 (F2) The pending switch holds the model and the reason.
+- [x] R1.2 (F2) The pending switch holds the model and the reason.
 
   In "The lead proposes a worker model switch", replace:
 
