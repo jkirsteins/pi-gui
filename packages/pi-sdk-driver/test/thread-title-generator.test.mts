@@ -210,7 +210,7 @@ await test("an unknown selected model falls back to the first fallback model wit
   await withTitleEnvironment(["anthropic", "openai"], async (context) => {
     const title = await generateThreadTitle(
       context.workspace,
-      { prompt: FIRST_PROMPT, model: { provider: "claude-bridge", modelId: "claude-opus-5-5" } },
+      { prompt: FIRST_PROMPT, model: { provider: "ext-bridge", modelId: "ext-model" } },
       { agentDir: context.agentDir },
     );
 
@@ -226,7 +226,7 @@ await test("fallback skips models without credentials", async () => {
   await withTitleEnvironment(["openai"], async (context) => {
     const title = await generateThreadTitle(
       context.workspace,
-      { prompt: FIRST_PROMPT, model: { provider: "claude-bridge", modelId: "claude-opus-5-5" } },
+      { prompt: FIRST_PROMPT, model: { provider: "ext-bridge", modelId: "ext-model" } },
       { agentDir: context.agentDir },
     );
 
@@ -242,7 +242,7 @@ await test("a selected model without credentials falls back", async () => {
   await withTitleEnvironment(["anthropic"], async (context) => {
     const title = await generateThreadTitle(
       context.workspace,
-      { prompt: FIRST_PROMPT, model: { provider: "openai", modelId: "gpt-5.4-mini" } },
+      { prompt: FIRST_PROMPT, model: { provider: "local-selected", modelId: "local-model" } },
       { agentDir: context.agentDir },
     );
 

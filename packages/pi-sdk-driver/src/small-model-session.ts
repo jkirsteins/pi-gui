@@ -1,4 +1,11 @@
-import { createBillingCredentials, type ProviderApiKeyLookup } from "./billing-credentials.js";
+import {
+  BILLING_PROVIDER_IDS,
+  createBillingCredentials,
+  defaultBilling,
+  type ProviderApiKeyLookup,
+  type ThreadBilling,
+} from "./billing-credentials.js";
+import { missingCredentialMessage } from "@pi-gui/session-driver/billing";
 import { createPiAuthStorage } from "./pi-auth-storage.js";
 import { join } from "node:path";
 import {
@@ -16,7 +23,10 @@ import { messageText as sessionMessageText } from "./session-supervisor-utils.js
 export interface SmallModelPromptOptions {
   readonly systemPrompt: string;
   readonly userPrompt: string;
+  /** Used itself when it is usable here; its billing decides the credential. */
   readonly model?: SessionModelSelection;
+  /** Decides only the credential, when its own model is not to be used. */
+  readonly pick?: SessionModelSelection;
   readonly thinkingLevel?: string;
   readonly signal?: AbortSignal;
   /** Names the feature in the log line written when no model is usable. */
@@ -29,6 +39,25 @@ const FALLBACK_MODELS: readonly SessionModelSelection[] = [
   { provider: "google", modelId: "gemini-flash-latest" },
   { provider: "github-copilot", modelId: "claude-haiku-5.5" },
 ];
+
+const BILLED_SMALL_MODELS: Readonly<Record<string, string>> = {
+  anthropic: "claude-haiku-5-5",
+  openai: "gpt-5.4-mini",
+  "openai-codex": "gpt-6-luna",
+};
+
+/** The credential a small request must use. Undefined for a maker with no billing pick. */
+function billingOfPick(
+  pick: SessionModelSelection | undefined,
+  authPath: string,
+): ThreadBilling | undefined {
+  if (pick?.provider === "claude-bridge") return { provider: "anthropic", billing: "plan" };
+  if (!pick || !BILLING_PROVIDER_IDS.has(pick.provider)) return undefined;
+  return {
+    provider: pick.provider,
+    billing: pick.billing ?? defaultBilling(pick.provider, authPath),
+  };
+}
 
 type SmallModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 
@@ -49,16 +78,12 @@ export async function runSmallModelPrompt(
   const settingsManager = SettingsManager.inMemory({
     compaction: { enabled: false },
     retry: { enabled: false },
+    transport: "sse",
   });
   const resourceLoader = createResourceLoader(options.systemPrompt);
-  const modelRuntime = await createSmallModelRuntime(
-    deps.agentDir,
-    deps.providerApiKey,
-    options.model,
-  );
-
-  const allowFallback = options.model?.billing === undefined;
-  const titleModel = await resolveSmallModel(modelRuntime, options.model, allowFallback);
+  const billing = billingOfPick(options.model ?? options.pick, join(deps.agentDir, "auth.json"));
+  const modelRuntime = await createSmallModelRuntime(deps.agentDir, deps.providerApiKey, billing);
+  const titleModel = await resolveSmallModel(modelRuntime, options.model, billing);
   if (!titleModel) {
     const selected = options.model ? `${options.model.provider}/${options.model.modelId}` : "none";
     console.warn(`${options.skippedLabel} skipped: no usable title model (selected: ${selected}).`);
@@ -103,13 +128,13 @@ export async function runSmallModelPrompt(
 async function createSmallModelRuntime(
   agentDir: string,
   providerApiKey: ProviderApiKeyLookup = () => undefined,
-  model?: SessionModelSelection,
+  billing?: ThreadBilling,
 ): Promise<ModelRuntime> {
   const modelRuntime = await ModelRuntime.create({
     credentials: createBillingCredentials(
       await createPiAuthStorage(join(agentDir, "auth.json")),
       providerApiKey,
-      (providerId) => (providerId === model?.provider ? model.billing : undefined),
+      (providerId) => (providerId === billing?.provider ? billing.billing : undefined),
     ),
     modelsPath: join(agentDir, "models.json"),
     refreshOnCreate: false,
@@ -119,30 +144,39 @@ async function createSmallModelRuntime(
 }
 
 export type SmallModelCompletion =
-  | { readonly status: "no-model" }
+  | { readonly status: "no-model"; readonly missing?: string }
   | { readonly status: "failed" }
   | { readonly status: "completed"; readonly text: string };
 
-/** One request to the first fallback model with credentials. No agent session, no tools, no working folder. */
+/** One request to the pick's small model, or without a billing pick the first fallback model with credentials. No agent session, no tools, no working folder. */
 export async function completeWithFallbackModel(
   options: {
     readonly systemPrompt: string;
     readonly userPrompt: string;
     readonly skippedLabel: string;
+    readonly pick?: SessionModelSelection | undefined;
   },
   deps: { readonly agentDir: string; readonly providerApiKey?: ProviderApiKeyLookup },
 ): Promise<SmallModelCompletion> {
-  const modelRuntime = await createSmallModelRuntime(deps.agentDir, deps.providerApiKey);
-  const resolved = await resolveSmallModel(modelRuntime, undefined, true);
+  const billing = billingOfPick(options.pick, join(deps.agentDir, "auth.json"));
+  const modelRuntime = await createSmallModelRuntime(deps.agentDir, deps.providerApiKey, billing);
+  const resolved = await resolveSmallModel(modelRuntime, undefined, billing);
   if (!resolved) {
     console.warn(`${options.skippedLabel} skipped: no usable title model (selected: none).`);
-    return { status: "no-model" };
+    return {
+      status: "no-model",
+      ...(billing ? { missing: missingCredentialMessage(billing.provider, billing.billing) } : {}),
+    };
   }
   try {
-    const message = await modelRuntime.completeSimple(resolved.model, {
-      systemPrompt: options.systemPrompt,
-      messages: [{ role: "user", content: options.userPrompt, timestamp: Date.now() }],
-    });
+    const message = await modelRuntime.completeSimple(
+      resolved.model,
+      {
+        systemPrompt: options.systemPrompt,
+        messages: [{ role: "user", content: options.userPrompt, timestamp: Date.now() }],
+      },
+      { transport: "sse" },
+    );
     if (message.stopReason !== "stop") {
       return { status: "failed" };
     }
@@ -158,11 +192,14 @@ export async function completeWithFallbackModel(
 async function resolveSmallModel(
   modelRuntime: ModelRuntime,
   selected: SessionModelSelection | undefined,
-  allowFallback: boolean,
+  billing: ThreadBilling | undefined,
 ): Promise<{ readonly model: SmallModel; readonly isFallback: boolean } | undefined> {
+  const fallbacks = billing
+    ? [{ provider: billing.provider, modelId: BILLED_SMALL_MODELS[billing.provider]! }]
+    : FALLBACK_MODELS;
   const candidates = [
     ...(selected ? [{ selection: selected, isFallback: false }] : []),
-    ...(allowFallback ? FALLBACK_MODELS : []).map((selection) => ({ selection, isFallback: true })),
+    ...fallbacks.map((selection) => ({ selection, isFallback: true })),
   ];
   for (const { selection, isFallback } of candidates) {
     const model = modelRuntime.getModel(selection.provider, selection.modelId);
