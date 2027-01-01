@@ -16,8 +16,8 @@ The second one finds common left-overs only. Step 5 of the method is the real ch
 ## 2. Small files
 
 - [x] 2.1 `child-thread-identity` and `child-restart-status`. Prove both.
-- [ ] 2.2 `worker-model-switch` (D1). Prove it.
-- [ ] 2.3 `task-workers` (D1, D4, one protected name). Prove it.
+- [x] 2.2 `worker-model-switch` (D1). Prove it.
+- [x] 2.3 `task-workers` (D1, D4, one protected name). Prove it.
 - [ ] 2.4 `thread-messages` and `same-project-threads`. They own the steer rule and the origin header. Prove both.
 - [ ] 2.5 `start-thread-tool` (P1, P2). Prove it.
 - [ ] 2.6 `child-completion-notice`. Prove it.
