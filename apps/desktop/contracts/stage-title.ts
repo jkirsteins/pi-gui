@@ -66,14 +66,17 @@ export type ShownStage = ThreadStage | "Queued";
 
 /**
  * The stage a thread's row shows. A merged pull request shows "Merged"; a task in the merge queue
- * shows "Queued", because "Ready" would say that it waits for the user.
+ * shows "Queued", because "Ready" would say that it waits for the user. A workflow row shows only a
+ * finished stage: each subtask has its own stage.
  */
 export function shownStage(
   stage: ThreadStage | undefined,
   pullRequests: readonly PullRequestRecord[] | undefined,
   queued = false,
+  isWorkflow = false,
 ): ShownStage | undefined {
   if (!stage || isFinishedStage(stage)) return stage;
+  if (isWorkflow) return undefined;
   if (pullRequests?.some((pullRequest) => pullRequest.state === "merged")) return "Merged";
   return queued ? "Queued" : stage;
 }
