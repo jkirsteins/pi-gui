@@ -110,8 +110,10 @@ Findings of the review at `65432f0d2`. Both are accepted. The fixes were built a
 
 #### The lead's real model answers typed replies in the thread
 
-- Four scenes, eight runs each: `pnpm build:shared && node plugins/lifecycle/test/live/answer-reply.live.mjs`
-  (about 10 min, expensive: 32 short runs of the lead's real model and a judge on the user's Claude subscription)
+- The lead answers typed text before its next card: `pnpm build:shared && node plugins/lifecycle/test/live/answer-reply.live.mjs`
+  (about 10 min, expensive: 32 short runs of the lead's real model and a judge on the user's Claude subscription; both scenarios share this one run)
+- The lead goes on after a pick with no text: `pnpm build:shared && node plugins/lifecycle/test/live/answer-reply.live.mjs`
+  (about 10 min, expensive: 32 short runs of the lead's real model and a judge on the user's Claude subscription; both scenarios share this one run)
 
 ### lead-decisions
 

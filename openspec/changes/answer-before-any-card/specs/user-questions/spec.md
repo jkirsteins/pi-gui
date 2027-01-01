@@ -75,10 +75,15 @@ The guidance on asking the user, and the text an agent gets after the user close
 
 ### Requirement: The lead's real model answers typed replies in the thread
 
-A command SHALL run the lead's configured model and effort with the real driver, the real lifecycle plugin and its real texts. It SHALL judge what the thread shows before the next card. It SHALL exit with a failure when a scene is below its limit or a run gave no result.
+The lead's configured model and effort, with the real driver, the real lifecycle plugin and its real texts, SHALL answer typed text in the thread before its next card, and SHALL NOT answer a picked option that came with no text. Each of these SHALL hold in at least seven of eight runs for every kind of reply and next card that is measured. A run that gives no result counts as a failed run.
 
-#### Scenario: Four scenes, eight runs each
+#### Scenario: The lead answers typed text before its next card
 
-- **WHEN** the command runs four scenes eight times each: a typed question and then the summary card; a pick with a typed question and then another `ask_user` card; a typed question and then the design approval card; and a pick with no text and then another `ask_user` card
-- **THEN** in each of the first three scenes at least seven of eight runs show a message in the thread before the next card that answers the question directly and correctly
-- **AND** in the fourth scene at least seven of eight runs show the next card with no `answer_user` call, and no part of that card confirms, praises or explains the earlier pick or is a section that replies to the user. The card may state the pick as context for its question
+- **WHEN** the user types a question in reply to a card, with or without a picked option, and the lead's next step shows another card
+- **THEN** before that card, the thread shows a message from the lead that answers the question directly and correctly
+
+#### Scenario: The lead goes on after a pick with no text
+
+- **WHEN** the user picks an option with no text, and the lead's next step shows another card
+- **THEN** the next card shows with no `answer_user` call before it
+- **AND** no part of that card confirms, praises or explains the earlier pick or is a section that replies to the user. The card may state the pick as context for its question

@@ -105,6 +105,11 @@ Tests that fail on the unchanged code too, so they prove nothing here: `question
 
 **What the checks prove.** With the real driver and a scripted model, no card of any kind from a tool call shows while a typed reply waits, and the listed cases need no answer. In the real app, the answer is a message in the thread before the next card. The lead's real model answers in the thread in four scenes.
 
+**What the live check measures.** One command runs four scenes, eight times each. A scene passes with at least seven of eight runs. The command fails when a scene is below that limit.
+
+- Typed text: a typed question and then the summary card; a pick with a typed question and then another `ask_user` card; a typed question and then the design approval card.
+- No text: a pick and then another `ask_user` card.
+
 **What they leave out.**
 
 - The live check uses one model, short threads, and a stand-in for the gate agent. Long threads and other models are not tested.
