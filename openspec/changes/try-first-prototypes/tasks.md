@@ -1,10 +1,10 @@
 ## 1. Instructions
 
-- [ ] 1.1 In `plugins/lifecycle/test/prompts.test.ts`, write three tests. Read each section with the file's own helpers. See them fail.
+- [x] 1.1 In `plugins/lifecycle/test/prompts.test.ts`, write three tests. Read each section with the file's own helpers. See them fail.
   - "the lead's try-first rules", section "Try first" of `lead.md`: the prompt line `Prototype: <short name>` with no `Role:` header; the branch `proto/<short-name>`; the start for discuss, for design and from build onwards; the options of both questions; `ask_reason`; `gh pr ready --undo`; `set_stage` with `stage: "review"`; never merge the prototype branch.
   - "the helper's prototype rules", section "Prototype" of `helper.md`: a clone in a new sub-folder of the scratch folder; no `git worktree add`; push only the prototype branch; no pull request; no spec and no new tests; report how to get the build, what differs and the shortcuts, also when there is nothing to say.
   - "the shared rules name the prototype exception", rule 1 of `always.md`: the one exception, its own branch, never merged.
-- [ ] 1.2 Put the text of Decisions 1 to 3 in `always.md`, `helper.md` and `lead.md`, word for word. The tried copies are in the task's scratch folder under `eval/after/plugins/lifecycle/prompts/`. If a prompt changed on the base branch since, add the text by hand and do not copy the file. See the tests pass.
+- [x] 1.2 Put the text of Decisions 1 to 3 in `always.md`, `helper.md` and `lead.md`, word for word. The tried copies are in the task's scratch folder under `eval/after/plugins/lifecycle/prompts/`. If a prompt changed on the base branch since, add the text by hand and do not copy the file. See the tests pass.
 
 ## 2. The eval
 

@@ -1331,3 +1331,47 @@ test("the cost code and the designer prompt name no project, platform or suite",
       /\b(pi-gui|ios|iphone|xcode|xcodebuild|simctl|playwright|electron)\b/i,
     );
 });
+
+function hasParts(text: string, parts: string[]) {
+  for (const part of parts) assert.ok(text.includes(part), `missing: ${part}`);
+}
+
+test("the lead's try-first rules", () => {
+  hasParts(section(read("lead.md"), "Try first"), [
+    "The first line of its prompt must be exactly `Prototype: <short name>`, with no `Role:` header.",
+    "a new branch `proto/<short-name>`",
+    "in discuss `origin/<base>`",
+    "in design the same plus the draft design",
+    "from build onwards the task's latest pushed commit",
+    '"Try a prototype first (recommended)" and "Build it without a prototype"',
+    '"Keep it", "Change it" and "Drop it"',
+    "`ask_reason`",
+    "`gh pr ready --undo`",
+    '`set_stage` with `stage: "review"`',
+    "Never merge the prototype branch.",
+  ]);
+});
+
+test("the helper's prototype rules", () => {
+  hasParts(section(read("helper.md"), "Prototype"), [
+    "Work in a clone of the repository in a new sub-folder of the scratch folder",
+    "Do not use `git worktree add`",
+    "Push only the prototype branch",
+    "Never open a pull request",
+    "Write no spec and no new tests.",
+    "Report how to get the build",
+    "where it differs from what the prompt asked, the shortcuts you took",
+    "When nothing differs from the prompt, or you took no shortcut, say that too.",
+  ]);
+});
+
+test("the shared rules name the prototype exception", () => {
+  const rule = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("1. "));
+  assert.ok(rule, "rule 1");
+  hasParts(rule, [
+    "The one exception is a prototype",
+    "It lives on its own branch and is never merged.",
+  ]);
+});

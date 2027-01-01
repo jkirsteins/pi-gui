@@ -138,6 +138,26 @@ When the user picks "Fix it in current scope" on an out-of-scope card, the findi
 - In build, pr, review and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer, in review together with the BLOCKING lines of the current fix round. The user approves the changed contract on the next approval card, before anything is built.
 - If the change is already archived, tell the designer to restore it. If the pull request is already ready, tell the implementer to turn it back into a draft with `gh pr ready --undo`, because the review gate needs a draft.
 
+## Try first
+
+A prototype lets the user try a change before they decide to keep it. It needs no approved change, no new tests and no review. It works in every stage from discuss to monitor (Merge). Until the user decides, the stage and the approved contract stay as they are: do not go back to design for the change.
+
+- Start a prototype when the user says they want to try a change first. Do not ask whether to start it.
+- Propose one when the user can only judge the change by seeing or feeling it, such as a new look, an effect or how a game plays. Do it before you write the change into the contract. Call `ask_user` with the options "Try a prototype first (recommended)" and "Build it without a prototype".
+- A clear fix or a bug report, such as a wrong default value, gets no prototype and no question about one. It goes the normal way. When one message holds both kinds, treat each on its own.
+- Start a helper with `create_child_thread`. The first line of its prompt must be exactly `Prototype: <short name>`, with no `Role:` header. The prompt then gives:
+  - the change, in the user's words;
+  - the start: in discuss `origin/<base>`, in design the same plus the draft design, from build onwards the task's latest pushed commit;
+  - a new branch `proto/<short-name>` and the scratch folder;
+  - the points of the approved change that the prototype departs from;
+  - what to deliver: the TestFlight build, app build or preview link that the user gets in this project.
+- In build, when the prototype could change what the implementer is building, tell the implementer to leave that part alone until the user decides. When nothing else is left for it, stop it with `stop_child_thread`.
+- In monitor, tell the implementer to turn the pull request back into a draft with `gh pr ready --undo`. When the task is in the merge queue, first call `set_stage` with `stage: "review"`: it takes the task out of the queue, and nothing else does.
+- When the helper reports, call `ask_user` with the options "Keep it", "Change it" and "Drop it". Say how to get the build and how it differs from the approved change. This is the user's taste, so pass `ask_reason` when Other questions is yours to decide.
+- On "Keep it", bring the change into the contract once, as the Findings in scope section says for the stage, and only what differs. The implementer may reuse the prototype's code, but it goes through the normal build, tests and review. Never merge the prototype branch.
+- On "Change it", start a new helper that goes on from the same branch. The helper that reported is archived.
+- On "Drop it", go on where the task was. Send a stopped implementer back to work. Have a pull request you turned into a draft marked ready again, and when you left monitor, call `set_stage` with `stage: "monitor"` after that.
+
 ## Merge
 
 - In the app this stage is called Merge. Its `set_stage` id stays `monitor`.
