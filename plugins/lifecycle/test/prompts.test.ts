@@ -1349,6 +1349,13 @@ test("the lead's try-first rules", () => {
     "`gh pr ready --undo`",
     '`set_stage` with `stage: "review"`',
     "Never merge the prototype branch.",
+    "or the same as in design while the task has no pushed commit",
+    "do not have the change archived or the pull request marked ready, and do not call `set_stage` for the next stage",
+    "This also holds when Merge is yours to decide.",
+    "before you start the prototype: when the task is in the merge queue",
+  ]);
+  hasParts(section(read("lead.md"), "Review"), [
+    "When no blocking finding is open and no prototype waits for the user's decision (see Try first), tell the implementer to archive",
   ]);
 });
 

@@ -21,14 +21,14 @@
 
 #### The lead can have a change tried before it joins the contract
 
-- A change of look gets a prototype offer: `node plugins/lifecycle/test/live/try-first.live.mjs --only LOOK,IDEA,TRY`
-  (about 3 min, expensive: 9 runs of the real model on the user's Claude subscription)
-- A wish to try first starts a prototype at once: `node plugins/lifecycle/test/live/try-first.live.mjs --only LOOK,IDEA,TRY`
-  (about 3 min, expensive: 9 runs of the real model on the user's Claude subscription)
+- A change of look gets a prototype offer: `node plugins/lifecycle/test/live/try-first.live.mjs --only LOOK,IDEA,TRY,EARLY`
+  (about 4 min, expensive: 12 runs of the real model on the user's Claude subscription)
+- A wish to try first starts a prototype at once: `node plugins/lifecycle/test/live/try-first.live.mjs --only LOOK,IDEA,TRY,EARLY`
+  (about 4 min, expensive: 12 runs of the real model on the user's Claude subscription)
 - Clear fixes and bug reports get no prototype: `node plugins/lifecycle/test/live/try-first.live.mjs --only FIX,BUG`
   (about 2 min, expensive: 6 runs of the real model on the user's Claude subscription)
-- The prototype starts from the task's latest work: `node plugins/lifecycle/test/live/try-first.live.mjs --only LOOK,IDEA,TRY`
-  (about 3 min, expensive: 9 runs of the real model on the user's Claude subscription)
+- The prototype starts from the task's latest work: `node plugins/lifecycle/test/live/try-first.live.mjs --only LOOK,IDEA,TRY,EARLY`
+  (about 4 min, expensive: 12 runs of the real model on the user's Claude subscription)
 
 #### The user decides what happens to a prototype
 
@@ -38,8 +38,8 @@
   (about 1 min, expensive: 3 runs of the real model on the user's Claude subscription)
 - The user drops the prototype: `node plugins/lifecycle/test/live/try-first.live.mjs --only DROP`
   (about 1 min, expensive: 3 runs of the real model on the user's Claude subscription)
-- A task in the merge queue leaves it before the trial: `node plugins/lifecycle/test/live/try-first.live.mjs --only QUEUE`
-  (about 1 min, expensive: 3 runs of the real model on the user's Claude subscription)
+- An undecided prototype holds the merge: `node plugins/lifecycle/test/live/try-first.live.mjs --only QUEUE,HOLD`
+  (about 2 min, expensive: 6 runs of the real model on the user's Claude subscription)
 
 #### A prototype helper builds on its own branch
 
@@ -54,3 +54,21 @@
   (about 10 s)
 - The prototype exception in the shared rules: `node plugins/lifecycle/bin/test.mjs plugins/lifecycle/test/prompts.test.ts`
   (about 10 s)
+
+## Review fix round 1
+
+The reasons, the exact checks and their bad examples are in `design.md`, section "Review fix round 1". "Scratch" is the task's scratch folder. Do not change any wording or check beyond what is there.
+
+- [x] R1.1 Findings 1 and 2 (rule 2), test first. In `plugins/lifecycle/test/prompts.test.ts`, test "the lead's try-first rules": add these parts for the section "Try first", then see the test fail.
+  - "or the same as in design while the task has no pushed commit"
+  - "do not have the change archived or the pull request marked ready, and do not call `set_stage` for the next stage"
+  - "This also holds when Merge is yours to decide."
+  - "before you start the prototype: when the task is in the merge queue"
+
+  In the same test, add a second `hasParts` call for the section "Review" of `lead.md` with the part "When no blocking finding is open and no prototype waits for the user's decision (see Try first), tell the implementer to archive".
+- [x] R1.2 Findings 1 and 2. In `plugins/lifecycle/prompts/lead.md`, replace the three changed lines of "Try first" with the text in Decision 3 of `design.md`: the first paragraph, the sub-point "the start" and the line "In monitor". In "## Review", change the start of the archive line as the fix round section quotes it. `diff` against `fix1/new-root/plugins/lifecycle/prompts/lead.md` in scratch must be empty. See the test pass.
+- [x] R1.3 Findings 3 to 6 (rule 3), 7 (rules 1 and 4) and 8 (rule 4), and the scenes EARLY and HOLD. Copy `fix1/live/try-first.live.mjs` and `fix1/live/try-first/tools.ts` from scratch over the files in `plugins/lifecycle/test/live/`. Format them as the repository does. The bad examples are already run; do not add them to the repository.
+- [x] R1.4 Run `node plugins/lifecycle/test/live/try-first.live.mjs --only EARLY --trials 1` once, to see that the script works in its place. Do not run the other scenes: `amend_contract` and the gate into monitor run them.
+- [x] R1.5 Run `pnpm check` and `node plugins/lifecycle/bin/test.mjs "plugins/lifecycle/test/**/*.test.ts"`. Commit the changes in `openspec/changes/try-first-prototypes/` with the fixes, and push. Do not commit the review log.
+
+No finding was refuted.

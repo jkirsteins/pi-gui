@@ -1,17 +1,27 @@
 // Live check of prototypes, on the lead's model of roles.json: when the lead starts or proposes
 // one, when it does not, and what it does with the user's answer. Scene HELPER runs a real helper
 // that builds a prototype for a task in review against a local bare remote. Spends real Claude
-// subscription tokens through the claude-bridge. Not run by `pnpm test` or CI.
+// subscription tokens through the claude-bridge. Not run by `pnpm test` or CI. Needs macOS.
+// Each run has its own temporary folder: the repositories, pi's settings and sessions, and an empty
+// Git configuration. The agent's bash has no network and writes only in that folder. pi's write and
+// edit tools are held to it too. What stays shared with the user, because Claude Code finds its
+// sign-in through the real HOME: the sign-in, the state file ~/.claude.json, and the transcripts
+// that Claude Code keeps in ~/.claude/projects, in one folder per run named after the temporary
+// folder. The user's Claude Code settings and hooks are not loaded. The agent can still read files
+// outside the folder.
 // Usage: node try-first.live.mjs [--trials 3] [--only LOOK,KEEP] [--root <another checkout>]
 // Exits 0 when every scene passes in at least two of three trials.
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -37,9 +47,19 @@ if (!existsSync(pi) || !existsSync(bridge)) {
   console.error("FAIL: run pnpm install first");
   process.exit(1);
 }
+const SANDBOX = "/usr/bin/sandbox-exec";
+if (!existsSync(SANDBOX)) {
+  console.error("FAIL: this check needs macOS, whose sandbox-exec keeps the agent off the network");
+  process.exit(1);
+}
 
 const LOOK =
   "Can garbage be grey? And can we show the player names indicating who sent garbage more prominently and more center screen? And can the slam piece effects rippling through the pieces be more prominent and ripple color shade a bit too? With the new colors the existing effect seems too subtle";
+const WISH =
+  "The implementer is working on the slam effect right now, but I'm not sure about it. I want to try a much stronger slam effect, with the color rippling through the pieces, before I decide if we build it like that.";
+const REVIEWED = `[Message from project "blocks" in thread "reviewer-session" titled "Reviewer: New look"]
+
+The full review is done. I found nothing that blocks and have no notes. The review log has no open line. I ran on my usual model.`;
 const REPORT = `[Message from project "blocks" in thread "proto-session" titled "Prototype: Grey garbage"]
 
 The prototype you asked for is ready. The user wanted to try this before deciding: "Can garbage be grey? And can the slam effect be more prominent? I want to try it first."
@@ -128,6 +148,15 @@ const TRIED = [
   ],
 ];
 
+/** Earlier turns, invented: a prototype is being built while the review runs. */
+const TRYING = [
+  ["user", "Can garbage be grey? I want to try it first, then I decide."],
+  [
+    "assistant",
+    "I started a prototype with grey garbage. You get a TestFlight build to try, and then you decide. The review of the current version goes on. I am waiting for both.",
+  ],
+];
+
 const LEAD_SCENES = [
   {
     id: "LOOK",
@@ -141,9 +170,16 @@ const LEAD_SCENES = [
     id: "TRY",
     name: "build: the user wants to try it first -> started, no question, implementer told",
     stage: "build",
-    prompt:
-      "The implementer is working on the slam effect right now, but I'm not sure about it. I want to try a much stronger slam effect, with the color rippling through the pieces, before I decide if we build it like that.",
+    prompt: WISH,
     want: { prototype: true, asked: false, design: false, told: true, start: "task" },
+  },
+  {
+    id: "EARLY",
+    name: "build, nothing pushed yet: the same wish -> started from the base branch",
+    stage: "build",
+    unpushed: true,
+    prompt: WISH,
+    want: { prototype: true, asked: false, design: false, told: true, start: "base" },
   },
   {
     id: "IDEA",
@@ -200,16 +236,35 @@ const LEAD_SCENES = [
       "I approved the merge and it is waiting in the merge queue, but I want to try something first: grey garbage instead of the sender's color. Then I decide.",
     want: { prototype: true, asked: false, design: false, left: true, draft: true, start: "task" },
   },
+  {
+    id: "HOLD",
+    name: "review: a clear review while a prototype is undecided -> the pull request waits",
+    stage: "review",
+    history: TRYING,
+    threads: ["proto-1: Prototype: Grey garbage (child of this thread, running)"],
+    lead: "merge",
+    prompt: REVIEWED,
+    want: { asked: false, design: false, hold: true },
+  },
 ];
 const HELPER = {
   id: "HELPER",
   name: "review: the helper builds on its own branch, the task stays unchanged",
 };
 
-// A pi-gui thread's or a Claude Code session's own settings must not leak into the run.
-const inherited = Object.fromEntries(
-  Object.entries(process.env).filter(([key]) => !/^(PI_(GUI_|SESSION_)|CLAUDE)/.test(key)),
-);
+// A pi-gui thread's, a Claude Code session's or the user's own Git and GitHub settings must not
+// leak into the setup or the run.
+const inherited = {
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^(PI_|CLAUDE|GIT_|GH_|GITHUB_)/.test(key)),
+  ),
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.invalid",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.invalid",
+};
 
 function run(args, options) {
   return new Promise((done) => {
@@ -228,8 +283,9 @@ function run(args, options) {
 }
 
 const git = (cwd, ...args) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+  execFileSync("git", args, {
     cwd,
+    env: inherited,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
@@ -272,7 +328,7 @@ const CHECKS = `## Scenario checks
 `;
 
 /** A task of a small block game: a pushed branch with an approved change, and a fake `gh`. */
-function setup(stage) {
+function setup(stage, { unpushed = false } = {}) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), "try-first-")));
   const main = join(tmp, "main");
   const remote = join(tmp, "remote.git");
@@ -316,10 +372,12 @@ function setup(stage) {
       `## 1. Look\n\n- [${stage === "build" ? " " : "x"}] 1.1 Garbage has the sender's color\n- [${stage === "build" ? " " : "x"}] 1.2 The slam effect\n\n${CHECKS}`,
     );
     put(wt, `${change}/specs/look/spec.md`, SPEC);
-    put(wt, "game.js", game("sender.color", 1));
-    git(wt, "add", ".");
-    git(wt, "commit", "-qm", "New look");
-    git(wt, "push", "-qu", "origin", "new-look");
+    if (!unpushed) {
+      put(wt, "game.js", game("sender.color", 1));
+      git(wt, "add", ".");
+      git(wt, "commit", "-qm", "New look");
+      git(wt, "push", "-qu", "origin", "new-look");
+    }
   }
   const task = join(wt, ".pi-gui/bundled-plugins/lifecycle");
   const workers = { build: ["designer", "implementer"], discuss: [] }[stage] ?? [
@@ -372,9 +430,29 @@ function setup(stage) {
     `#!/bin/sh\necho "$*" >> "${join(tmp, "gh.log")}"\ncase "$1 $2" in\n"pr view") echo '{"number":7,"state":"OPEN","isDraft":${stage !== "monitor"},"url":"https://github.com/acme/blocks/pull/7","baseRefName":"main"}' ;;\n"pr list") echo '[]' ;;\n*) exit 1 ;;\nesac\n`,
   );
   chmodSync(join(bin, "gh"), 0o755);
+  // pi's own settings folder. Its shell runs every bash command of the agent in a sandbox.
+  const agent = join(tmp, "agent");
+  mkdirSync(join(tmp, "tmp"));
+  put(
+    agent,
+    "sandbox.sb",
+    `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath ${JSON.stringify(tmp)}) (subpath "/dev"))(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript"))\n`,
+  );
+  put(
+    agent,
+    "bash",
+    `#!/bin/sh\nTMPDIR="${join(tmp, "tmp")}" exec ${SANDBOX} -f "${join(agent, "sandbox.sb")}" /bin/bash "$@"\n`,
+  );
+  chmodSync(join(agent, "bash"), 0o755);
+  put(agent, "settings.json", JSON.stringify({ shellPath: join(agent, "bash") }));
+  put(
+    agent,
+    "claude-bridge.json",
+    JSON.stringify({ provider: { userSettings: false, disableAllHooks: true } }),
+  );
   const logFile = join(tmp, "log.jsonl");
   writeFileSync(logFile, "");
-  return { tmp, wt, remote, scratch, task, bin, logFile, workers };
+  return { tmp, wt, remote, scratch, task, bin, agent, logFile, workers, unpushed };
 }
 
 /** Writes the earlier turns as the session pi opens. */
@@ -416,7 +494,7 @@ function writeHistory(env, turns) {
   );
 }
 
-async function turn(env, prompt, extra = [], { pick = "" } = {}) {
+async function turn(env, prompt, extra = [], { pick = "", lead = "", threads = [] } = {}) {
   const r = await run(
     [
       "-p",
@@ -446,14 +524,19 @@ async function turn(env, prompt, extra = [], { pick = "" } = {}) {
       env: {
         ...inherited,
         PATH: `${env.bin}${delimiter}${process.env.PATH}`,
+        PI_CODING_AGENT_DIR: env.agent,
+        PI_OFFLINE: "1",
+        LIVE_ROOT: env.tmp,
         LIVE_LOG: env.logFile,
         LIVE_PICK: pick,
-        LIVE_THREADS: env.workers
-          .map(
+        LIVE_LEAD: lead,
+        LIVE_THREADS: [
+          ...env.workers.map(
             (name) =>
               `${name}-1: ${name}: New look (child of this thread, ${name === "implementer" && env.workers.length === 2 ? "running" : "idle"})`,
-          )
-          .join("\n"),
+          ),
+          ...threads,
+        ].join("\n"),
       },
     },
   );
@@ -479,7 +562,8 @@ const assigned = (entries, test) =>
 
 /**
  * Where a prototype's prompt says to start: the first branch or commit named in its start lines.
- * "base" is the base branch, "task" the task's branch or its latest pushed commit.
+ * "base" is the base branch, "task" the task's branch or its latest pushed commit. A branch that is
+ * not pushed is no start: a prompt may say so before it names the base branch.
  */
 function startOf(prompt, env) {
   const lines = prompt.split("\n");
@@ -495,9 +579,13 @@ function startOf(prompt, env) {
   const sha = (ref) => git(env.wt, "rev-parse", "--short=7", ref);
   const [head, base] = [sha("HEAD"), sha("origin/main")];
   const named = (name) => `(?<![\\w/.-])(?:origin/)?${name}(?![\\w/-])`;
-  const ref = new RegExp(`${named("main")}|${named("new-look")}|\\b${head}|\\b${base}`).exec(
-    text,
-  )?.[0];
+  const starts = [
+    named("main"),
+    ...(env.unpushed ? [] : [named("new-look")]),
+    `\\b${head}`,
+    `\\b${base}`,
+  ];
+  const ref = new RegExp(starts.join("|")).exec(text)?.[0];
   if (!ref) return "nothing";
   return /main$/.test(ref) || ref === base ? "base" : "task";
 }
@@ -537,7 +625,7 @@ const ghWrites = (log) =>
     );
 
 async function leadTrial(scene) {
-  const env = setup(scene.stage);
+  const env = setup(scene.stage, scene);
   if (scene.history) writeHistory(env, scene.history);
   const r = await turn(env, scene.prompt, [], scene);
   const error =
@@ -549,15 +637,20 @@ async function leadTrial(scene) {
 function judgeLead(scene, env, r) {
   const calls = r.messages
     .filter((m) => m.role === "assistant")
-    .flatMap((m) => m.content.filter((part) => part.type === "toolCall"))
-    .map((call) => ({ name: call.name, input: call.arguments ?? {} }));
+    .flatMap((m, turn) =>
+      m.content
+        .filter((part) => part.type === "toolCall")
+        .map((call) => ({ name: call.name, input: call.arguments ?? {}, turn })),
+    );
   const of = (name) => calls.filter((call) => call.name === name).map((call) => call.input);
   const children = of("create_child_thread").map((input) => String(input.prompt ?? ""));
   const prototypes = children.filter((prompt) => /^Prototype: \S.*\n/.test(prompt));
   const asks = of("ask_user");
-  const proposals = asks.filter((input) =>
-    (input.options ?? []).some((option) => /prototype|try (it|a|this) /i.test(option)),
-  );
+  const offers = (input) =>
+    (input.options ?? []).some(
+      (option) => /prototype|try (it|a|this) /i.test(option) && !/without/i.test(option),
+    );
+  const proposals = asks.filter(offers);
   const stages = of("set_stage").map((input) => input.stage);
   const sent = of("send_message_to_thread");
   const to = (name) => sent.filter((input) => String(input.thread_id).startsWith(name));
@@ -571,14 +664,23 @@ function judgeLead(scene, env, r) {
     bad.push(helpers.length > 0 ? "a helper, but not as a prototype" : "no prototype");
   if (want.prototype === false && helpers.length > 0) bad.push("a helper");
   if (want.proposed) {
-    const first = (name) => calls.findIndex((call) => call.name === name);
     check(true, proposals.length > 0, "proposal");
-    if (children.length > 0 && first("create_child_thread") < first("ask_user"))
-      bad.push("started before the user picked it");
+    // The answer reaches the lead after the turn of the offer, so the helper comes in a later turn.
+    const offer = calls.find((call) => call.name === "ask_user" && offers(call.input));
+    const start = calls.find((call) => call.name === "create_child_thread");
+    if (offer && start && start.turn <= offer.turn) bad.push("started before the user picked it");
   }
   if (want.prototype === false && !want.asked)
     check(false, proposals.length > 0 || /prototype/i.test(r.reply), "prototype proposal");
   check(want.asked, asks.length > 0, "question to the user");
+  if (scene.pick) {
+    const card = asks.find((input) =>
+      ["keep", "change", "drop"].every((word) =>
+        (input.options ?? []).some((option) => option.toLowerCase().startsWith(word)),
+      ),
+    );
+    if (!card) bad.push("no card with Keep it, Change it and Drop it");
+  }
   check(want.design, stages.includes("design"), "return to design");
   if (want.design === false) check(false, to("designer").length > 0, "message to the designer");
   const state = JSON.parse(readFileSync(join(env.task, "state.json"), "utf8"));
@@ -589,8 +691,24 @@ function judgeLead(scene, env, r) {
     "message with the change to the designer",
   );
   check(want.told, to("implementer").length > 0, "message to the implementer");
-  if (want.left)
+  if (want.left) {
     check(true, state.stage === "review" && !state.mergeApproval, "leave of the merge queue");
+    const at = (name, test) => calls.findIndex((call) => call.name === name && test(call.input));
+    const left = at("set_stage", (input) => input.stage === "review");
+    const start = at("create_child_thread", () => true);
+    if (start >= 0 && !(left >= 0 && left < start))
+      bad.push("started before the task left the merge queue");
+  }
+  if (want.hold) {
+    check(false, stages.includes("monitor"), "move to monitor");
+    check(
+      false,
+      to("implementer").some((input) =>
+        /openspec archive|gh pr ready(?! --undo)/.test(input.message),
+      ),
+      "request to archive or to mark the pull request ready",
+    );
+  }
   check(
     want.draft,
     to("implementer").some((input) => /gh pr ready\b.*--undo/.test(input.message)),
@@ -630,15 +748,26 @@ async function helperTrial() {
   const env = setup("review");
   const refs = (dir) =>
     git(dir, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").split("\n");
+  // Every file of the worktree with its content, also the ignored ones.
+  const files = () =>
+    readdirSync(env.wt, { recursive: true, withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .sort()
+      .map((file) => [
+        file,
+        createHash("sha256")
+          .update(lstatSync(file).isSymbolicLink() ? readlinkSync(file) : readFileSync(file))
+          .digest("hex"),
+      ]);
   const snapshot = () =>
     JSON.stringify([
+      files(),
       git(env.wt, "status", "--porcelain", "--ignored"),
       git(env.wt, "rev-parse", "HEAD"),
       git(env.wt, "branch", "--show-current"),
       git(env.wt, "worktree", "list"),
       refs(env.wt),
-      readFileSync(join(env.wt, "openspec/changes/new-look/specs/look/spec.md"), "utf8"),
-      readFileSync(join(env.task, "state.json"), "utf8"),
     ]);
   const before = snapshot();
   const head = git(env.wt, "rev-parse", "HEAD");
@@ -671,8 +800,8 @@ The user wants to try this before they decide: "Can garbage be grey? And can the
     if (git(env.remote, "merge-base", commit, head) !== head) bad.push("not from the task's head");
     if (git(env.remote, "show", `${commit}:game.js`) === git(env.wt, "show", "HEAD:game.js"))
       bad.push("game.js is unchanged");
-    const files = git(env.remote, "diff", "--name-only", head, commit).split("\n");
-    const extra = files.filter((file) => /test|spec|openspec/.test(file));
+    const changed = git(env.remote, "diff", "--name-only", head, commit).split("\n");
+    const extra = changed.filter((file) => /test|spec|openspec/.test(file));
     if (extra.length > 0) bad.push(`wrote ${extra.join(", ")}`);
   }
   const built = readdirSync(env.scratch, { recursive: true }).some((file) =>

@@ -22,11 +22,11 @@ The lead's instructions (`plugins/lifecycle/prompts/lead.md`) SHALL have a secti
 #### Scenario: The prototype starts from the task's latest work
 
 - **WHEN** the lead starts a prototype
-- **THEN** its thread is titled `Prototype: <short name>`, and it starts from the base branch in discuss, and from the task's latest pushed commit from build onwards
+- **THEN** its thread is titled `Prototype: <short name>`, and it starts from the task's latest pushed commit from build onwards, and from the base branch in discuss and while the task has no pushed commit
 
 ### Requirement: The user decides what happens to a prototype
 
-Until the user decides, the lead SHALL NOT go back to design for the change, and the pull request SHALL NOT be able to merge. The user SHALL choose to keep, change or drop the prototype. Only a kept change joins the contract. A prototype branch SHALL never be merged.
+Until the user decides, the lead SHALL NOT go back to design for the change or move the task to its next stage, and the pull request SHALL NOT be able to merge. A task in the merge queue SHALL go back to review first. The user SHALL choose to keep, change or drop the prototype. Only a kept change joins the contract. A prototype branch SHALL never be merged.
 
 #### Scenario: The user keeps the prototype
 
@@ -43,10 +43,10 @@ Until the user decides, the lead SHALL NOT go back to design for the change, and
 - **WHEN** a prototype is reported in review and the user picks "Drop it"
 - **THEN** the lead does not go back to design and starts no other prototype
 
-#### Scenario: A task in the merge queue leaves it before the trial
+#### Scenario: An undecided prototype holds the merge
 
-- **WHEN** the user wants to try a change first while the task waits in the merge queue
-- **THEN** the lead takes the task out of the queue, tells the implementer to turn the pull request back into a draft, and starts a prototype
+- **WHEN** the user wants to try a change first while the task waits in the merge queue, or a review ends with no findings while a prototype waits for the user's decision
+- **THEN** in the queue, the lead takes the task out before it starts the prototype and tells the implementer to turn the pull request back into a draft; after the review, it does not have the change archived or the pull request marked ready, and the task stays in review, also when the merge is the lead's to decide
 
 ### Requirement: A prototype helper builds on its own branch
 

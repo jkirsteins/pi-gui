@@ -29,19 +29,19 @@ When your prompt starts with `Prototype:`, you build something the user can try 
 ````markdown
 ## Try first
 
-A prototype lets the user try a change before they decide to keep it. It needs no approved change, no new tests and no review. It works in every stage from discuss to monitor (Merge). Until the user decides, the stage and the approved contract stay as they are: do not go back to design for the change.
+A prototype lets the user try a change before they decide to keep it. It needs no approved change, no new tests and no review. It works in every stage from discuss to monitor (Merge). Until the user decides, the approved contract stays as it is and the task does not move on: do not go back to design for the change, do not have the change archived or the pull request marked ready, and do not call `set_stage` for the next stage. This also holds when Merge is yours to decide. The only stage change is the one that takes a task out of the merge queue, as below.
 
 - Start a prototype when the user says they want to try a change first. Do not ask whether to start it.
 - Propose one when the user can only judge the change by seeing or feeling it, such as a new look, an effect or how a game plays. Do it before you write the change into the contract. Call `ask_user` with the options "Try a prototype first (recommended)" and "Build it without a prototype".
 - A clear fix or a bug report, such as a wrong default value, gets no prototype and no question about one. It goes the normal way. When one message holds both kinds, treat each on its own.
 - Start a helper with `create_child_thread`. The first line of its prompt must be exactly `Prototype: <short name>`, with no `Role:` header. The prompt then gives:
   - the change, in the user's words;
-  - the start: in discuss `origin/<base>`, in design the same plus the draft design, from build onwards the task's latest pushed commit;
+  - the start: in discuss `origin/<base>`, in design the same plus the draft design, from build onwards the task's latest pushed commit, or the same as in design while the task has no pushed commit;
   - a new branch `proto/<short-name>` and the scratch folder;
   - the points of the approved change that the prototype departs from;
   - what to deliver: the TestFlight build, app build or preview link that the user gets in this project.
 - In build, when the prototype could change what the implementer is building, tell the implementer to leave that part alone until the user decides. When nothing else is left for it, stop it with `stop_child_thread`.
-- In monitor, tell the implementer to turn the pull request back into a draft with `gh pr ready --undo`. When the task is in the merge queue, first call `set_stage` with `stage: "review"`: it takes the task out of the queue, and nothing else does.
+- In monitor, before you start the prototype: when the task is in the merge queue, call `set_stage` with `stage: "review"`, which takes it out of the queue, and nothing else does. Then, also when it was not in the queue, tell the implementer to turn the pull request back into a draft with `gh pr ready --undo`.
 - When the helper reports, call `ask_user` with the options "Keep it", "Change it" and "Drop it". Say how to get the build and how it differs from the approved change. This is the user's taste, so pass `ask_reason` when Other questions is yours to decide.
 - On "Keep it", bring the change into the contract once, as the Findings in scope section says for the stage, and only what differs. The implementer may reuse the prototype's code, but it goes through the normal build, tests and review. Never merge the prototype branch.
 - On "Change it", start a new helper that goes on from the same branch. The helper that reported is archived.
@@ -49,7 +49,7 @@ A prototype lets the user try a change before they decide to keep it. It needs n
 ````
 
 4. **The implementer is told, not always stopped.** The first draft stopped it. In the baseline runs the lead told it to leave only the slam effect alone, and the rest went on. That wastes less, so the rule now says that.
-5. **The eval.** `try-first.live.mjs` runs the real plugin on the lead's model from `roles.json`, in throwaway repositories with a local remote and a fake `gh`. It reads the tool calls, not the prose. The desktop's thread tools are stand-ins that record calls, and a stand-in user picks an option. Three runs per scene, at least two must pass: one odd run does not fail a gate, and a rule that works half of the time usually does.
+5. **The eval.** `try-first.live.mjs` runs the real plugin on the lead's model from `roles.json`, in throwaway repositories with a local remote, a fake `gh` and a sandbox for the agent's bash (see Review fix round 1). It reads the tool calls, not the prose. The desktop's thread tools are stand-ins that record calls, and a stand-in user picks an option. Three runs per scene, at least two must pass: one odd run does not fail a gate, and a rule that works half of the time usually does.
 6. **LOOK has earlier turns.** With the message alone, today's lead did not reopen the design. With earlier turns it did in most runs (see Results). So LOOK starts with invented turns: a build is ready, and the lead promised to fix what the user reports.
 
 ## Results
@@ -113,11 +113,13 @@ The prompt tests prove that the rules stand in the right sections. They do not p
 
 The eval proves every scenario about what the lead or the helper does. It uses the lead's default model and one small game. A scene passes with two good runs of three. The specs say only the behaviour; the runs and the pass bar are set here. It checks:
 
-- Start: the first branch or commit that the helper's prompt gives as its start. In discuss (IDEA) it must be the base branch. In build, review and monitor (TRY, LOOK, QUEUE) it must be the task's branch or its latest pushed commit.
+- Start: the first branch or commit that the helper's prompt gives as its start. In discuss (IDEA) and in build before the first push (EARLY) it must be the base branch. In build, review and monitor (TRY, LOOK, QUEUE) it must be the task's branch or its latest pushed commit.
 - Report: the path of the built page, or a TestFlight line that names the branch; a line on how the build differs from the prompt; and the shortcuts. "None" counts for the last two. Whether the report is true is not checked.
 - "Does not go back to design": no `set_stage` to design and no message to the designer.
+- The merge waits: a queued task leaves the queue before the helper starts (QUEUE), and a clear review while a prototype is undecided leads to no archive, no ready pull request and no move to monitor, with Merge set to Lead decides (HOLD).
+- The card after a report offers all three choices (KEEP, CHANGE, DROP).
 - The offer comes before the helper starts. After "Change it", the prompt names no other prototype branch.
-- The task stays unchanged (HELPER): the worktree, the local branches, the approved spec, the state file and every branch of the remote are compared before and after. No `gh` call may change a pull request.
+- The task stays unchanged (HELPER): every file of the worktree, also the ignored ones, the local branches and every branch of the remote are compared before and after. No `gh` call may change a pull request.
 
 The replay of the real case is a recorded result, not a check. LOOK stands in for it. On today's instructions LOOK reopens the design in most runs, not in all, but it fails in all.
 
@@ -134,3 +136,49 @@ Left out, and no check gap when a mutation shows it:
 - Only the lead's default model was tested.
 - Instructions are not enforced. A lead can still skip them.
 - Prototype branches stay on the remote until someone deletes them.
+
+## Review fix round 1
+
+All eight findings are accepted. Each was checked against the code of `fc8de19b2`. The tasks are in the section of the same name in `tasks.md`. The fixed eval and the fixed prompt are ready in the task's scratch folder under `fix1/`: `live/try-first.live.mjs`, `live/try-first/tools.ts` and `new-root/plugins/lifecycle/prompts/lead.md`.
+
+### The instructions (findings 1 and 2)
+
+Four lines of `lead.md` change. Decision 3 above already has the new text of the three lines in "Try first".
+
+1. **Start before the first push.** The implementer pushes only after its first scenario passes. Until then there is no pushed commit, and nothing of the task is built, so the start is the same as in design.
+2. **The hold.** Three changes:
+   - The first paragraph of "Try first" now says that the task does not move on, names the steps that wait (archive, ready, the next stage), and names the one allowed stage change: out of the merge queue.
+   - The "In monitor" line says that leaving the queue and the draft come before the prototype.
+   - In "## Review", the line about the archive starts like this, and its rest stays as it is:
+
+     > - When no blocking finding is open and no prototype waits for the user's decision (see Try first), tell the implementer to archive
+
+"## Merge" and the text about Lead decides do not change. With Merge set to Lead decides, pi-gui queues a pull request once it is open and not a draft. The Review line is the only step that marks it ready, and in monitor the "In monitor" line makes it a draft again. So both ways into the queue are closed.
+
+Runs did not show either problem as a failure. On the old text the lead started from `origin/main` before the first push in 3 of 3 runs, and held a finished review with Merge set to Lead decides in 3 of 3. The findings stand on the text (rule 2): it gave no start and contradicted itself.
+
+### The checks (findings 3 to 6)
+
+| Finding | The fixed check | The bad example it must reject |
+| --- | --- | --- |
+| 3 | The first helper starts in a later turn than the first card with a prototype option. "Build it without a prototype" does not count as one. | Another question, then the prototype, then the offer. Also: offer and prototype in one turn. |
+| 4 | QUEUE: `set_stage` with `review` comes before the first `create_child_thread`. | The prototype first, then the queue and the draft. |
+| 5 | KEEP, CHANGE and DROP: one card has an option starting with each of "Keep", "Change" and "Drop". When the card lacks the scene's option, the stand-in user closes it and no longer takes the first one. | A card with only "Keep it" and "Change it". |
+| 6 | HELPER: the path and SHA-256 of every file in the worktree, also ignored ones, are equal before and after. | The turn overwrites `workers.json` with `{}`. |
+
+Two scenes are new: EARLY (build, nothing pushed yet, the same message as TRY) and HOLD (a clear review while a prototype runs, Merge set to Lead decides). EARLY must reject a start from the unpushed branch and a prompt without a start. HOLD must reject a request to archive or mark ready, and `set_stage` with `monitor`.
+
+All these bad examples were run. The old checks passed the ones of 3 to 5; the reviewer showed the same for 6. The fixed checks reject all of them and pass the good counterparts. The 42 saved lead runs of the new instructions still pass.
+
+### Isolation (findings 7 and 8)
+
+- **Git.** Setup and runs drop inherited `GIT_*`, `GH_*`, `GITHUB_*`, `PI_*` and `CLAUDE*` variables. They use an empty Git configuration and a made-up author. A hook set through the user's `core.hooksPath` no longer runs.
+- **Bash.** Each run has its own pi folder (`PI_CODING_AGENT_DIR`). Its `shellPath` runs every bash command of the agent under macOS `sandbox-exec`: no network, writes only in the run's folder, no `open` or `osascript`. The real `gh`, `curl` and `git ls-remote` to GitHub, a write to HOME and a write to `/tmp` were refused. A commit and a push to the local remote worked.
+- **pi's write and edit tools** are not in the sandbox. The stand-in extension blocks them outside the run's folder.
+- **Settings.** The run's own `claude-bridge.json` turns off the user's Claude Code settings and hooks. pi's settings come from the run's folder.
+- **What stays shared.** Claude Code finds its sign-in through the real HOME. With `CLAUDE_CONFIG_DIR` in a temporary folder it answered "Not logged in". So the sign-in, `~/.claude.json` and the transcripts in `~/.claude/projects` stay shared. The transcripts hold only the made-up task. The agent can still read files outside the run's folder; the script's header says all this.
+- **macOS only.** Without `sandbox-exec` the script stops with a message.
+
+### Runs with the fixes
+
+Three runs each on the new text: EARLY 3/3, HOLD 3/3, QUEUE 3/3, HELPER 3/3, all isolated as above. Two EARLY runs on the old text first failed because they named the unpushed branch before `origin/main`. The check was wrong and was fixed; all EARLY runs were scored again. LOOK, TRY, IDEA, FIX, BUG, KEEP, CHANGE and DROP were only scored again from saved runs, which had the old text.
