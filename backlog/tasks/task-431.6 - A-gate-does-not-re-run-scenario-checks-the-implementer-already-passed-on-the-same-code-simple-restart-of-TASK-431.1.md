@@ -3,10 +3,10 @@ id: TASK-431.6
 title: >-
   A gate does not re-run scenario checks the implementer already passed on the
   same code (simple restart of TASK-431.1)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-31T03:59:08Z'
-updated_date: '2027-01-01T10:05:47Z'
+updated_date: '2027-01-01T10:06:05Z'
 labels:
   - lifecycle
   - gates
@@ -50,3 +50,9 @@ Also left out: a rule in the designer's instructions for how a final check step 
 
 Evidence: with the new line the gate skipped every passed check in 10 of 10 eval runs, against 0 of 10 without. Total check runs were 60 against 59 (first eval, bar missed), then 55 against 60 (second eval, on #334's text, bar met). Criterion #2 is existing gate behaviour, unchanged.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #336: https://github.com/jkirsteins/pi-gui/pull/336
+<!-- SECTION:FINAL_SUMMARY:END -->
