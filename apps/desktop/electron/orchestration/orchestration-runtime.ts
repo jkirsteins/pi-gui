@@ -9,6 +9,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import type { PullRequestRecord } from "../../contracts/pull-requests";
+import { leadDecisionsSchema } from "../../../../plugins/lifecycle/src/decisions";
+import { EFFORTS } from "../../../../plugins/lifecycle/src/roles";
 
 export const createChildThreadToolName = "create_child_thread";
 export const createChildThreadAction = "pi_gui_create_child_thread";
@@ -200,6 +202,17 @@ export const taskDoneEvent = "pi-gui:task-done";
  */
 export const pullRequestsEvent = "pi-gui:pull-requests";
 
+/**
+ * Event on the bus: the lifecycle plugin says a `create_child_thread` call may start its helper on
+ * these settings, `{ sessionId, toolCallId, settings }`.
+ */
+export const helperSettingsEvent = "pi-gui:helper-settings";
+
+export interface HelperSettings {
+  readonly model?: { readonly provider: string; readonly modelId: string };
+  readonly effort?: string;
+}
+
 export interface OrchestrationRuntimeBridge {
   readonly muteNotifications: (ctx: ExtensionContext) => void;
   /** The lead decision settings of the thread `ctx` belongs to. */
@@ -233,7 +246,11 @@ export interface OrchestrationRuntimeBridge {
   ) => Promise<AgentToolResult<ArchiveChildThreadsToolDetails>>;
   readonly createChildThread: (
     ctx: ExtensionContext,
-    input: { readonly prompt: string; readonly toolCallId: string },
+    input: {
+      readonly prompt: string;
+      readonly toolCallId: string;
+      readonly settings?: HelperSettings;
+    },
   ) => Promise<AgentToolResult<CreateChildThreadToolDetails>>;
   readonly listThreads: (
     ctx: ExtensionContext,
@@ -268,6 +285,7 @@ type OrchestrationToolDetails =
 
 function createCreateChildThreadTool(
   bridge: OrchestrationRuntimeBridge,
+  approvals: Map<string, HelperSettings>,
 ): ToolDefinition<any, OrchestrationToolDetails> {
   return {
     name: createChildThreadToolName,
@@ -287,6 +305,16 @@ function createCreateChildThreadTool(
           type: "string",
           description: "Concrete instructions for the child thread.",
         },
+        model: {
+          type: "string",
+          description:
+            "Only for a helper that a task lead starts: the model it runs on, as provider/model-id. Leave it out for the user's default.",
+        },
+        effort: {
+          type: "string",
+          description: `Only for a helper that a task lead starts: its effort, one of ${EFFORTS.join(", ")}. Leave it out for the user's default.`,
+        },
+        lead_decisions: leadDecisionsSchema(["worker_model"]),
       },
       required: ["prompt"],
     },
@@ -295,7 +323,19 @@ function createCreateChildThreadTool(
       if (!prompt) {
         throw new Error("create_child_thread requires a non-empty prompt.");
       }
-      return bridge.createChildThread(ctx, { prompt, toolCallId });
+      const settings = approvals.get(toolCallId);
+      approvals.delete(toolCallId);
+      const asked = isRecord(params) && (params.model !== undefined || params.effort !== undefined);
+      if (asked && !settings) {
+        throw new Error(
+          "Only a task lead sets a model or an effort, and only for a helper in a task worktree. No thread was created.",
+        );
+      }
+      return bridge.createChildThread(ctx, {
+        prompt,
+        toolCallId,
+        ...(settings ? { settings } : {}),
+      });
     },
   };
 }
@@ -575,9 +615,10 @@ function createStopChildThreadTool(
 
 export function createOrchestrationRuntimeTools(
   bridge: OrchestrationRuntimeBridge,
+  approvals: Map<string, HelperSettings> = new Map(),
 ): readonly ToolDefinition<any, OrchestrationToolDetails>[] {
   return [
-    createCreateChildThreadTool(bridge),
+    createCreateChildThreadTool(bridge, approvals),
     createStartThreadTool(bridge),
     createListThreadsTool(bridge),
     createReadThreadTool(bridge),
@@ -594,7 +635,8 @@ export function createOrchestrationRuntimeExtension(
   bridge: OrchestrationRuntimeBridge,
 ): ExtensionFactory {
   return (pi: ExtensionAPI) => {
-    for (const tool of createOrchestrationRuntimeTools(bridge)) {
+    const helperSettings = new Map<string, HelperSettings>();
+    for (const tool of createOrchestrationRuntimeTools(bridge, helperSettings)) {
       pi.registerTool(tool);
     }
     pi.on("before_agent_start", (event) => {
@@ -626,6 +668,16 @@ export function createOrchestrationRuntimeExtension(
         ? ctx
         : undefined;
     };
+    pi.events.on(helperSettingsEvent, (data) => {
+      if (
+        !ownContext(data) ||
+        !isRecord(data) ||
+        typeof data.toolCallId !== "string" ||
+        !isRecord(data.settings)
+      )
+        return;
+      helperSettings.set(data.toolCallId, data.settings as HelperSettings);
+    });
     pi.events.on(decisionPolicyEvent, (data) => {
       const ctx = ownContext(data);
       if (!ctx || !isRecord(data) || typeof data.reply !== "function") return;

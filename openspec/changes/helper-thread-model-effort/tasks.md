@@ -7,10 +7,10 @@ Write each test first and see it fail. Commit and push after each scenario that 
 
 ## 2. App
 
-- [ ] 2.1 In `orchestration-runtime.ts`, add `model`, `effort` and `lead_decisions` to `create_child_thread`. Take the `lead_decisions` schema from `leadDecisionsSchema(["worker_model"])` in `plugins/lifecycle/src/decisions.ts`. Name the efforts in the description of `effort`. Say in the descriptions that both are only for a helper that a task lead starts.
-- [ ] 2.2 Keep approvals from `pi-gui:helper-settings` in one map per session, made inside `createOrchestrationRuntimeExtension`. In `execute`, take the approval or refuse (design decision 2). Write `apps/desktop/tests/unit/helper-settings-tool.spec.ts`.
-- [ ] 2.3 Pass the settings through `createChildThreadToolResult` to `createChildThreadRecord`. Use them as create options and record the picks before the prompt is sent (design decision 3). Add `recordPick` to `OrchestrationOwnerHost`.
-- [ ] 2.4 Change the `worker_model` subtitle in `apps/desktop/contracts/lead-decisions.ts` and in `apps/desktop/tests/core/lead-decisions.spec.ts`.
+- [x] 2.1 In `orchestration-runtime.ts`, add `model`, `effort` and `lead_decisions` to `create_child_thread`. Take the `lead_decisions` schema from `leadDecisionsSchema(["worker_model"])` in `plugins/lifecycle/src/decisions.ts`. Name the efforts in the description of `effort`. Say in the descriptions that both are only for a helper that a task lead starts.
+- [x] 2.2 Keep approvals from `pi-gui:helper-settings` in one map per session, made inside `createOrchestrationRuntimeExtension`. In `execute`, take the approval or refuse (design decision 2). Write `apps/desktop/tests/unit/helper-settings-tool.spec.ts`.
+- [x] 2.3 Pass the settings through `createChildThreadToolResult` to `createChildThreadRecord`. Use them as create options and record the picks before the prompt is sent (design decision 3). Add `recordPick` to `OrchestrationOwnerHost`.
+- [x] 2.4 Change the `worker_model` subtitle in `apps/desktop/contracts/lead-decisions.ts` and in `apps/desktop/tests/core/lead-decisions.spec.ts`.
 
 ## 3. Lifecycle plugin
 

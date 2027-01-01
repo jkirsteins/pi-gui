@@ -17,7 +17,7 @@ import {
   tagOwnMethods,
   timed,
 } from "../diagnostics/lag-probe-active";
-import type { DecisionPolicy } from "../orchestration/orchestration-runtime";
+import type { DecisionPolicy, HelperSettings } from "../orchestration/orchestration-runtime";
 import {
   resolvedValues,
   withDecisionDefault,
@@ -1341,6 +1341,7 @@ export class DesktopAppStore {
         }
       },
       waitForStartingPrompt: (sessionRef) => this.waitForStartingPrompt(sessionRef),
+      recordPick: (sessionRef, picker, value) => this.recordPick(sessionRef, picker, value),
       startThreadPromptGate: () => this.startThreadPromptHold?.promise ?? Promise.resolve(),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
@@ -2563,7 +2564,11 @@ export class DesktopAppStore {
 
   async createChildThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly prompt: string; readonly toolCallId: string },
+    input: {
+      readonly prompt: string;
+      readonly toolCallId: string;
+      readonly settings?: HelperSettings;
+    },
   ) {
     await this.initialize();
     return this.orchestrationOwner.createChildThreadToolResult(parentRef, input);
