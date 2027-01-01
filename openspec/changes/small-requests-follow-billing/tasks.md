@@ -11,7 +11,7 @@
 
 ## 2. Desktop (Decisions 4 and 5)
 
-- [ ] 2.1 In `apps/desktop/tests/unit/thread-activity.spec.ts`, write `a thread stopped for its billing requests no summary`. See it fail, implement Decision 5, see it pass.
+- [x] 2.1 In `apps/desktop/tests/unit/thread-activity.spec.ts`, write `a thread stopped for its billing requests no summary`. See it fail, implement Decision 5, see it pass.
 - [ ] 2.2 Write `apps/desktop/tests/core/small-request-billing.spec.ts` with the scenario "The app sends every small request with the picked billing". Use `setupBillingApp`, with an option that does not defer titles. Tell the four requests apart by their system prompt. See it fail.
 - [ ] 2.3 Implement Decision 4. See it pass.
 

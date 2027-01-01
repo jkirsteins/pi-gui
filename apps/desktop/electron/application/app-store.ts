@@ -1591,6 +1591,10 @@ export class DesktopAppStore {
         const ref = this.activityRefs.get(key);
         return (ref ? this.sessionFromState(ref)?.title : undefined) ?? "";
       },
+      mayAsk: (key) => {
+        const ref = this.activityRefs.get(key);
+        return !ref || !this.isStoppedForBilling(ref);
+      },
       summarize: async (input) => {
         const override = await options.summarizeThreadActivityOverride?.(input);
         return override !== undefined
