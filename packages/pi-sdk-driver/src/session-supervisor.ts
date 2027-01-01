@@ -415,6 +415,9 @@ interface BilledRequest {
 
 const preparing = new AsyncLocalStorage<BilledRequest>();
 
+/** Set in the work of a user's slash command, which raises cards of its own while a run is active. */
+const userCommand = new AsyncLocalStorage<{ startedRun: boolean }>();
+
 /** The thread's type for a credential read, noted on the request that sends the credential. */
 function billingForRead(
   holder: BillingHolder,
@@ -1680,7 +1683,9 @@ export class SessionSupervisor {
           (entry, index) =>
             index > selectedIndex &&
             entry.type === "message" &&
-            (entry.message.role === "user" || entry.message.role === "assistant"),
+            (entry.message.role === "user" ||
+              entry.message.role === "assistant" ||
+              userAnswerText(entry.message) !== undefined),
         );
         targetLeafId =
           nextMessageIndex > selectedIndex
@@ -1990,7 +1995,8 @@ export class SessionSupervisor {
     // from here so a pending reload cannot start during the awaits before pi runs it.
     if (isExtensionCommand) record.extensionCommandsRunning += 1;
     try {
-      await this.sendCheckedMessage(record, session, input, isExtensionCommand);
+      const send = () => this.sendCheckedMessage(record, session, input, isExtensionCommand);
+      await (isExtensionCommand ? userCommand.run({ startedRun: false }, send) : send());
     } finally {
       if (isExtensionCommand) {
         record.extensionCommandsRunning -= 1;
@@ -4062,7 +4068,9 @@ export class SessionSupervisor {
       const replayed = question ? this.takeRestoredAnswer(record, requestId, question) : undefined;
       if (replayed !== undefined) return Promise.resolve(parseResponse(replayed));
       const session = record.session;
-      if (session?.isStreaming && record.extensionCommandsRunning === 0) {
+      const command = userCommand.getStore();
+      // Only a tool call can hand the refusal to the model; a hook before the first one cannot.
+      if (session?.agent.state.pendingToolCalls.size && (!command || command.startedRun)) {
         const heading = owedReply(session.sessionManager.getBranch());
         if (heading !== undefined) return Promise.reject(new Error(replyOwedText(heading)));
       }
@@ -4829,7 +4837,10 @@ export class SessionSupervisor {
     }
 
     switch (event.type) {
-      case "agent_start":
+      case "agent_start": {
+        // A run that a command starts inherits the command's context, but its cards are the agent's.
+        const command = userCommand.getStore();
+        if (command) command.startedRun = true;
         // A turn that did not come through the gate (an extension's) withdraws a pending request.
         this.abortQueuedStartWait(record);
         if (record.abortOnRunStart && record.session) {
@@ -4847,6 +4858,7 @@ export class SessionSupervisor {
         record.billingHolder.warmingStop = undefined;
         record.handQueueOnRunStart?.();
         return [sessionUpdatedEvent(record)];
+      }
       case "turn_start":
         record.status = "running";
         return [sessionUpdatedEvent(record)];

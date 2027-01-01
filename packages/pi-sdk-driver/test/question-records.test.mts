@@ -337,7 +337,7 @@ await test("each way a question ends has its outcome", async (t) => {
   await h.answer(() => ui().confirm("q2", "m"), { confirmed: true });
   const cancelled = await h.answer(() => ui().confirm("q3", "m"), { confirmed: false });
   assert.equal(cancelled.value, false);
-  await h.answer(() => ui().select("q4", options), { cancelled: true });
+  await h.answer(() => ui().select("q4", options), { cancelled: true, byUser: true });
   // A reply in text closes the card with no pick. The card names the thread it is about.
   const about = { subtask: { taskId: "TASK-1.2", title: "Second" }, from: "Reviewer" };
   await h.answer(() => ui().select("q4b", options, about as never), {

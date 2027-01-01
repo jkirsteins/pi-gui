@@ -1582,7 +1582,13 @@ async function closeCardAs(
   if (lost) return { lost };
   const attempt: CardAttempt = {};
   try {
-    const state = await respondToCard(store, sessionRef, response, attempt);
+    const closes = "cancelled" in response || ("confirmed" in response && !response.confirmed);
+    const state = await respondToCard(
+      store,
+      sessionRef,
+      closes ? { ...response, byUser: true } : response,
+      attempt,
+    );
     return { state, ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}) };
   } finally {
     finishAttempt(store, sessionRef, requestId, attempt);

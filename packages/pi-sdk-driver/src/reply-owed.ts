@@ -11,7 +11,7 @@ export const ANSWER_USER_TOOL = "answer_user";
 
 /** The heading of the card whose typed reply the agent has not answered yet. */
 export function owedReply(branch: readonly SessionEntry[]): string | undefined {
-  const headings = new Map<string, { title: string; confirm: boolean }>();
+  const headings = new Map<string, string>();
   let owed: string | undefined;
   let waiting: string | undefined;
   let arrived = false;
@@ -20,21 +20,18 @@ export function owedReply(branch: readonly SessionEntry[]): string | undefined {
       const record = parseQuestionRecord(entry);
       if (!record) continue;
       if (record.question)
-        headings.set(record.requestId, {
-          title: record.question.title.split("\n", 1)[0]!.trim(),
-          confirm: record.question.kind === "confirm",
-        });
+        headings.set(record.requestId, record.question.title.split("\n", 1)[0]!.trim());
       const { outcome } = record;
-      const card = headings.get(record.requestId);
-      if (!outcome || !card) continue;
+      const heading = headings.get(record.requestId);
+      if (!outcome || heading === undefined) continue;
       if (outcome.type === "replied" || (outcome.type === "picked" && outcome.typed)) {
-        owed = card.title;
+        owed = heading;
         arrived = false;
         waiting = undefined;
-      } else if (outcome.type === "picked") {
-        waiting = card.confirm && outcome.option === "Cancel" ? card.title : undefined;
-      } else {
-        waiting = outcome.byUser ? card.title : undefined;
+      } else if (outcome.byUser) {
+        waiting = heading;
+      } else if (outcome.type === "picked" && !outcome.byAgent) {
+        waiting = undefined;
       }
       continue;
     }

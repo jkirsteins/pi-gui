@@ -69,7 +69,18 @@ async function fixture(t: TestContext, script: Step[] = []) {
     }),
   );
 
-  const state = { steps: script, count: 0, mcpRequests: 0, cardAtSettle: false, ran: 0 };
+  const state = {
+    steps: script,
+    count: 0,
+    mcpRequests: 0,
+    cardAtSettle: false,
+    ran: 0,
+    setup: false,
+    recovery: undefined as unknown,
+    holding: false,
+    release: undefined as (() => void) | undefined,
+    commandPick: undefined as unknown,
+  };
   let ui!: ExtensionUIContext;
   let context: unknown[] = [];
   const atSettle: Promise<unknown>[] = [];
@@ -127,6 +138,37 @@ async function fixture(t: TestContext, script: Step[] = []) {
     tool("sure", (ctx) => ctx.ui.confirm("Which way?", "Really?"));
     tool("made_up_card", (ctx) => ctx.ui.select("Brand new?", ["x", "y"]));
     tool("made_up_confirm", (ctx) => ctx.ui.confirm("Brand new confirm?", "m"));
+    for (const [name, timeout] of [
+      ["two_cards", 3000],
+      ["open_pair", undefined],
+    ] as const)
+      tool(name, (ctx) =>
+        Promise.all([
+          ctx.ui.select("Which way?", ["Left"]),
+          ctx.ui.select("Other?", ["x"], timeout ? { timeout } : {}),
+        ]),
+      );
+    pi.registerCommand("hold", {
+      description: "A command that stays open and shows its own card",
+      handler: async () => {
+        state.holding = true;
+        await new Promise<void>((resolve) => (state.release = resolve));
+        state.commandPick = await ui.select("Command card?", ["ok"]);
+      },
+    });
+    pi.registerCommand("begin", {
+      description: "A command that starts a run and waits for it",
+      handler: async () => {
+        pi.sendUserMessage("begin");
+        await new Promise<void>((resolve) => (state.release = resolve));
+      },
+    });
+    pi.on("before_agent_start", async (_event, ctx) => {
+      if (!state.setup) return;
+      state.setup = false;
+      await ctx.ui.select("Setup?", ["Install"]);
+      state.recovery = await ctx.ui.select("Recovery?", ["Retry"]);
+    });
     tool("quiet", async () => `ran ${(state.ran += 1)}`);
     tool("hooked", async () => "hooked ran");
     pi.on("tool_call", async (event, ctx) => {
@@ -267,6 +309,7 @@ async function fixture(t: TestContext, script: Step[] = []) {
     results,
     reopen,
     until,
+    ended,
   };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -318,8 +361,8 @@ await test("Every kind of card is refused after every kind of typed reply", asyn
     assertAllRefused(h, 1);
   });
   for (const [name, tool, response] of [
-    ["closed, then typed", "pick", { cancelled: true }],
-    ["cancelled a confirmation, then typed", "sure", { confirmed: false }],
+    ["closed, then typed", "pick", { cancelled: true, byUser: true }],
+    ["cancelled a confirmation, then typed", "sure", { confirmed: false, byUser: true }],
   ] as const) {
     await t.test(name, async (t) => {
       const h = await fixture(t, [{ text: "Waiting." }]);
@@ -329,6 +372,41 @@ await test("Every kind of card is refused after every kind of typed reply", asyn
       assertAllRefused(h, 1);
     });
   }
+  await t.test("closed, then another card times out, then typed", async (t) => {
+    const h = await fixture(t, [call("two_cards"), { text: "Waiting." }]);
+    const first = h.run("go");
+    await h.card(1);
+    await h.answer(0, { cancelled: true, byUser: true });
+    await first;
+    h.state.steps.push(...everyCard());
+    await h.run("how long is left?");
+    assertAllRefused(h, 2);
+  });
+  await t.test("while a slash command of the user is open", async (t) => {
+    const h = await fixture(t, [call("pick"), ...everyCard()]);
+    const run = h.run("go");
+    await h.card(0);
+    const command = h.send("/hold");
+    await h.until("the command", () => h.state.holding);
+    await h.send("but why", "steer");
+    await h.answer(0, { value: "Left", replied: true });
+    await run;
+    assertAllRefused(h, 1);
+    h.state.release!();
+    await h.answer(1, { value: "ok" });
+    await command;
+  });
+  await t.test("in a run that a slash command started", async (t) => {
+    const h = await fixture(t, [{ text: "" }]);
+    await (await h.ask("pick", { cancelled: true, replied: true }, "what about c?")).finished();
+    h.state.steps.push(...everyCard());
+    const before = h.ended();
+    const command = h.send("/begin");
+    await h.until("the run", () => h.ended() > before);
+    assertAllRefused(h, 1);
+    h.state.release!();
+    await command;
+  });
   await t.test("after the thread is opened again", async (t) => {
     const h = await fixture(t, [{ text: "" }]);
     await (await h.ask("pick", { cancelled: true, replied: true }, "what about c?")).finished();
@@ -355,7 +433,7 @@ await test("What needs no answer", async (t) => {
   });
   await t.test("a closed card and nothing typed", async (t) => {
     const h = await fixture(t, [call("made_up_card")]);
-    const run = await h.ask("pick", { cancelled: true });
+    const run = await h.ask("pick", { cancelled: true, byUser: true });
     await h.answer(1, { value: "y" });
     await run.finished();
     assert.equal(h.results().at(-1)!.text, "y");
@@ -368,6 +446,44 @@ await test("What needs no answer", async (t) => {
     await nextShows(h);
     await h.answer(1, { value: "x" });
     await typed;
+  });
+  await t.test("Stop or the app closed the card and the user types later", async (t) => {
+    for (const [tool, response] of [
+      ["pick", { cancelled: true }],
+      ["sure", { confirmed: false }],
+    ] as const) {
+      const h = await fixture(t, [{ text: "ok" }]);
+      await (await h.ask(tool, response)).finished();
+      h.state.steps.push(call("made_up_card"));
+      const typed = h.run("a new task");
+      await h.answer(1, { value: "x" });
+      await typed;
+    }
+  });
+  await t.test("a hook's card before the first model call", async (t) => {
+    const h = await fixture(t);
+    h.state.setup = true;
+    const run = h.run("go");
+    await h.card(0);
+    await h.send("is setup needed?", "steer");
+    await h.answer(0, { value: "Install", replied: true });
+    await h.answer(1, { value: "Retry" });
+    await run;
+    assert.equal(h.state.recovery, "Retry");
+  });
+  await t.test("a slash command's own card while a tool runs", async (t) => {
+    const h = await fixture(t, [call("open_pair")]);
+    const run = h.run("go");
+    await h.card(1);
+    const command = h.send("/hold");
+    await h.until("the command", () => h.state.holding);
+    await h.answer(0, { value: "Left", replied: true });
+    h.state.release!();
+    await h.answer(2, { value: "ok" });
+    await command;
+    assert.equal(h.state.commandPick, "ok");
+    await h.answer(1, { value: "x" });
+    await run;
   });
   await t.test("a card raised while no run is active", async (t) => {
     const h = await fixture(t, [{ text: "" }]);
@@ -478,6 +594,32 @@ await test("Fork works on the answer and after it", async (t) => {
       assert.equal(forked.filter((item) => item.kind === "question").length, 1);
       assert.equal(forked.at(-1)!.kind, "message");
     }
+    await h.driver.closeSession(snapshot.ref);
+  }
+});
+
+await test("Fork from one of two answers in one agent message", async (t) => {
+  const h = await fixture(t, [
+    {
+      calls: [
+        ["answer_user", { answer: "First." }],
+        ["answer_user", { answer: "Second." }],
+      ],
+    },
+    { text: "Done." },
+  ]);
+  await (await h.ask("pick", { cancelled: true, replied: true }, "how long?")).finished();
+  const source = messages(await h.driver.getTranscript(h.ref));
+  for (const index of [2, 3]) {
+    const { snapshot } = await h.driver.forkSession(h.ref, {
+      targetWorkspace: h.workspace,
+      sourceMessageIndex: index,
+      position: "after",
+    });
+    assert.deepEqual(
+      messages(await h.driver.getTranscript(snapshot.ref)),
+      source.slice(0, index + 1),
+    );
     await h.driver.closeSession(snapshot.ref);
   }
 });

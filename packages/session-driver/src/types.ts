@@ -350,12 +350,16 @@ export type HostUiResponse =
       readonly confirmed: boolean;
       readonly note?: string;
       readonly replied?: true;
+      /** The user pressed Cancel. */
+      readonly byUser?: true;
     }
   | {
       readonly requestId: string;
       readonly cancelled: true;
       /** The user answered in text, which reaches the thread as a message. */
       readonly replied?: true;
+      /** The user closed the card. Stop and the app close cards too, without this mark. */
+      readonly byUser?: true;
     };
 
 export interface HostUiTab {

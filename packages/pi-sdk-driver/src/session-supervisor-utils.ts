@@ -436,6 +436,9 @@ const agentMark = (value: { readonly byAgent?: unknown }) =>
 const typedMark = (value: { readonly note?: string; readonly replied?: true }) =>
   value.replied || value.note ? { typed: true as const } : {};
 
+const userMark = (value: { readonly byUser?: unknown }) =>
+  value.byUser === true ? { byUser: true as const } : {};
+
 /** How a question ended, from the response the host sent. */
 export function questionOutcome(response: HostUiResponse): QuestionRecordOutcome {
   if ("value" in response) {
@@ -451,9 +454,11 @@ export function questionOutcome(response: HostUiResponse): QuestionRecordOutcome
       type: "picked",
       option: response.confirmed ? "Confirm" : "Cancel",
       ...typedMark(response),
+      ...userMark(response),
     };
   }
-  return response.replied ? { type: "replied" } : { type: "closed", byUser: true };
+  if (response.replied) return { type: "replied" };
+  return { type: "closed", ...userMark(response) };
 }
 
 export function isQuestionRecordEntry(entry: { readonly type: string }): entry is CustomEntry {
@@ -509,11 +514,11 @@ function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | und
           option: value.option,
           ...agentMark(value),
           ...(value.typed === true ? { typed: true as const } : {}),
+          ...userMark(value),
         }
       : undefined;
   }
-  if (value.type === "closed")
-    return { type: "closed", ...(value.byUser === true ? { byUser: true as const } : {}) };
+  if (value.type === "closed") return { type: "closed", ...userMark(value) };
   return value.type === "replied" ? { type: "replied" } : undefined;
 }
 

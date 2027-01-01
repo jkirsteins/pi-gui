@@ -237,3 +237,20 @@ test("the first answer wins and a later one changes nothing", async () => {
     { kind: "respond", response: { requestId: "prompt", value: "typed" } },
   ]);
 });
+
+test("a card the user closes says so to the runtime", async () => {
+  const idle = raceHost("idle");
+  for (const id of ["desk", "phone"]) idle.card(id);
+  for (const id of ["deskConfirm", "phoneConfirm"])
+    idle.dialogs.set(id, { kind: "confirm", requestId: id, title: "Approve?", message: "m" });
+  await idle.owner.closeQuestionCard(ref, { requestId: "desk", cancelled: true });
+  await idle.owner.answerCardFromPhone(ref, { requestId: "phone", dismiss: true });
+  await idle.owner.closeQuestionCard(ref, { requestId: "deskConfirm", confirmed: false });
+  await idle.owner.answerCardFromPhone(ref, { requestId: "phoneConfirm", dismiss: true });
+  expect(idle.calls.map((call) => (call as { response: unknown }).response)).toEqual([
+    { requestId: "desk", cancelled: true, byUser: true },
+    { requestId: "phone", cancelled: true, byUser: true },
+    { requestId: "deskConfirm", confirmed: false, byUser: true },
+    { requestId: "phoneConfirm", confirmed: false, byUser: true },
+  ]);
+});

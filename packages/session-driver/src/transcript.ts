@@ -189,6 +189,8 @@ export type QuestionRecordOutcome =
       readonly option: string;
       readonly byAgent?: true;
       readonly typed?: true;
+      /** On Cancel only: the user pressed it. */
+      readonly byUser?: true;
     }
   /** The user answered in text and picked nothing. */
   | { readonly type: "replied" }
