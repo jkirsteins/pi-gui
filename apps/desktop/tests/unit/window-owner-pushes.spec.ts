@@ -106,6 +106,7 @@ test("a failed send's reason is on the sender's answer and in no pushed state", 
     initialize: async () => undefined,
     conversationState: { composerAttachmentsBySession: new Map() },
     sessionFromState: () => undefined,
+    getQueuedComposerEditState: () => undefined,
     withError: async () => makeState((revision += 1)),
   } as never);
   const submit = () =>
