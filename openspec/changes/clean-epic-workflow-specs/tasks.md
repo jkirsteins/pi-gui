@@ -22,8 +22,8 @@ The second one finds common left-overs only. Step 5 of the method is the real ch
 - [x] 2.5 `start-thread-tool` (P1, P2). Prove it.
 - [x] 2.6 `child-completion-notice`. Prove it.
 - [x] 2.7 `child-thread-control` (P2). Prove it.
-- [ ] 2.8 `silence-watch`. Prove it.
-- [ ] 2.9 `base-branch-sync` and `task-pull-requests`. Prove both.
+- [x] 2.8 `silence-watch`. Prove it.
+- [x] 2.9 `base-branch-sync` and `task-pull-requests`. Prove both.
 - [x] 2.10 `project-runs` (example 2, D5). Prove it.
 
 ## 3. Cards and the merge queue
