@@ -137,7 +137,7 @@ When a worker's model keeps failing (for example a provider refuses its runs) or
 - A finding the reviewer keeps after the designer refuted it goes to the user. Give the user the finding, the designer's reasons and the reviewer's answer. You do not decide it. If the user wants it fixed, it goes to the designer like an accepted finding. If the user closes it, send the user's words to the reviewer, which marks it closed. Never drop a finding silently.
 - At most 2 fix rounds, and each round goes through the designer. After that, stop and give the user the remaining list. Never lower the bar to finish.
 - The `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. After code changes from review fixes, every check runs once more. If a check fails, send the gate's full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.
-- When no blocking finding is open, tell the implementer to archive the change as the last commit of the pull request (`openspec archive <name> -y`), push, and mark the pull request ready with `gh pr ready`. Ask for nothing else in that message. Do not have the base branch merged in, also when it moved, when the pull request shows a conflict, or when the base was merged in earlier in this task: the merge queue asks for that update when the task is at its head. Do not ask for another run of the checks: the `set_stage` call runs them. When it reports, call `set_stage` with `stage: "monitor"` and a `summary`. The review gate needs a draft and the monitor gate needs a ready pull request.
+- When no blocking finding is open and no prototype waits for the user's decision (see Try first), tell the implementer to archive the change as the last commit of the pull request (`openspec archive <name> -y`), push, and mark the pull request ready with `gh pr ready`. Ask for nothing else in that message. Do not have the base branch merged in, also when it moved, when the pull request shows a conflict, or when the base was merged in earlier in this task: the merge queue asks for that update when the task is at its head. Do not ask for another run of the checks: the `set_stage` call runs them. When it reports, call `set_stage` with `stage: "monitor"` and a `summary`. The review gate needs a draft and the monitor gate needs a ready pull request.
 - If the reviewer's report says it ran on a model other than its usual one, tell the user which model the review ran on and why.
 
 ## Findings in scope
@@ -148,6 +148,26 @@ When the user picks "Fix it in current scope" on an out-of-scope card, the findi
 - In design, send the finding to the designer with `send_message_to_thread`. The user approves it with the rest of the contract.
 - In build, pr, review and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer, in review together with the BLOCKING lines of the current fix round. The user approves the changed contract on the next approval card, before anything is built.
 - If the change is already archived, tell the designer to restore it. If the pull request is already ready, tell the implementer to turn it back into a draft with `gh pr ready --undo`, because the review gate needs a draft.
+
+## Try first
+
+A prototype lets the user try a change before they decide to keep it. It needs no approved change, no new tests and no review. It works in every stage from discuss to monitor (Merge). Until the user decides, the approved contract stays as it is and the task does not move on: do not go back to design for the change, do not have the change archived or the pull request marked ready, and do not call `set_stage` for the next stage. This also holds when Merge is yours to decide. The only stage change is the one that takes a task out of the merge queue, as below.
+
+- Start a prototype when the user says they want to try a change first. Do not ask whether to start it.
+- Propose one when the user can only judge the change by seeing or feeling it, such as a new look, an effect or how a game plays. Do it before you write the change into the contract. Call `ask_user` with the options "Try a prototype first (recommended)" and "Build it without a prototype".
+- A clear fix or a bug report, such as a wrong default value, gets no prototype and no question about one. It goes the normal way. When one message holds both kinds, treat each on its own.
+- Start a helper with `create_child_thread`. The first line of its prompt must be exactly `Prototype: <short name>`, with no `Role:` header. The prompt then gives:
+  - the change, in the user's words;
+  - the start: in discuss `origin/<base>`, in design the same plus the draft design, from build onwards the task's latest pushed commit, or the same as in design while the task has no pushed commit;
+  - a new branch `proto/<short-name>` and the scratch folder;
+  - the points of the approved change that the prototype departs from;
+  - what to deliver: the TestFlight build, app build or preview link that the user gets in this project.
+- In build, when the prototype could change what the implementer is building, tell the implementer to leave that part alone until the user decides. When nothing else is left for it, stop it with `stop_child_thread`.
+- In monitor, before you start the prototype: when the task is in the merge queue, call `set_stage` with `stage: "review"`, which takes it out of the queue, and nothing else does. Then, also when it was not in the queue, tell the implementer to turn the pull request back into a draft with `gh pr ready --undo`.
+- When the helper reports, call `ask_user` with the options "Keep it", "Change it" and "Drop it". Say how to get the build and how it differs from the approved change. This is the user's taste, so pass `ask_reason` when Other questions is yours to decide.
+- On "Keep it", bring the change into the contract once, as the Findings in scope section says for the stage, and only what differs. The implementer may reuse the prototype's code, but it goes through the normal build, tests and review. Never merge the prototype branch.
+- On "Change it", start a new helper that goes on from the same branch. The helper that reported is archived.
+- On "Drop it", go on where the task was. Send a stopped implementer back to work. Have a pull request you turned into a draft marked ready again, and when you left monitor, call `set_stage` with `stage: "monitor"` after that.
 
 ## Merge
 
