@@ -9,7 +9,7 @@
 
 - [x] 1.1 `packages/pi-sdk-driver/src/session-supervisor.ts`: add `record.unannounced` and its place in the queue of every snapshot, as Decision 2 says.
 - [x] 1.2 Main: `startedQueuedMessages` in the state, without shell commands and thread messages. `unit/overtaken-edit` checks that a started shell command gets no user row: it stays as it is. The window's queue holds steers too. Remove `showSteer` and the early append in `steerQueuedComposerMessage`, with their undo.
-- [x] 1.3 Main: one function that joins a returned text and its attachments with the draft of now. Use it after every failed edit and command. An edit ends only when the queue took it, as Decision 4 says.
+- [x] 1.3 Main: one function that joins a returned text and its attachments with the draft of now. Use it after every failed edit and command. An edit keeps its earlier draft until the queue took or refused it, and a refused edit ends after the put-back, as Decision 4 says.
 - [ ] 1.4 Main: card answers as Decision 7 says: `onOutcome`, the refused text, one result per answer id, and a failed message for a window answer on a closed card. Keep the `replied` mark on every path.
 - [ ] 1.5 `phone-view.ts`: send the due update before the result of `answer`, `dismiss`, `steer_queued`, `remove_queued` and `edit_queued`.
 

@@ -53,7 +53,7 @@ On the phone, `can_change_queue()` no longer looks at other commands. Only an op
 
 Main does the same for the saved draft. The put-back in `sendComposerSubmit` joins text and attachments with one function: the returned text, a blank line, the draft of now. Attachments are the returned ones and then those of now, each id once. For an edit, the draft of now is the one from before the edit, with what was typed since. This replaces the code that overwrites the attachments.
 
-An edit ends in main only when the queue took it. Until then main keeps `restoreDraft` and `restoreAttachments` of the edit. This is the "different way to track an accepted edit" that the note from TASK-349 asks for.
+Main keeps `restoreDraft` and `restoreAttachments` of an edit until the queue took it or refused it. A refused edit ends after its put-back, as on the phone: the message box holds the joined text as a normal draft, and the queued row is as before with the error. If the edit stayed open, a second Enter would put the earlier draft into the queued message and also leave it in the message box. This is the "different way to track an accepted edit" that the note from TASK-349 asks for.
 
 ### 5. Attachments show at once
 
@@ -147,7 +147,7 @@ Build and merge order: TASK-473.6, this change, TASK-473.24. Read on 2027-01-01 
 
 **Where the merge of TASK-473.6 needs care**, when the merge queue asks for it:
 
-- `sendComposerSubmit`: its edit guard and our put-back touch the same lines. Keep both. An edit ends only when the queue took it, and only the edit that was open at the send.
+- `sendComposerSubmit`: its edit guard and our put-back touch the same lines. Keep both. An edit keeps its earlier draft until the queue took or refused it, and only the edit that was open at the send ends.
 - `showSteer`: we remove it. A conflict there must not bring the early transcript row back, or a steered message shows twice.
 - `app.rs`: `pending` of the composer. Sends follow its rule. Card answers and queue actions do not count.
 - `waiting.rs`: a card answer goes before the waiting messages of its thread, also before a message with files.
