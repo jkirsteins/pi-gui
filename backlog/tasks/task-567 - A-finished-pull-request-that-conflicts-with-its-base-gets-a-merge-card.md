@@ -1,10 +1,10 @@
 ---
 id: TASK-567
 title: A finished pull request that conflicts with its base gets a merge card
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-31T13:45:51Z'
-updated_date: '2027-01-01T03:13:28Z'
+updated_date: '2027-01-01T03:34:13Z'
 labels:
   - lifecycle
   - merge-queue
@@ -68,4 +68,6 @@ Related tasks: TASK-568, TASK-547, TASK-85.
 
 <!-- SECTION:NOTES:BEGIN -->
 Closed as duplicates: TASK-569. Its context is merged into this description.
+
+OpenSpec change: merge-card-on-conflict. User decision 2027-01-01: show the merge card for the conflicting pull request and let the merge queue solve the conflict. Considered and not chosen: the babysitter merges the base in before the card shows. It asks the user later, often does the conflict work and CI twice, and reverses the 2026-12-27 decision that only the merge queue updates a branch with its base. The gap in the silence watch is TASK-573.
 <!-- SECTION:NOTES:END -->
