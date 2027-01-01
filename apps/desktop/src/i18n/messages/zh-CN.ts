@@ -202,6 +202,13 @@ export const zhCN: Partial<Messages> = {
   "settings.general.worktreesCreated.description": "为线程创建的工作树数量。",
   "settings.general.worktreesRemoved.title": "已移除的工作树",
   "settings.general.worktreesRemoved.description": "线程归档后移除的工作树数量。移除失败不计入。",
+  "settings.general.groupTaskStorage": "未归档任务占用的磁盘空间",
+  "settings.general.taskStorage.total.title": "合计",
+  "settings.general.taskStorage.total.description":
+    "每个任务的工作树和临时文件夹。共享磁盘块的文件按完整大小计算，实际占用可能更少。",
+  "settings.general.taskStorage.notMeasured.title": "未统计的任务",
+  "settings.general.taskStorage.notMeasured.description":
+    "这些任务的文件夹没有保存累计大小。此后在这台 Mac 上开始的任务会显示大小。",
   "settings.general.groupPhone": "手机",
   "settings.general.phoneAccess.title": "手机访问",
   "settings.general.phoneAccess.label": "手机访问",

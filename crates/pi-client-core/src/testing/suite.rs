@@ -43,6 +43,30 @@ pub struct ListRow {
     pub rolled_up: bool,
 }
 
+/// A place a message shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shows {
+    /// A row after the transcript, on its way.
+    Sending,
+    /// A row after the transcript, with why it failed.
+    Failed(String),
+    /// A row of the host's transcript.
+    Transcript,
+    /// An entry of the host's queue.
+    Queued,
+}
+
+/// Where the host lists the message sent last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listed {
+    /// In its transcript.
+    Transcript,
+    /// In its queue.
+    Queue,
+    /// In neither.
+    Nowhere,
+}
+
 /// A surface under test: the phone core or the window core, driven through the same moves.
 pub trait Surface {
     /// Opens a thread, which makes a `RequestKind::Open` request; the host's reply to it brings the stored rows and draft.
@@ -89,8 +113,16 @@ pub trait Surface {
     fn pick_level(&mut self, level: &str);
     /// The thinking level shown for the open thread.
     fn shown_level(&self) -> String;
-    /// Checks today's outcome of a failed send on this surface.
-    fn assert_failed_send(&self, text: &str, error: &str);
+    /// Every place the view shows a message with this text.
+    fn shows(&self, text: &str) -> Vec<Shows>;
+    /// The host publishes where it lists the message sent last.
+    fn host_lists_sent(&mut self, listed: Listed);
+    /// The message id of the message sent last.
+    fn sent_id(&self) -> String;
+    /// The user presses Retry on the failed row with this text.
+    fn press_retry(&mut self, text: &str);
+    /// The user presses Edit on the failed row with this text.
+    fn press_edit(&mut self, text: &str);
     /// The threads the list shows now, sorted by ID.
     fn listed(&mut self) -> Vec<String>;
     /// The user archives a listed thread from its row; returns the question, when one asks first.
@@ -178,7 +210,90 @@ pub fn failed_send_ends_pending_with_the_surface_outcome(surface: &mut impl Surf
     send_one(surface, &mut host);
     deliver(surface, host.advance(0));
     assert!(!surface.pending());
-    surface.assert_failed_send("hello", "desktop refused");
+    assert_eq!(
+        surface.shows("hello"),
+        [Shows::Failed("desktop refused".into())]
+    );
+    assert_eq!(surface.composer_text(), "");
+}
+
+/// A sent message shows exactly once when the host lists it in its transcript.
+fn sent_then_in_the_transcript(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Send, Plan::Hold);
+    send_one(surface, &mut host);
+    assert_eq!(surface.shows("hello"), [Shows::Sending]);
+    surface.host_lists_sent(Listed::Transcript);
+    assert_eq!(surface.shows("hello"), [Shows::Transcript]);
+    let id = host.held()[0];
+    surface.reply(host.release(id).expect("held send"));
+    assert_eq!(surface.shows("hello"), [Shows::Transcript]);
+}
+
+fn sent_then_queued(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Send, Plan::Hold);
+    send_one(surface, &mut host);
+    assert_eq!(surface.shows("hello"), [Shows::Sending]);
+    surface.host_lists_sent(Listed::Queue);
+    assert_eq!(surface.shows("hello"), [Shows::Queued]);
+    let id = host.held()[0];
+    surface.reply(host.release(id).expect("held send"));
+    assert_eq!(surface.shows("hello"), [Shows::Queued]);
+}
+
+fn sent_then_taken_out_and_refused(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Send, Plan::Hold);
+    send_one(surface, &mut host);
+    assert_eq!(surface.shows("hello"), [Shows::Sending]);
+    surface.host_lists_sent(Listed::Transcript);
+    assert_eq!(surface.shows("hello"), [Shows::Transcript]);
+    surface.host_lists_sent(Listed::Nowhere);
+    assert_eq!(surface.shows("hello"), [Shows::Sending]);
+    let id = host.held()[0];
+    surface.reply(host.refuse(id, "No API key").expect("held send"));
+    assert_eq!(surface.shows("hello"), [Shows::Failed("No API key".into())]);
+}
+
+/// A sent message shows exactly once, whatever order the host's updates come in.
+pub fn a_sent_message_shows_once_in_every_order_of_updates<S: Surface>(make: impl Fn() -> S) {
+    sent_then_in_the_transcript(&mut make());
+    sent_then_queued(&mut make());
+    sent_then_taken_out_and_refused(&mut make());
+}
+
+/// Retry sends a failed message again with its id; Edit puts it above the typed text.
+pub fn retry_and_edit_of_a_failed_message(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Send, Plan::Hold);
+    start(surface);
+    surface.type_text("one");
+    surface.submit();
+    for request in requests_of(surface, RequestKind::Send) {
+        host.receive(request);
+    }
+    let first = surface.sent_id();
+    let id = host.held()[0];
+    surface.reply(host.refuse(id, "No API key").expect("held send"));
+    assert_eq!(surface.shows("one"), [Shows::Failed("No API key".into())]);
+    surface.type_text("typed");
+    surface.press_retry("one");
+    surface.press_retry("one");
+    let again = requests_of(surface, RequestKind::Send);
+    assert_eq!(again.len(), 1, "one send goes out");
+    assert_eq!(again[0].text.as_deref(), Some("one"));
+    assert_eq!(surface.sent_id(), first, "with the same message id");
+    assert_eq!(surface.shows("one"), [Shows::Sending]);
+    assert_eq!(surface.composer_text(), "typed");
+    for request in again {
+        host.receive(request);
+    }
+    let id = host.held()[0];
+    surface.reply(host.refuse(id, "No API key").expect("held send"));
+    surface.press_edit("one");
+    assert_eq!(surface.composer_text(), "one\n\ntyped");
+    assert!(surface.shows("one").is_empty());
 }
 
 /// A change replaces the rows from the changed row on.
@@ -537,6 +652,14 @@ macro_rules! client_core_suite {
         #[test]
         fn suite_failed_send_ends_pending_with_the_surface_outcome() {
             $crate::testing::suite::failed_send_ends_pending_with_the_surface_outcome(&mut $make());
+        }
+        #[test]
+        fn suite_a_sent_message_shows_once_in_every_order_of_updates() {
+            $crate::testing::suite::a_sent_message_shows_once_in_every_order_of_updates(|| $make());
+        }
+        #[test]
+        fn suite_retry_and_edit_of_a_failed_message() {
+            $crate::testing::suite::retry_and_edit_of_a_failed_message(&mut $make());
         }
         #[test]
         fn suite_transcript_update_replaces_rows_from_the_changed_row() {

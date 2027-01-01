@@ -711,6 +711,11 @@ export interface ThreadSummary {
 	workflow_progress?: string;
 	/** The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14. */
 	merge_status?: string;
+	/**
+	 * The disk space of the thread's task, as the desktop shows it, for example "38 GB". Set only
+	 * for a task that takes a lot of space. Optional in every protocol version.
+	 */
+	disk_size?: string;
 	/** The thread's pause. Left out when there is none. */
 	pause?: ThreadPause;
 	/** The pause action the desktop's thread menu offers. Left out when there is none. */

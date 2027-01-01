@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
+import type { TaskStageEntry } from "../../../contracts/task-report";
 import { readJsonWithBackup, writeFileAtomicQueued } from "../../persistence/atomic-file-write";
 
 export interface TrackedWorktree {
@@ -8,6 +9,10 @@ export interface TrackedWorktree {
   readonly projectPath: string;
   readonly owner: { readonly workspaceId: string; readonly sessionId: string };
   readonly createdAt: string;
+  /** The worktree and its scratch folder were marked, while empty, to keep a running total. */
+  readonly totalsKept?: true;
+  /** The start of each stage of the task, as the app saw its task state change. */
+  readonly stages?: readonly TaskStageEntry[];
   readonly retiredAt?: string;
   readonly removedAt?: string;
 }
@@ -73,11 +78,30 @@ export class WorktreeTracker {
     );
   }
 
+  /** The worktrees whose owner is not archived. */
+  live(): readonly TrackedWorktree[] {
+    return this.worktrees.filter((entry) => entry.retiredAt === undefined);
+  }
+
   async record(entry: Omit<TrackedWorktree, "createdAt">): Promise<void> {
     this.worktrees.push({ ...entry, createdAt: new Date().toISOString() });
     this.totals = { ...this.totals, created: this.totals.created + 1 };
     await this.save().catch(logWarning);
     this.onChange();
+  }
+
+  /** Records the stage the task in a live worktree is in now, when it is not the last one recorded. */
+  async noteStage(path: string, stage: string): Promise<void> {
+    const index = this.worktrees.findIndex(
+      (entry) => entry.path === path && entry.retiredAt === undefined,
+    );
+    const entry = this.worktrees[index];
+    if (!entry || entry.stages?.at(-1)?.stage === stage) return;
+    this.worktrees[index] = {
+      ...entry,
+      stages: [...(entry.stages ?? []), { stage, at: new Date().toISOString() }],
+    };
+    await this.save().catch(logWarning);
   }
 
   /** Marks the worktree the thread owns, if any, and removes it in the background. */

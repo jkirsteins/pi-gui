@@ -3,10 +3,10 @@ id: TASK-473.6
 title: >-
   Enter is never ignored; the next message queues at once while a send is
   pending (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:35:27Z'
+updated_date: '2027-01-01T02:57:52Z'
 labels:
   - desktop
   - composer
@@ -35,4 +35,6 @@ Scope: the pending state ends when main accepts the message (queued or turn star
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done.
+
+Started as OpenSpec change queue-behind-pending-send. Confirmed scope: desktop Enter/Send while a send is pending, and phone Send while an earlier message uploads attachments (phone text sends already go out). Order and once-each on both, same rule in the shared core.
 <!-- SECTION:NOTES:END -->

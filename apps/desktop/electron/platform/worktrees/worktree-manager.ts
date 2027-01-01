@@ -10,6 +10,7 @@ import type {
 } from "@pi-gui/catalogs";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
 import { scratchDirOf } from "../../../../../plugins/lifecycle/src/scratch";
+import { keepFolderTotal } from "./folder-totals";
 
 const execFileAsync = promisify(execFile);
 
@@ -21,6 +22,8 @@ export interface GitWorktreeManagerOptions {
    * Defaults to every linked worktree.
    */
   readonly isAppWorktreePath?: (path: string) => Promise<boolean>;
+  /** Marks an empty folder to keep a running total of its size. Defaults to the system's way. */
+  readonly keepFolderTotal?: (path: string) => Promise<boolean>;
 }
 
 export interface CreateWorktreeOptions {
@@ -71,6 +74,8 @@ export interface GitWorkspaceInspection {
 }
 
 export class GitWorktreeManager {
+  private readonly totalsKept = new Set<string>();
+
   constructor(private readonly options: GitWorktreeManagerOptions) {}
 
   async listWorktrees(workspace: WorkspaceRef): Promise<WorktreeCatalogSnapshot> {
@@ -177,6 +182,7 @@ export class GitWorktreeManager {
     // Claim the folder and the branch: each fails when it exists, so a rollback takes only
     // what this call made.
     await mkdir(worktreePath);
+    await this.keepTotals(worktreePath);
     const branch = input.branchName;
     const startPoint = input.startPoint?.trim() || "HEAD";
     if (branch) {
@@ -184,6 +190,7 @@ export class GitWorktreeManager {
         await runGit(["-C", repoRoot, "branch", branch, startPoint]);
       } catch (error) {
         await rmdir(worktreePath).catch(() => undefined);
+        await this.dropEmptyScratch(worktreePath);
         throw error;
       }
     }
@@ -194,6 +201,7 @@ export class GitWorktreeManager {
       return await this.catalogCreatedWorktree(workspace, worktreePath, input.displayName);
     } catch (error) {
       await this.releaseClaims(workspace, repoRoot, await canonicalPath(worktreePath), branch);
+      await this.dropEmptyScratch(worktreePath);
       await this.refreshWorktrees(workspace).catch(() => undefined);
       throw error;
     }
@@ -273,6 +281,39 @@ export class GitWorktreeManager {
       forceDirty: options.force ?? false,
     });
     await this.refreshWorktrees(workspace);
+  }
+
+  /** A creation that failed takes back the scratch folder it made, when nothing is in it. */
+  private async dropEmptyScratch(worktreePath: string): Promise<void> {
+    const scratch = (await this.options.isAppWorktreePath?.(worktreePath))
+      ? scratchDirOf(worktreePath)
+      : undefined;
+    if (scratch) await rmdir(scratch).catch(() => undefined);
+  }
+
+  /** Whether this worktree and its scratch folder were marked, at creation, to keep a running total. */
+  keepsTotals(path: string): boolean {
+    return this.totalsKept.has(path);
+  }
+
+  /**
+   * The size of a folder can be read at once only when the file system kept a running total from
+   * the time the folder was empty. So an app worktree and its scratch folder are marked here,
+   * before git or an agent puts anything in them.
+   */
+  private async keepTotals(worktreePath: string): Promise<void> {
+    if (!(await this.options.isAppWorktreePath?.(worktreePath))) return;
+    const keep = this.options.keepFolderTotal ?? keepFolderTotal;
+    const scratch = scratchDirOf(worktreePath);
+    const marked = [await keep(worktreePath)];
+    if (scratch) {
+      const made = await mkdir(scratch, { recursive: true }).then(
+        () => true,
+        () => false,
+      );
+      marked.push(made && (await keep(scratch)));
+    }
+    if (marked.every(Boolean)) this.totalsKept.add(await canonicalPath(worktreePath));
   }
 
   /**

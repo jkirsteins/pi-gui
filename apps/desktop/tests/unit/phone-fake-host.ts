@@ -152,6 +152,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     send: (message) => sent.push({ at: now(), message }),
     uploads: { root: path.join(os.tmpdir(), "phone-fake-host-uploads"), measure: () => undefined },
     readProjectIcon: async () => undefined,
+    loadModels: async () => undefined,
     backlog: {
       listRepositories: async () => backlog.repositories,
       getTasks: async (repositoryId) => answer(backlog.lists.get(repositoryId)),

@@ -167,6 +167,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   private readonly sharedMcpServer: SharedMcpServer | undefined;
   private readonly additionalSkillPaths: readonly string[];
   private readonly contexts = new Map<string, RuntimeContext>();
+  private readonly removals = new Map<string, number>();
 
   constructor(options: RuntimeSupervisorOptions = {}) {
     const deps = createRuntimeDependencies(options);
@@ -665,6 +666,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       return existing;
     }
 
+    const removals = this.removals.get(workspace.workspaceId);
     let settingsManager = SettingsManager.create(workspace.path, this.agentDir);
     let packageManager = this.createPackageManager(workspace.path, settingsManager);
     let builtinPaths = await this.currentBuiltinPaths(packageManager);
@@ -705,7 +707,10 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       nativeProviders: applied.acceptedNative,
       modelRuntime: applied.runtime,
     };
-    this.contexts.set(workspace.workspaceId, context);
+    // A workspace removed during this load must not come back with its old extensions.
+    if (this.removals.get(workspace.workspaceId) === removals) {
+      this.contexts.set(workspace.workspaceId, context);
+    }
     return context;
   }
 
@@ -718,6 +723,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
    */
   removeWorkspace(workspaceId: WorkspaceRef["workspaceId"]): void {
     this.contexts.delete(workspaceId);
+    this.removals.set(workspaceId, (this.removals.get(workspaceId) ?? 0) + 1);
   }
 
   private async reloadResources(context: RuntimeContext): Promise<void> {

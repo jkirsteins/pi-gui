@@ -12,6 +12,7 @@ import {
   answerText,
   answerReplyFirst,
   askError,
+  checksTab,
   designSummary,
   designTabs,
   mayAskUser,
@@ -29,6 +30,7 @@ import {
   readContractTexts,
   restoreApprovedCopy,
   saveApprovedCopy,
+  newScenariosFile,
   snapshotChange,
 } from "../src/design-changes.ts";
 import { PROGRESS_REFRESH_MS, progressLine, readProgressFacts } from "../src/progress.ts";
@@ -131,6 +133,7 @@ import {
   findCheckout,
   TASK_FOLDER,
   readBase,
+  readExpensiveChecks,
   readState,
   writeState,
   type Checkout,
@@ -321,6 +324,8 @@ function lifecycle(
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
   let firstRunDone = false;
+  /** The lead's decisions on helper settings, posted once the helper exists, by tool call id. */
+  const helperDecisions = new Map<string, () => void>();
   /** The last setup failure the user has not recovered from or opted out of. */
   let setupFailure: SetupResult | undefined;
 
@@ -873,7 +878,7 @@ function lifecycle(
     const run = runs;
     const refresh = ++refreshes;
     const current = () => refresh === refreshes;
-    const { name, ready, open, number, url, base } = await refreshMergeReady(
+    const { name, ready, conflictPending, open, number, url, base } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
@@ -906,7 +911,7 @@ function lifecycle(
           { archive: false, origin: "lead", by: "lead" },
         );
       }
-    } else if (ready && ctx.hasUI && !mergeCard) {
+    } else if ((ready || conflictPending) && ctx.hasUI && !mergeCard) {
       offerMerge(
         ctx,
         number,
@@ -917,6 +922,7 @@ function lifecycle(
           (latest ?? state).checksWaived?.stage,
           declined,
           latest?.mergeLeaves,
+          conflictPending,
         ),
         { url, base },
       );
@@ -1414,8 +1420,13 @@ function lifecycle(
         roleTable,
       );
       if (decision.kind === "block") return { block: true, reason: decision.reason };
-      if (decision.kind === "allow") reserved.set(event.toolCallId, decision.role);
-      return;
+      const { model, effort } = event.input as { model?: unknown; effort?: unknown };
+      if (model === undefined && effort === undefined) {
+        if (decision.kind === "allow") reserved.set(event.toolCallId, decision.role);
+        return;
+      }
+      const refusal = await approveHelperSettings(event, ctx, decision.kind === "allow", prompt);
+      return refusal ? { block: true, reason: `${refusal} No thread was created.` } : undefined;
     }
     if (event.toolName === "propose_epic_plan") {
       place ??= await locate(ctx);
@@ -1472,6 +1483,66 @@ function lifecycle(
     };
   });
 
+  /** Returns why the helper may not start on these settings; else tells the app they are approved. */
+  async function approveHelperSettings(
+    event: { toolCallId: string; parentToolCallId?: string; input: unknown },
+    ctx: ExtensionContext,
+    workerBrief: boolean,
+    prompt: string,
+  ): Promise<string | undefined> {
+    const { model, effort } = event.input as { model?: unknown; effort?: unknown };
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return "Only the task lead can set a model or an effort for a helper.";
+    if (workerBrief)
+      return "A worker takes its model and effort from its role. Leave both out for a prompt with a Role: header.";
+    // A hook cannot see when another tool stops its call, so a card could outlive the call.
+    if (event.parentToolCallId !== undefined)
+      return "To set a model or an effort, call create_child_thread directly, not from codemode or another tool.";
+    const level = knownEffort(effort as string | undefined);
+    if (effort !== undefined && !level)
+      return `\`${String(effort)}\` is not an effort. Use one of: ${EFFORTS.join(", ")}.`;
+    const modelText = typeof model === "string" ? model.trim() : "";
+    let ref: ReturnType<typeof parseModelRef>;
+    if (model !== undefined) {
+      const checked = checkModel(ctx, modelText);
+      if ("error" in checked) return checked.error;
+      ref = checked.ref;
+    }
+    const lead = await decider(ctx);
+    const verdict = lead.decide("worker_model", leadInput(event.input));
+    if ("refusal" in verdict) return verdict.refusal;
+    const title = [
+      "Start a helper",
+      ref ? ` on ${modelText}` : "",
+      level ? ` at effort ${level}` : "",
+      "?",
+    ].join("");
+    if ("decision" in verdict) {
+      helperDecisions.set(event.toolCallId, () =>
+        lead.post("worker_model", approvedWhat(title), verdict.decision),
+      );
+    } else {
+      if (!ctx.hasUI)
+        return "The user must confirm a helper's model or effort on a card, and no UI is available.";
+      const approved = await ctx.ui.confirm(
+        title,
+        [
+          `Model: ${ref ? modelText : "your default"}`,
+          `Effort: ${level ?? "your default"}`,
+          `Task: ${prompt.trim()}`,
+        ].join("\n"),
+        { signal: ctx.signal, decisionType: "worker_model" } as ExtensionUIDialogOptions,
+      );
+      if (!approved || ctx.signal?.aborted) return "The user declined.";
+    }
+    pi.events.emit("pi-gui:helper-settings", {
+      sessionId: ctx.sessionManager.getSessionId(),
+      toolCallId: event.toolCallId,
+      settings: { ...(ref ? { model: ref } : {}), ...(level ? { effort: level } : {}) },
+    });
+    return undefined;
+  }
+
   pi.on("tool_result", async (event, ctx) => {
     if (event.toolName === "propose_epic_plan") {
       place ??= await locate(ctx);
@@ -1495,6 +1566,7 @@ function lifecycle(
       const role = reserved.get(event.toolCallId);
       reserved.delete(event.toolCallId);
       const child = createdChild(event.details);
+      if (child && !event.isError) helperDecisions.get(event.toolCallId)?.();
       if (!role || !child || event.isError || !place?.active) return;
       const root = place.checkout.root;
       writeWorkers(root, {
@@ -1520,6 +1592,7 @@ function lifecycle(
   // A call blocked by another extension or aborted skips tool_result; its reservation must not stay.
   pi.on("tool_execution_end", (event) => {
     reserved.delete(event.toolCallId);
+    helperDecisions.delete(event.toolCallId);
   });
 
   type ProgressUpdate = (update: {
@@ -2028,6 +2101,18 @@ function lifecycle(
     },
   });
 
+  function checkModel(ctx: ExtensionContext, modelText: string) {
+    const ref = parseModelRef(modelText);
+    if (!ref) return { error: "Write the model as `provider/model-id`." };
+    const found = ctx.modelRegistry.find(ref.provider, ref.modelId);
+    if (!found) return { error: `Model \`${modelText}\` is not known.` };
+    if (!ctx.modelRegistry.hasConfiguredAuth(found))
+      return {
+        error: `Model \`${modelText}\` has no sign-in. The user can sign in with /login ${ref.provider}.`,
+      };
+    return { ref };
+  }
+
   async function switchWorkerModel(
     params: unknown,
     signal: AbortSignal | undefined,
@@ -2055,14 +2140,8 @@ function lifecycle(
     const record = readWorkers(root)[role];
     if (!record) return text(`There is no ${worker} worker in this task. Nothing changed.`);
     const modelText = typeof model === "string" ? model.trim() : "";
-    const ref = parseModelRef(modelText);
-    if (!ref) return text("Write the model as `provider/model-id`. Nothing changed.");
-    const found = ctx.modelRegistry.find(ref.provider, ref.modelId);
-    if (!found) return text(`Model \`${modelText}\` is not known. Nothing changed.`);
-    if (!ctx.modelRegistry.hasConfiguredAuth(found))
-      return text(
-        `Model \`${modelText}\` has no sign-in. The user can sign in with /login ${ref.provider}. Nothing changed.`,
-      );
+    const checked = checkModel(ctx, modelText);
+    if ("error" in checked) return text(`${checked.error} Nothing changed.`);
     const lead = await decider(ctx);
     const verdict = lead.decide("worker_model", leadInput(params));
     if ("refusal" in verdict) return text(verdict.refusal);
@@ -2174,7 +2253,10 @@ function lifecycle(
           "The specs, the review bar and the scenario checks match the approved ones: nothing to amend.",
         );
       const report: string[] = [];
-      const script = await designToBuild(snapshot, change, exec, { reviewBar: false });
+      const script = await designToBuild(snapshot, change, exec, {
+        reviewBar: false,
+        durations: false,
+      });
       report.push(gateText("Script gate", script));
       if (!script.ok) return refused(`${report.join("\n")}\nNothing changed.`);
       const amendment = amendmentChanges(snapshot, change, shownDir);
@@ -2620,17 +2702,24 @@ function lifecycle(
           const fingerprint = specFingerprint(snapshot, next.change);
           const shown = readContractTexts(snapshot, next.change);
           onProgress("Independent design check");
-          const verdict = await gateAgent(ctx, "design", readTree(shownDir, snapshot), signal);
+          const verdict = await gateAgent(
+            ctx,
+            "design",
+            [...readTree(shownDir, snapshot), newScenariosFile(root, shownDir)],
+            signal,
+          );
           if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
           // The signal closes the card when the run is stopped. pi passes the options through to
           // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
-          const changes = designChanges(root, next.change, next.reworkReason, shownDir);
-          const tabs = designTabs(shownDir);
+          const projectList = readExpensiveChecks(root);
+          const summary = designSummary(shownDir, next.change, projectList);
+          const changes = designChanges(root, next.change, next.reworkReason, shownDir, summary);
+          const usual = [checksTab(shownDir, projectList), ...designTabs(shownDir)];
           const options: ExtensionUIDialogOptions & { tabs: unknown; decisionType: string } = {
             signal,
-            tabs: changes ? [changes.tab, ...tabs] : tabs,
+            tabs: changes ? [changes.tab, ...usual] : usual,
             decisionType: "design",
           };
           const designTitle = changes
@@ -2640,11 +2729,7 @@ function lifecycle(
           const approved =
             "decision" in decided
               ? true
-              : await ctx.ui.confirm(
-                  designTitle,
-                  changes ? changes.message : designSummary(shownDir, next.change),
-                  options,
-                );
+              : await ctx.ui.confirm(designTitle, changes ? changes.message : summary, options);
           if ("decision" in decided)
             taken.push(() => lead.post("design", approvedWhat(designTitle), decided.decision));
           if (!approved)

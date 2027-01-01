@@ -1,10 +1,10 @@
 ---
 id: TASK-431.5
 title: Designs choose cheap scenario checks, and expensive ones need the user's yes
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T11:15:32Z'
-updated_date: '2026-12-30T06:20:29Z'
+updated_date: '2026-12-31T04:32:27Z'
 labels:
   - lifecycle
 dependencies: []
@@ -39,3 +39,9 @@ OpenSpec change: cheap-scenario-checks
 
 2026-12-30 status check against origin/jk: PR #184 (draft, change cheap-scenario-checks) has had no update since 2026-12-17. It is built on 'Verified by' lines in specs, which PR #185 (TASK-305.16) removed; check commands now live in tasks.md under '## Scenario checks'. The PR needs a rework to put the Takes and Expensive lines in that mapping, or a restart. The need is unchanged: no lifecycle code on jk weighs check cost, and the designer prompt has no cost guidance.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #184: https://github.com/jkirsteins/pi-gui/pull/184
+<!-- SECTION:FINAL_SUMMARY:END -->

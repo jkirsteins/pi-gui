@@ -16,7 +16,7 @@
       "compares": 1
     },
     "apps/desktop/contracts/stage-title.ts": {
-      "decisions": 21,
+      "decisions": 18,
       "state": 0,
       "compares": 0
     },
@@ -61,7 +61,7 @@
       "compares": 1
     },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 208,
+      "decisions": 207,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -305,7 +305,7 @@
       "state": 1
     },
     "apps/desktop/src/features/conversation/hooks/use-session-composer.tsx": {
-      "decisions": 111,
+      "decisions": 110,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {

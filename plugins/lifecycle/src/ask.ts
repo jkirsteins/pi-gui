@@ -1,7 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import type { Assignment } from "./assign.ts";
-import { parseChange, reviewBar, scenarioChecks, specFiles } from "./spec.ts";
+import { checkCost, formatDuration } from "./check-cost.ts";
+import {
+  noSpecsReason,
+  parseChange,
+  reviewBar,
+  scenarioChecks,
+  skipsSpecs,
+  specFiles,
+} from "./spec.ts";
 
 const PROPOSAL_LIMIT = 900;
 
@@ -283,11 +291,54 @@ export function designTabs(changeDir: string): DesignTab[] {
   return tabs;
 }
 
+/** The expensive checks, when there are some, and the total of checks and time. */
+export function costSection(
+  changeDir: string,
+  projectList: string[],
+): { markdown: string; expensive: number } {
+  if (skipsSpecs(changeDir))
+    return { markdown: "**Checks:** none. This change has no specs.", expensive: 0 };
+  const { requirements } = parseChange(changeDir);
+  const cost = checkCost(
+    requirements.flatMap((requirement) => requirement.scenarios),
+    projectList,
+  );
+  const parts: string[] = [];
+  if (cost.expensive.length > 0) {
+    const items = cost.expensive.map(
+      (check) =>
+        `- ${check.scenario}: ${formatDuration(check.seconds)}. ${check.why}  \n  ${codeSpan(check.command)}`,
+    );
+    parts.push(
+      [
+        "**Expensive checks**",
+        "",
+        ...items,
+        "",
+        "Confirming also approves these expensive checks. To reject only them, type what should change instead of confirming.",
+      ].join("\n"),
+    );
+  }
+  parts.push(
+    `**Checks:** ${cost.count} ${cost.count === 1 ? "check" : "checks"}, ${formatDuration(cost.totalSeconds)} for one pass${cost.expensive.length > 0 ? `, ${cost.expensive.length} of them expensive` : ""}.`,
+  );
+  return { markdown: parts.join("\n\n"), expensive: cost.expensive.length };
+}
+
+export function checksTab(changeDir: string, projectList: string[]): DesignTab {
+  const { markdown, expensive } = costSection(changeDir, projectList);
+  return { label: expensive > 0 ? `Checks (${expensive} expensive)` : "Checks", markdown };
+}
+
 /**
  * What the user is shown when asked to approve a design: what changes, and every scenario with
  * the command that tasks.md maps to it. Markdown.
  */
-export function designSummary(changeDir: string, change: string): string {
+export function designSummary(
+  changeDir: string,
+  change: string,
+  projectList: string[] = [],
+): string {
   const proposalPath = join(changeDir, "proposal.md");
   let changes = existsSync(proposalPath)
     ? section(readFileSync(proposalPath, "utf8"), "what changes")
@@ -296,13 +347,16 @@ export function designSummary(changeDir: string, change: string): string {
 
   const { requirements } = parseChange(changeDir);
   const count = requirements.reduce((sum, requirement) => sum + requirement.scenarios.length, 0);
-  const parts: string[] = [];
+  const parts: string[] = [costSection(changeDir, projectList).markdown];
+  const noSpecs = skipsSpecs(changeDir);
+  if (noSpecs) parts.push(`**No specs**\n\n${noSpecsReason(changeDir) ?? "no reason given"}`);
   if (changes) parts.push(`**What changes**\n\n${changes}`);
   const bar = reviewBar(changeDir);
   if (bar) parts.push(`**Review bar**\n\n${bar}`);
-  parts.push(
-    `**Acceptance criteria** (${count} ${count === 1 ? "scenario" : "scenarios"}, each with the command that proves it)`,
-  );
+  if (!noSpecs)
+    parts.push(
+      `**Acceptance criteria** (${count} ${count === 1 ? "scenario" : "scenarios"}, each with the command that proves it)`,
+    );
   for (const requirement of requirements) {
     const scenarios = requirement.scenarios.map(
       (scenario) => `- ${scenario.name}  \n  ${codeSpan(scenario.verifiedBy ?? "no check")}`,

@@ -1,7 +1,10 @@
 //! The window surface of the shared suite: `DesktopClient` driven the way the window's facade drives it.
 
 use pi_client_core::client_core_suite;
-use pi_client_core::testing::{ListRow, ListThread, Reply, Request, RequestKind, Surface};
+use pi_client_core::outgoing::{Failed, RowState};
+use pi_client_core::testing::{
+    ListRow, ListThread, Listed, Reply, Request, RequestKind, Shows, Surface,
+};
 use pi_client_core::thread_marks::{Facts, Mark};
 use pi_client_core::viewport::JumpButton;
 use pi_client_wasm::{
@@ -38,6 +41,14 @@ struct Window {
     stops: HashMap<u64, u32>,
     now: u64,
     stop_timers: Vec<(u64, u32)>,
+    /// The failed messages the fake main keeps.
+    kept: Vec<Failed>,
+    /// The id of the message sent last, and the thread of each send.
+    sent: String,
+    messages: HashMap<u32, Failed>,
+    listed: Listed,
+    queued: Vec<String>,
+    sent_rows: Vec<String>,
 }
 
 fn window() -> Window {
@@ -64,6 +75,12 @@ fn window() -> Window {
         stops: HashMap::new(),
         now: 0,
         stop_timers: Vec::new(),
+        kept: Vec::new(),
+        sent: String::new(),
+        messages: HashMap::new(),
+        listed: Listed::Nowhere,
+        queued: Vec::new(),
+        sent_rows: Vec::new(),
     }
 }
 
@@ -222,6 +239,41 @@ impl Window {
     }
 }
 
+impl Window {
+    fn submitted(&mut self, send: u32, session: &str, effects: Vec<DesktopEffect>) {
+        for effect in effects {
+            if let DesktopEffect::Submit {
+                text, message_id, ..
+            } = effect
+            {
+                self.sent.clone_from(&message_id);
+                self.messages.insert(
+                    send,
+                    Failed {
+                        id: message_id,
+                        thread: format!("{WORKSPACE}:{session}"),
+                        text: text.clone(),
+                        reason: String::new(),
+                        attachments: Vec::new(),
+                        retryable: true,
+                    },
+                );
+                let id = self.request(RequestKind::Send, session, Some(text));
+                self.sends.insert(id, send);
+            }
+        }
+    }
+
+    fn failed_id(&self, text: &str) -> Option<String> {
+        let (workspace, session) = self.ask();
+        self.client
+            .rows(&workspace, &session, &[], &self.kept)
+            .into_iter()
+            .find(|row| row.text == text && matches!(row.state, RowState::Failed(_)))
+            .map(|row| row.id)
+    }
+}
+
 impl Surface for Window {
     fn open_running(&mut self, thread: &str) {
         self.open(thread);
@@ -337,15 +389,11 @@ impl Surface for Window {
             Vec::new(),
             self.running,
             None,
+            false,
             [0; 16],
         );
         self.run(&out.effects);
-        for effect in out.effects {
-            if let DesktopEffect::Submit { text, .. } = effect {
-                let id = self.request(RequestKind::Send, &session, Some(text));
-                self.sends.insert(id, send);
-            }
-        }
+        self.submitted(send, &session, out.effects);
     }
 
     fn pending(&self) -> bool {
@@ -411,12 +459,19 @@ impl Surface for Window {
             Reply::Answer(request) => {
                 let send = self.sends[&request.id];
                 let text = request.text.unwrap_or_default();
-                self.client.send_settled(send, Some(""), None, &text, false);
+                self.client
+                    .send_settled(send, Some(""), None, &text, false, &[]);
             }
-            Reply::Failure(request, _) => {
+            // Main keeps the message and hands back an empty draft.
+            Reply::Failure(request, reason) => {
                 let send = self.sends[&request.id];
                 let text = request.text.unwrap_or_default();
-                self.client.send_settled(send, None, None, &text, false);
+                let mut failed = self.messages[&send].clone();
+                failed.reason.clone_from(&reason);
+                let id = failed.id.clone();
+                self.kept.push(failed);
+                self.client
+                    .send_settled(send, Some(""), Some(&reason), &text, false, &[id]);
             }
         }
     }
@@ -477,8 +532,85 @@ impl Surface for Window {
             .value_shown(&self.level_key(), self.level.clone())
     }
 
-    fn assert_failed_send(&self, text: &str, _error: &str) {
-        assert_eq!(self.client.draft_text(), text);
+    fn shows(&self, text: &str) -> Vec<Shows> {
+        let mut shows: Vec<Shows> = self
+            .shown_rows()
+            .into_iter()
+            .filter(|row| row == text)
+            .map(|_| Shows::Transcript)
+            .collect();
+        shows.extend(
+            self.queued
+                .iter()
+                .filter(|_| text == "hello")
+                .map(|_| Shows::Queued),
+        );
+        let (workspace, session) = self.ask();
+        let mut listed = self.queued.clone();
+        listed.extend(self.sent_rows.iter().cloned());
+        shows.extend(
+            self.client
+                .rows(&workspace, &session, &listed, &self.kept)
+                .into_iter()
+                .filter(|row| row.text == text)
+                .map(|row| match row.state {
+                    RowState::Failed(reason) => Shows::Failed(reason),
+                    _ => Shows::Sending,
+                }),
+        );
+        shows
+    }
+
+    fn host_lists_sent(&mut self, listed: Listed) {
+        let thread = self.open.clone().expect("a thread is open");
+        let mut rows = self.host.get(&thread).cloned().unwrap_or_default();
+        self.queued = Vec::new();
+        self.sent_rows = Vec::new();
+        match listed {
+            Listed::Transcript => {
+                rows.push("hello".to_owned());
+                self.sent_rows.push(self.sent.clone());
+            }
+            Listed::Queue => self.queued.push(self.sent.clone()),
+            Listed::Nowhere => {}
+        }
+        self.listed = listed;
+        self.client
+            .remember_transcript(Some(WORKSPACE), Some(&thread), rows.clone());
+        self.record = rows;
+    }
+
+    fn sent_id(&self) -> String {
+        self.sent.clone()
+    }
+
+    fn press_retry(&mut self, text: &str) {
+        let (workspace, session) = self.ask();
+        let Some(id) = self.failed_id(text) else {
+            return;
+        };
+        let retried =
+            self.client
+                .retry_failed(&workspace, &session, &id, &self.kept, self.running, None);
+        if let Some((send, out)) = retried {
+            // Main takes it off its list and sends it.
+            self.kept.retain(|f| f.id != id);
+            self.run(&out.effects);
+            self.submitted(send, &session, out.effects);
+        }
+    }
+
+    fn press_edit(&mut self, text: &str) {
+        let (workspace, session) = self.ask();
+        let id = self.failed_id(text).expect("a failed row");
+        let out = self
+            .client
+            .edit_failed(&workspace, &session, &id, &self.kept);
+        for effect in out.effects {
+            if let DesktopEffect::EditFailed { message_id, .. } = effect {
+                self.kept.retain(|f| f.id != message_id);
+            }
+        }
     }
 
     fn listed(&mut self) -> Vec<String> {
@@ -544,8 +676,17 @@ client_core_suite!(window);
 fn a_window_send_carries_an_id_made_from_the_random_bytes() {
     let submit = |random: [u8; 16]| {
         let mut client = DesktopClient::<Vec<String>, String>::new();
-        let (_, out) =
-            client.send_begin(WORKSPACE, "a", "hi", "hi", Vec::new(), false, None, random);
+        let (_, out) = client.send_begin(
+            WORKSPACE,
+            "a",
+            "hi",
+            "hi",
+            Vec::new(),
+            false,
+            None,
+            false,
+            random,
+        );
         out.effects
             .into_iter()
             .find_map(|effect| match effect {
@@ -558,52 +699,6 @@ fn a_window_send_carries_an_id_made_from_the_random_bytes() {
     };
     assert_eq!(submit([171; 16]), (1, format!("m-{}", "ab".repeat(16))));
     assert_eq!(submit([1; 16]), (1, format!("m-{}", "01".repeat(16))));
-}
-
-#[test]
-fn a_failed_send_is_kept_when_its_text_cannot_go_back() {
-    let send = |typed_after: Option<&str>| {
-        let mut client = DesktopClient::<Vec<String>, String>::new();
-        client.draft_select(Some((WORKSPACE, "a")), "", u32::MAX, None);
-        client.draft_edit("one");
-        client.draft_clear_for_submit();
-        let (send, out) = client.send_begin(
-            WORKSPACE,
-            "a",
-            "one",
-            "one",
-            Vec::new(),
-            false,
-            None,
-            [171; 16],
-        );
-        let message = out
-            .effects
-            .into_iter()
-            .find_map(|effect| match effect {
-                DesktopEffect::Submit { message_id, .. } => Some(message_id),
-                _ => None,
-            })
-            .expect("a submit");
-        if let Some(text) = typed_after {
-            client.draft_edit(text);
-        }
-        client.send_settled(send, Some("one"), Some("No API key"), "one", false);
-        (client, message)
-    };
-
-    let (client, message) = send(Some("newer"));
-    assert_eq!(client.draft_text(), "newer");
-    let kept: Vec<(&str, &str, &str)> = client
-        .failed(WORKSPACE, "a")
-        .iter()
-        .map(|f| (f.id.as_str(), f.text.as_str(), f.reason.as_str()))
-        .collect();
-    assert_eq!(kept, [(message.as_str(), "one", "No API key")]);
-
-    let (client, _) = send(None);
-    assert_eq!(client.draft_text(), "one");
-    assert!(client.failed(WORKSPACE, "a").is_empty());
 }
 
 fn utf16(text: &str) -> Vec<u16> {
@@ -624,13 +719,14 @@ fn a_send_that_settles_after_a_thread_switch_leaves_the_shown_composer_alone() {
         Vec::new(),
         false,
         None,
+        false,
         [7; 16],
     );
     // The user opens thread a before the send to e settles.
     client.draft_select(Some((WORKSPACE, "a")), "", 2, Some("selection"));
     client.draft_host_snapshot("", 2, Some("selection"));
     // The send to e fails with no state (as when the app quits during it).
-    let out = client.send_settled(send, None, None, "unrelated 6", false);
+    let out = client.send_settled(send, None, None, "unrelated 6", false, &[]);
     assert_eq!(out.show, None);
     assert_eq!(client.draft_text(), "");
     assert!(
