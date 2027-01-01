@@ -1,10 +1,10 @@
 ---
 id: TASK-305.19
 title: Lifecycle does not force one-off or operational work into spec capabilities
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T22:45:02Z'
-updated_date: '2027-01-01T03:34:36Z'
+updated_date: '2027-01-01T06:27:57Z'
 labels:
   - lifecycle
 dependencies:
@@ -52,3 +52,9 @@ OpenSpec change: one-off-work-outside-specs. Understanding confirmed 2027-01-01.
 
 Added by the user 2027-01-01: "Run evals to make sure we reliably determine spec skips".
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #343: https://github.com/jkirsteins/pi-gui/pull/343
+<!-- SECTION:FINAL_SUMMARY:END -->
