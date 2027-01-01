@@ -26,11 +26,11 @@ The new thread SHALL NOT be a child of the caller and SHALL NOT be selected. It 
 
 ### Requirement: A started thread uses the project's default model and effort
 
-The new thread SHALL use the project's default model and effort, not the caller's.
+In a git project the new thread SHALL use the project's default model and effort, not the caller's.
 
 #### Scenario: The caller runs another model
 
-- **WHEN** a caller set to another model and effort calls `start_thread`
+- **WHEN** a caller set to another model and effort calls `start_thread` in a git project
 - **THEN** the new thread has the project's default model and effort
 
 ### Requirement: The started thread's first message names the calling thread

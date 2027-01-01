@@ -439,7 +439,7 @@ Refuted, no change:
 
 ### R7. `start-thread-tool`
 
-- [ ] R7.1 (F20) The old rule holds for git projects only.
+- [x] R7.1 (F20) The old rule holds for git projects only.
 
   In "A started thread uses the project's default model and effort", replace:
 
