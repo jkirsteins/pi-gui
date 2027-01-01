@@ -323,7 +323,6 @@ test("the babysitter merges the base only for the merge queue's update, with no 
     /An update the queue asked for is finished also after the task left the head/,
   );
   assert.doesNotMatch(line("6. Ready."), /no conflicts/);
-  assert.match(line("- After anything you push"), /except the merge queue's update/);
 });
 
 test("the lead asks only for the archive and ready when the review is over", () => {
@@ -672,7 +671,6 @@ test("the prompts know one kind of task and no Plan", () => {
     read(file)
       .split("\n")
       .some((l) => phrases.every((phrase) => l.includes(phrase)));
-  assert.ok(line("babysitter.md", "re-run the check commands"));
   for (const text of ["`set_stage`", "`backlog_task`", "OpenSpec change"])
     assert.ok(!read("backlog.md").includes(text), `backlog.md mentions ${text}`);
   assert.ok(line("lead-backlog.md", "change name"));
@@ -715,7 +713,7 @@ test("review fixes are amended in review and re-checked at monitor", () => {
   ]);
   hasLines(section(lead, "Review"), [
     "- If the designer reports that it changed the contract (added, removed or reworded scenarios), the task stays in review and does not go back to design. Send the implementer the fix round as usual. When it reports the fixes pushed, call `amend_contract` with a `reason` before the second pass. It runs an independent check of the amendment and only the checks of the added and changed scenarios, then asks the user on a card that shows only the changes since approval. If it refuses, send its output to the designer for a contract problem or a failed amendment check, or to the implementer for a failing scenario check. This stays the same fix round.",
-    '- The `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. After code changes from review fixes, every check runs once more. If a check fails, send the gate\'s full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.',
+    '- The `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. If a check fails, send the gate\'s full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.',
   ]);
   const pr = section(lead, "PR");
   const line = pr
@@ -1287,9 +1285,6 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
   hasLines(read("implementer.md"), [
     "- Work one scenario at a time. Write the test or script that the change's `tasks.md` maps to the scenario under `## Scenario checks` first, run it and see it fail, then make it pass.",
   ]);
-  hasLines(read("babysitter.md"), [
-    "- After anything you push, except the merge queue's update and an empty commit, re-run the check commands in the `## Scenario checks` section of the change's `tasks.md`, so a fix cannot break acceptance.",
-  ]);
   const design = buildGatePrompt("design", []);
   assert.ok(
     design.includes(
@@ -1316,6 +1311,83 @@ test("the implementer takes screenshots of visible work and reports them", () =>
   hasLines(read("implementer.md"), [
     "- When the work has a visible result, take screenshots of it after your last code commit and before you report. Take them again after each later fix that changes what is visible. Save them in the scratch folder and never commit them. Report each file's absolute path, what it shows, the commit and the time. If you have no way to take one, report that instead.",
   ]);
+});
+
+test("a spec-only change causes no check run", () => {
+  const rule = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("5. "));
+  assert.ok(
+    rule?.includes(
+      "After implementing, run the checks your role's instructions name and report what you ran and what happened. Whatever your role's instructions say, run no tests and no scenario checks because of a change that touches only files under `openspec/`.",
+    ),
+  );
+  assert.doesNotMatch(rule, /run the checks yourself/);
+});
+
+test("the lead leaves the checks of a gate to the gate", () => {
+  hasLines(section(read("lead.md"), "Build"), [
+    '- Do not call `check_gate` with `stage: "pr"` before `set_stage`, and do not re-run the scenario checks yourself. `set_stage` runs them. At every stage, never ask a worker to run scenario checks that a gate will run.',
+  ]);
+  for (const file of readdirSync(dir))
+    assert.ok(!read(file).includes("every check runs once more"), file);
+});
+
+test("the implementer runs whole-repo suites once", () => {
+  const text = read("implementer.md");
+  hasLines(text, [
+    "- Run the repository's whole-repo suites (its baseline checks), if it has them, once: after your last scenario passes and before you report to the lead. Run them again only if the code changed since that run.",
+  ]);
+  const step = text.split("\n").find((l) => l.startsWith("- After each scenario passes:"));
+  assert.ok(step?.startsWith("- After each scenario passes: commit and push."));
+  assert.doesNotMatch(step, /baseline/);
+});
+
+test("the babysitter runs the scenario checks only after its code fix", () => {
+  const text = read("babysitter.md");
+  hasLines(text, [
+    "- After you push a change to the code, except the merge queue's update and an empty commit, run the check commands in the `## Scenario checks` section of the change's `tasks.md` once, so a fix cannot break acceptance. After any other push, run no checks.",
+  ]);
+  assert.ok(!text.includes("After anything you push"));
+});
+
+test("two runs tell flaky from broken", () => {
+  hasLines(read("always.md"), [
+    "13. Run a failing test outside this task's own work at most twice in total on the same code. If the second run passes, the test is flaky. If it fails, the test is broken. If the test covers code this task changed, fix it in this task. Otherwise report it to the lead as flaky or broken, with its name and its error, and go on with your work. Never skip it in this task's pull request.",
+  ]);
+});
+
+test("the babysitter re-runs a failed CI job once", () => {
+  const lines = read("babysitter.md").split("\n");
+  const item = lines.indexOf(
+    "   - A failed test outside this task's own work (rule 13): the failed CI run is its first run. When `gh run view <run id> --json attempt` prints 1 and you have not reported this test on the same code, start the second with `gh run rerun <run id> --failed`. Otherwise the second run is used: start no other. In the merge queue, do this only after the lead passes on the queue's message about the failure, because the queue re-runs the checks of its head itself. On your next wake-up, act on the result as rule 13 says.",
+  );
+  const optional = lines.indexOf(
+    "   - In the merge queue or not: read `.pi-gui/bundled-plugins/lifecycle/state.json` in the worktree. The task is in the merge queue when it has `mergeApproval`. Then leave a failing optional check alone: no push and no re-run for it, because a push starts the queue's checks again.",
+  );
+  const other = lines.findIndex((l) => l.startsWith("   - For every other failure"));
+  const step4 = lines.findIndex((l) => l.startsWith("4. CI."));
+  assert.ok(step4 >= 0 && step4 < optional && optional < item && item < other);
+  assert.ok(other < lines.findIndex((l) => l.startsWith("5. ")));
+});
+
+test("the lead has no unrelated broken test fixed in the task", () => {
+  assert.ok(
+    section(read("lead.md"), "Merge").includes(
+      "A broken test that covers no code this task changed (rule 13) is an out-of-scope finding: do not have it fixed in this task, also when the message asks for a fix.",
+    ),
+  );
+});
+
+test("the lead finds or files the task for a flaky test", () => {
+  const lines = read("lead-backlog.md").split("\n");
+  const scope = lines.findIndex((l) =>
+    l.startsWith("- When you or a worker find an issue that is out of scope"),
+  );
+  assert.equal(
+    lines[scope + 1],
+    "- A flaky test that a worker reports is the exception: show no card. Search the backlog for a task for that test. If there is none, file one with `task_create` without asking the user. The task asks first for a separate change that skips the test with the test framework's standard skip or tag mechanism, with a skip reason that names the task, and then for the fix. Do not start it: it waits like any other backlog task.",
+  );
 });
 
 test("the rules and the designer state each check's duration, prefer cheap checks and mark expensive ones", () => {
