@@ -65,6 +65,9 @@ export interface SnapshotSource {
   readonly config: SessionConfig | undefined;
   readonly runningRunId: string | undefined;
   readonly queuedMessages: readonly SessionQueuedMessage[];
+  readonly startingQueuedMessage?: SessionQueuedMessage | undefined;
+  readonly unannounced?: readonly SessionQueuedMessage[];
+  readonly taken?: readonly SessionQueuedMessage[];
   readonly heldThreadMessages?: readonly SessionQueuedMessage[];
   readonly usage?: SessionUsageSnapshot | undefined;
   readonly session?:
@@ -141,6 +144,25 @@ export function sessionRunOutcome(source: {
   // Without the branch the mark cannot be ruled out, so it counts: an archive is refused.
   const branch = source.session.sessionManager?.getBranch();
   return !branch || newestReplyEntryId(branch) === source.stoppedReplyId ? "stopped" : outcome;
+}
+
+/**
+ * The queue as the app sees it: also the messages that pi has started or taken and that the app
+ * was not told of yet, so that no snapshot leaves one out.
+ */
+export function queueOf(
+  source: Pick<
+    SnapshotSource,
+    "queuedMessages" | "startingQueuedMessage" | "unannounced" | "taken"
+  >,
+): SessionQueuedMessage[] {
+  const ids = new Set<string>();
+  return [
+    ...(source.startingQueuedMessage ? [source.startingQueuedMessage] : []),
+    ...(source.unannounced ?? []),
+    ...(source.taken ?? []),
+    ...source.queuedMessages,
+  ].filter((message) => !ids.has(message.id) && Boolean(ids.add(message.id)));
 }
 
 /** The `queuedMessages` field of a snapshot: copies, and absent when the queue is empty. */
@@ -220,7 +242,7 @@ export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
     ...(source.runningRunId !== undefined ? { runningRunId: source.runningRunId } : {}),
     ...(source.usage ? { usage: source.usage } : {}),
     ...(outcome ? { lastRunOutcome: outcome } : {}),
-    ...snapshotQueuedMessages(source.queuedMessages),
+    ...snapshotQueuedMessages(queueOf(source)),
     ...snapshotHeldThreadMessages(
       unsavedHeldThreadMessages(
         source.session as unknown as SessionWithEntries | undefined,

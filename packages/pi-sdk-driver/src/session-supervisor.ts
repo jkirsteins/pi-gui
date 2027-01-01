@@ -136,6 +136,7 @@ import {
 import { normalizeRuntimeCommandName, skillCommandName } from "./runtime-command-utils.js";
 import {
   buildSnapshot,
+  queueOf,
   snapshotQueuedMessages,
   snapshotHeldThreadMessages,
   sessionHasThreadMessage,
@@ -615,6 +616,8 @@ interface ManagedSessionRecord {
   heldThreadMessages: SessionQueuedMessage[];
   /** Taken off the queue to start a turn; shown in the transcript when pi starts it. */
   startingQueuedMessage: SessionQueuedMessage | undefined;
+  /** Started and saved messages whose queuedMessageStarted event was not delivered yet. */
+  unannounced: SessionQueuedMessage[];
   /** The phone mark for the user message the next prompt starts. */
   nextUserSentFrom: "phone" | undefined;
   /** The id of the user message pi is on, written back before pi saves it. */
@@ -2016,6 +2019,7 @@ export class SessionSupervisor {
     // A queued command that is running has started; it must not go back on the queue.
     const queued = record.startingQueuedMessage;
     record.startingQueuedMessage = undefined;
+    if (queued) record.unannounced.push(queued);
     if (input.revivesArchived) record.archivedAt = undefined;
     record.config = sessionConfigOf(session.sessionManager);
     record.preview = truncate(input.text.trim());
@@ -3645,6 +3649,7 @@ export class SessionSupervisor {
       queuedMessages: [],
       heldThreadMessages: [],
       startingQueuedMessage: undefined,
+      unannounced: [],
       nextUserSentFrom: undefined,
       userMessageId: undefined,
       promptSave: undefined,
@@ -4716,6 +4721,7 @@ export class SessionSupervisor {
     }
     if (!saved || !queued) return;
     if (record.startingQueuedMessage === queued) record.startingQueuedMessage = undefined;
+    record.unannounced.push(queued);
     record.updatedAt = nowIso();
     this.queueDriverEvents(record, [
       {
@@ -4865,6 +4871,7 @@ export class SessionSupervisor {
             : undefined;
           if (queuedMessage) {
             record.startedQueuedMessageIds.add(queuedMessage.id);
+            record.unannounced.push(queuedMessage);
             this.updatePreviewFromMessage(record, event.message);
             return [
               {
@@ -5209,6 +5216,9 @@ export class SessionSupervisor {
           error,
         );
       }
+    }
+    if (event.type === "queuedMessageStarted") {
+      record.unannounced = record.unannounced.filter((message) => message.id !== event.message.id);
     }
   }
 
@@ -6227,10 +6237,7 @@ function withCurrentQueue(
     ...event,
     snapshot: {
       ...rest,
-      ...snapshotQueuedMessages([
-        ...(record.startingQueuedMessage ? [record.startingQueuedMessage] : []),
-        ...record.queuedMessages,
-      ]),
+      ...snapshotQueuedMessages(queueOf(record)),
       ...snapshotHeldThreadMessages(record.heldThreadMessages),
     },
   };
