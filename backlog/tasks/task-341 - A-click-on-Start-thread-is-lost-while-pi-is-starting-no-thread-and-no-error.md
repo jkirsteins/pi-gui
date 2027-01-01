@@ -1,12 +1,10 @@
 ---
 id: TASK-341
-title: >-
-  New thread start once showed no error banner and no thread (seen once, not
-  reproduced in 152 runs)
+title: 'A click on Start thread is lost while pi is starting: no thread and no error'
 status: To Do
 assignee: []
 created_date: '2026-12-11T22:10:13Z'
-updated_date: '2026-12-13T17:25:57Z'
+updated_date: '2027-01-01T11:21:10Z'
 labels:
   - desktop
   - ux
@@ -46,6 +44,24 @@ To do if it shows up again: use the start-call count from the failing run to tel
 
 <!-- SECTION:NOTES:BEGIN -->
 Seen again by the PR #85 reviewer in fix round 2 (TASK-62). The new test new-thread-start.spec.ts:175 ("startThreadFromSurface reports a rejected start as a failed start") failed once with zero start calls in main: the Start thread click completed, but main never saw the request. The cause was not found. Evidence: /tmp/pi-pr85-r2.8h5MGO. So the 'lost click' case (0 calls) has now been seen, not a lost error.
+
+Restored 2027-01-01 from TASK-470.7 (PR #327), by the workflow lead's decision on the out-of-scope card. The symptom was seen again and the cause is now logged. It is the 'lost click' case, not a lost error.
+
+Cause: on the New thread screen Start is enabled while pi has no runtime snapshot (waitingForPi=true, requiresModelSelection=false). When the first snapshot arrives, requiresModelSelection is true for about 60 ms and the button is disabled (new-thread-view.tsx, `disabled={starting || !hasContent || modelOnboarding.requiresModelSelection}`; the value comes from deriveModelOnboardingState in model-onboarding.ts). A pointerdown in that time gives no click event, so startThread is never called. Nothing tells the user.
+
+Log of the lost click, on jk a2d71077a with temporary logging, ms since start:
+- 1946 waitingForPi=true, requiresModelSelection=false (button enabled)
+- 2273 test calls click
+- 2321 snapshot arrives: waitingForPi=false, requiresModelSelection=true (button disabled)
+- 2345 pointerdown on Start thread, disabled=true; no mousedown, mouseup or click follows
+- 2385 requiresModelSelection=false again
+- 62658 no thread after 60 s
+
+How often: 1 of the first 10 logged attempts on jk, at load about 150 to 950. Also once on the TASK-470.7 branch (screenshot matches, no log of that run).
+
+Test that shows it: apps/desktop/tests/core/phone-start-live.spec.ts, 'a thread started on the New thread screen still shows its work and its question live'. CI does not run tests/core.
+
+Not known: why the first snapshot asks for a model for that short time. PR #327 changes newThreadDefaults and deriveModelOnboardingState, so check the behaviour again after it is merged.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
