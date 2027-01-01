@@ -123,6 +123,8 @@ struct RootView: View {
                     core.send(.closeBacklog)
                 }
                 if new == .backlog && core.view.backlog == nil { core.send(.openBacklog) }
+                if tab == .archive && new != .archive { core.send(.closeArchive) }
+                if new == .archive { core.send(.openArchive) }
                 tab = new
             })
     }
@@ -135,6 +137,8 @@ struct RootView: View {
                 Tab("Backlog", systemImage: "checklist", value: RootTab.backlog) { BacklogTab(core: core) }
                     .accessibilityIdentifier("tab-backlog")
             }
+            Tab("Archive", systemImage: "archivebox", value: RootTab.archive) { ArchiveTab(core: core) }
+                .accessibilityIdentifier("tab-archive")
             Tab("Settings", systemImage: "gear", value: RootTab.settings) {
                 SettingsView(core: core, banner: shownBanner)
             }
@@ -223,7 +227,7 @@ struct RootView: View {
     }
 }
 
-enum RootTab: Hashable { case threads, backlog, settings, newThread }
+enum RootTab: Hashable { case threads, backlog, archive, settings, newThread }
 
 #if DEBUG
     /// Opens the sign-in page without a desktop and shows every result it reports.

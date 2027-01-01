@@ -108,6 +108,33 @@ final class FakeDesktopTests: XCTestCase {
         XCTAssertFalse(app.element("thread-idle-5-disk-size").exists)
     }
 
+    func testTheArchiveTabListsArchivedTasksWithTheirReports() throws {
+        let app = try launchOnline()
+        let tab = app.tabBars.buttons["Archive"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "the Archive tab shows")
+        tab.tap()
+
+        let summary = app.element("archive-row-archived-1-summary")
+        XCTAssertTrue(summary.waitForExistence(timeout: 10), "the archived task shows")
+        XCTAssertTrue(summary.label.hasPrefix("11 h 48 min - 38 GB - "), summary.label)
+        XCTAssertTrue(app.staticTexts["project - TASK-20: New look"].exists, "the epic shows")
+        // A thread without a report shows its date alone.
+        let plain = app.element("archive-row-archived-2-summary")
+        XCTAssertTrue(plain.exists)
+        XCTAssertFalse(plain.label.contains(" - "), plain.label)
+
+        app.element("archive-row-archived-1").tap()
+        XCTAssertTrue(
+            app.staticTexts["Task closed after 11 h 48 min."].waitForExistence(timeout: 10), "the report shows")
+        XCTAssertTrue(app.staticTexts["Disk space freed: 38 GB"].exists)
+        XCTAssertEqual(app.element("archive-cleanup").label, "Deleted three simulators.")
+        app.tapBack()
+
+        app.element("archive-row-archived-2").tap()
+        XCTAssertTrue(app.element("archive-no-report").waitForExistence(timeout: 10), "no report is said")
+        XCTAssertFalse(app.element("archive-cleanup").exists)
+    }
+
     func testPausingAndDiskPausedThreadsShowTheirMarks() throws {
         let app = try launchOnline()
         waitForMark(app, "idle-2", "Pausing")

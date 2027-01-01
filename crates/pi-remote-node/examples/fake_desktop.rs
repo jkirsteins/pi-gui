@@ -7,10 +7,10 @@
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use pi_remote_protocol::{
-    BaseFolder, DeviceRegistry, EntryKind, LimitLine, LimitTone, Message, ModelChoice, PauseAction,
-    Project, ProjectAction, SUPPORTED_VERSIONS, Session, StateSnapshot, StaticKeypair, TaskThread,
-    ThreadAction, ThreadPause, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
-    respond,
+    ArchivedTask, BaseFolder, DeviceRegistry, EntryKind, LimitLine, LimitTone, Message,
+    ModelChoice, PauseAction, Project, ProjectAction, SUPPORTED_VERSIONS, Session, StateSnapshot,
+    StaticKeypair, TaskThread, ThreadAction, ThreadPause, ThreadStatus, ThreadSummary,
+    TranscriptEntry, TranscriptPage, respond,
 };
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
@@ -18,6 +18,37 @@ use tungstenite::{Message as Frame, WebSocket};
 
 const DESKTOP_KEY: [u8; 32] = [9; 32];
 const PHONE_KEY: [u8; 32] = [7; 32];
+
+/// The archive the fake desktop answers with: a subtask with a closing report and a plain thread.
+fn archived_tasks() -> Vec<ArchivedTask> {
+    vec![
+                    ArchivedTask {
+                        thread: "archived-1".into(),
+                        title: "[Done] TASK-22: Teal icon".into(),
+                        project: "project".into(),
+                        epic: Some("TASK-20: New look".into()),
+                        archived_at: "2027-01-01T10:00:00.000Z".into(),
+                        summary: Some("11 h 48 min - 38 GB".into()),
+                        report: vec![
+                            "Task closed after 11 h 48 min.".into(),
+                            "Time per stage, by the clock and with waiting: discuss 1 h 30 min, build 3 h 35 min".into(),
+                            "Models: claude-opus-5-6, claude-sonnet-5-6, in 4 threads".into(),
+                            "Disk space freed: 38 GB".into(),
+                        ],
+                        cleanup: Some("Deleted three simulators.".into()),
+                    },
+                    ArchivedTask {
+                        thread: "archived-2".into(),
+                        title: "Notes on the lobby".into(),
+                        project: "project".into(),
+                        epic: None,
+                        archived_at: "2026-12-30T09:00:00.000Z".into(),
+                        summary: None,
+                        report: Vec::new(),
+                        cleanup: None,
+                    },
+                ]
+}
 
 fn main() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
@@ -209,6 +240,9 @@ impl Desktop {
                     label: "Claude Opus 5.6".into(),
                 }],
                 thinking_levels: vec!["low".into(), "high".into()],
+            }],
+            Message::ArchiveRequest => vec![Message::ArchiveList {
+                tasks: archived_tasks(),
             }],
             Message::NewProjectOptionsRequest => vec![Message::NewProjectOptions {
                 folders: vec![BaseFolder {

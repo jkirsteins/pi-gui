@@ -1614,6 +1614,7 @@ app
                 store.setThreadLeadDecision(sessionRef, type, pick),
             },
             readProjectIcon: (workspaceId) => store.readWorkspaceIcon(workspaceId),
+            taskReports: () => store.taskReportList(),
             start: {
               snapshot: () => store.snapshot(),
               startThread: (input) => store.startThreadFromPhone(input),

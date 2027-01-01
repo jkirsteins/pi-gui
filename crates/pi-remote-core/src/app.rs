@@ -226,6 +226,7 @@ pub struct Model {
     pub(crate) backlog_prefs: BacklogPrefs,
     /// The Decisions sheet of the open thread or of a project, when it is open.
     pub(crate) decisions: Option<crate::decisions::Sheet>,
+    pub(crate) archive_list: Option<crate::archive_list::OpenArchive>,
     /// The last project the backlog showed.
     pub(crate) backlog_last: Option<String>,
 }
@@ -1140,6 +1141,7 @@ impl Model {
             Message::ThreadDecisions { thread, rows } => {
                 self.on_thread_decisions(&thread, rows);
             }
+            Message::ArchiveList { tasks } => self.on_archive_list(tasks),
             Message::ProjectDecisions { project, rows } => {
                 self.on_project_decisions(&project, rows);
             }
@@ -1902,6 +1904,11 @@ impl Model {
             Event::StoreDone => self.on_store_done(),
             Event::OpenThreadDecisions => self.open_thread_decisions(),
             Event::OpenProjectDecisions { project } => self.open_project_decisions(project),
+            Event::OpenArchive => self.open_archive(),
+            Event::CloseArchive => {
+                self.archive_list = None;
+                Command::done()
+            }
             Event::CloseDecisions => {
                 self.decisions = None;
                 Command::done()
@@ -2090,6 +2097,7 @@ impl App for RemoteCore {
             merge_queue: model.merge_queue_view(),
             merge_queue_error: model.merge_error.clone(),
             decisions: model.decisions_view(),
+            archive: model.archive_view(),
             drafts: model.drafts_view(),
         }
     }
