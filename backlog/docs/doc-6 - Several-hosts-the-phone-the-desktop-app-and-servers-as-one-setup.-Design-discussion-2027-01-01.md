@@ -263,7 +263,7 @@ The user's worry: "there might be nothing at all that can be offloaded to a Linu
 2. **Code that does not depend on Apple's frameworks.** A Swift package that imports only Foundation builds and tests on Linux with the open Swift toolchain. This works only when the code is split into such packages, and Foundation is not complete on Linux [W]. A shared core in another language moves fully: pi-gui's own phone app is 7,650 lines of Swift next to about 46,000 lines of Rust in the three crates the phone uses, and the Rust checks run on Linux [S, counted today].
 3. **Format, lint and syntax.** pi-gui already does this: its fork CI runs the pinned SwiftLint and swift-format over the iOS app on Ubuntu (`node apps/ios/scripts/ios.mjs lint`, job `ios-lint`) [S]. A syntax-only compile needs no Apple SDK either [A].
 4. **Everything around the app:** its back end, fixtures, text files for translation, store text, documents.
-5. **Experimental, not proposed:** xtool builds an iOS app from a Swift package on Linux, with an SDK taken from a downloaded Xcode [W]. It runs no simulator and no tests there, and Xcode's licence limits use to Apple hardware [A].
+5. **Experimental: a compile check with xtool.** xtool builds an iOS app from a Swift package on Linux, with an SDK taken from a downloaded Xcode [W]. It runs no simulator and no tests there. Xcode's licence may limit use to Apple hardware [A, not read]. The user's words (2027-01-01): "xtool sounds good I'd like to do a spike at some point." That spike is TASK-584.10, and it reads the licence first.
 
 **What this means.**
 

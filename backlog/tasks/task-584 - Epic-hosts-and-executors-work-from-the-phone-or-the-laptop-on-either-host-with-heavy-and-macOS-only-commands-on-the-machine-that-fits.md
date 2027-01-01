@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2027-01-01T18:16:43Z'
-updated_date: '2027-01-01T19:18:58Z'
+updated_date: '2027-01-01T19:24:06Z'
 labels:
   - server
   - remote
@@ -51,7 +51,7 @@ This epic is the result of a design discussion on 2027-01-01, written up in back
 | --- | --- | --- |
 | 1. The server is a host | Work on pi-gui itself from the phone, on a server, while the Mac is off | Epic TASK-563, unchanged |
 | 2. Two hosts on the phone | Keep the Mac and the server on the phone at once. A host that restarts keeps its pairings | TASK-584.1, TASK-584.4 |
-| 3. iOS work on the server | Run an iOS task on the server, with its macOS checks on a Mac through CI | TASK-584.5 (needs TASK-206) |
+| 3. iOS work on the server | Run an iOS task on the server, with its macOS checks on a Mac through CI | TASK-584.5 (needs TASK-206). TASK-584.10 is a spike on a compile check on Linux with xtool; nothing waits for it |
 | 4. Heavy commands leave the host | Tests and builds run on a registered executor, also from the desktop host. A burst is a larger executor for a while | TASK-584.8, then TASK-584.7 and TASK-584.3 |
 | 5. Only if still wanted | The server's threads in the desktop app. A whole thread's tools on an executor | TASK-584.2 with TASK-360.29, TASK-584.9 |
 
