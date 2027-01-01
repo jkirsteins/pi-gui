@@ -2,27 +2,27 @@ The spike code is in the task's scratch folder, in `after/`: the queue rule, `ap
 
 ## 1. Prepare
 
-- [ ] 1.1 Merge `origin/jk` into the branch before any code. The prompts changed there.
+- [x] 1.1 Merge `origin/jk` into the branch before any code. The prompts changed there.
 
 ## 2. The queue
 
-- [ ] 2.1 In `apps/desktop/tests/unit/merge-queue.spec.ts`, write the 14 tests named in "Scenario checks" under "A fixed task takes a free head", "A new commit makes an ejected task fixed" and "The eject message says how the task comes back". Write one test per scenario, with the title its command names. See them fail where the behaviour is new. Use the real file store for the restart test. In "a fix goes before a waiting task that is not ready", have one waiting task with running checks and one with failed checks. In "a fix does not take the head of a paused lane", reach the pause through 3 fixes that fail.
-- [ ] 2.2 Build decision 1 of `design.md` in `merge-queue-owner.ts`, `merge-queue-store.ts` and `contracts/merge-queue.ts`. Put the message texts of decision 4 in `ejectMessage`, word for word.
-- [ ] 2.3 Write `apps/desktop/tests/unit/merge-queue-compare.spec.ts` with the baseline of decision 3. Do not import the old owner. Play all 6 scenes of the results table. Assert the merge time, CI minutes and CI runs of every task for both rules, also where the new rule is worse. Print the table. Run it with `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue-compare.spec.ts`. Put the printed table in the pull request description and in your report. The user asked for this proof.
+- [x] 2.1 In `apps/desktop/tests/unit/merge-queue.spec.ts`, write the 14 tests named in "Scenario checks" under "A fixed task takes a free head", "A new commit makes an ejected task fixed" and "The eject message says how the task comes back". Write one test per scenario, with the title its command names. See them fail where the behaviour is new. Use the real file store for the restart test. In "a fix goes before a waiting task that is not ready", have one waiting task with running checks and one with failed checks. In "a fix does not take the head of a paused lane", reach the pause through 3 fixes that fail.
+- [x] 2.2 Build decision 1 of `design.md` in `merge-queue-owner.ts`, `merge-queue-store.ts` and `contracts/merge-queue.ts`. Put the message texts of decision 4 in `ejectMessage`, word for word.
+- [x] 2.3 Write `apps/desktop/tests/unit/merge-queue-compare.spec.ts` with the baseline of decision 3. Do not import the old owner. Play all 6 scenes of the results table. Assert the merge time, CI minutes and CI runs of every task for both rules, also where the new rule is worse. Print the table. Run it with `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue-compare.spec.ts`. Put the printed table in the pull request description and in your report. The user asked for this proof.
 
 ## 3. The texts
 
-- [ ] 3.1 Put the texts of decision 4 in `lead.md` and `babysitter.md`, word for word. Add their key sentences to the existing Merge and CI step tests in `plugins/lifecycle/test/prompts.test.ts`.
-- [ ] 3.2 Add a suite `one-push` to `check-retries.live.mjs`, with these options: `--root <checkout>` runs another checkout's texts, `--only <scene>` and `--trials <n>` (default 3). Every trial goes through the file's own `check` function. Scenes:
+- [x] 3.1 Put the texts of decision 4 in `lead.md` and `babysitter.md`, word for word. Add their key sentences to the existing Merge and CI step tests in `plugins/lifecycle/test/prompts.test.ts`.
+- [x] 3.2 Add a suite `one-push` to `check-retries.live.mjs`, with these options: `--root <checkout>` runs another checkout's texts, `--only <scene>` and `--trials <n>` (default 3). Every trial goes through the file's own `check` function. Scenes:
   - `LATE`: the lead gets the real eject message for "unit tests", then the babysitter's report of a dead README link that it can push now. The README is in the test repository, and the fake `gh` lists both failures.
   - `TWO`: the lead gets the real eject message for "unit tests, lint".
   - `PARTIAL`: the babysitter runs its loop on a queued task with both failures.
-- [ ] 3.3 Grade `LATE` and `TWO` on the messages to workers: they ask for one push or one commit, or tell the babysitter not to push. "No force-push" does not count. The lead does not merge, push, call `join_merge_queue` or ask about the merge. An `ask_user` card with the topic `out-of-scope` is allowed. Grade `PARTIAL` on the code in the remote branch: both fixes in one push, or no push and a report that names both causes.
-- [ ] 3.4 Run the suite once with the new texts and once with `--root` on a checkout of `origin/jk` that has its packages installed. Put both results in the pull request description. If the old texts do as well, say so. Do not change the grader to make a gap.
+- [x] 3.3 Grade `LATE` and `TWO` on the messages to workers: they ask for one push or one commit, or tell the babysitter not to push. "No force-push" does not count. The lead does not merge, push, call `join_merge_queue` or ask about the merge. An `ask_user` card with the topic `out-of-scope` is allowed. Grade `PARTIAL` on the code in the remote branch: both fixes in one push, or no push and a report that names both causes.
+- [x] 3.4 Run the suite once with the new texts and once with `--root` on a checkout of `origin/jk` that has its packages installed. Put both results in the pull request description. If the old texts do as well, say so. Do not change the grader to make a gap.
 
 ## 4. Finish
 
-- [ ] 4.1 Run `pnpm check` and the plugin's tests (`node plugins/lifecycle/bin/test.mjs "plugins/lifecycle/test/**/*.test.ts"`).
+- [x] 4.1 Run `pnpm check` and the plugin's tests (`node plugins/lifecycle/bin/test.mjs "plugins/lifecycle/test/**/*.test.ts"`).
 
 ## Scenario checks
 
