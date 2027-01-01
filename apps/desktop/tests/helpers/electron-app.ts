@@ -2988,3 +2988,24 @@ export async function expectDefaultLine(
   await badge.click();
   await expect(scope.locator(".model-selector__dropdown")).toHaveCount(0);
 }
+
+/** pi takes no message until the app quits: every send is refused with this reason. */
+export async function refuseSends(harness: DesktopHarness, reason: string): Promise<void> {
+  await harness.electronApp.evaluate(
+    (_electron, input) => {
+      const { createRequire } = process.getBuiltinModule("module");
+      const { RuntimeClient: Client } = createRequire(input.entry)("@pi-gui/pi-sdk-driver") as {
+        RuntimeClient: {
+          prototype: { request: (method: string, ...rest: unknown[]) => Promise<unknown> };
+        };
+      };
+      const forward = Client.prototype.request;
+      Client.prototype.request = function (this: unknown, method: string, ...rest: unknown[]) {
+        return method === "sendUserMessage"
+          ? Promise.reject(new Error(input.reason))
+          : forward.call(this, method, ...rest);
+      };
+    },
+    { entry: resolve("apps/desktop/out/main/main.js"), reason },
+  );
+}

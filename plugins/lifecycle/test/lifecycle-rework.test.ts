@@ -330,6 +330,36 @@ test("a locked file in the previous copy does not block the next approval", asyn
   }
 });
 
+test("the design check judges only new and reworded scenarios", async () => {
+  const scenario = (name: string, lines: string) =>
+    `#### Scenario: ${name}\n\n${lines}\n- **Verified by:** \`node --test greeting\`\n`;
+  const requirement = (...scenarios: string[]) =>
+    `### Requirement: Greeting\n\nThe system SHALL greet.\n\n${scenarios.join("\n")}`;
+  const h = setup({
+    "openspec/specs/greeting/spec.md": `## Requirements\n\n${requirement(
+      scenario("Known user", "- **WHEN** Ann opens the app\n- **THEN** it says hello"),
+      scenario("Leaving", "- **WHEN** Ann leaves\n- **THEN** it says bye"),
+      scenario("Reply", "- **WHEN** Ann asks\n- **Body:** `hello`"),
+      scenario("Receipt", "- **WHEN** Ann pays\n- **Check:** `paid`"),
+    )}`,
+    "openspec/changes/greeting/specs/greeting/spec.md": `## MODIFIED Requirements\n\n${requirement(
+      scenario("Known user", "- **WHEN** Ann  opens\n  the app\n- **THEN** it says hello"),
+      scenario("Leaving", "- **WHEN** Ann leaves\n- **THEN** it says goodbye"),
+      scenario("Reply", "- **WHEN** Ann asks\n- **Body:** `hello 42`"),
+      scenario("Receipt", "- **WHEN** Ann pays\n- **Check:** `paid 42`"),
+      scenario("Returning", "- **WHEN** Ann returns\n- **THEN** it says welcome"),
+    )}`,
+  });
+  await h.call("set_stage", { stage: "build" });
+  const prompt = h.prompts.find((p) => p.includes("=== new-scenarios.md ==="));
+  assert.ok(prompt, "no design prompt holds new-scenarios.md");
+  const list = prompt.slice(prompt.indexOf("=== new-scenarios.md ==="));
+  assert.deepEqual(
+    [...list.matchAll(/scenario "(.+)"$/gm)].map((match) => match[1]),
+    ["Leaving", "Reply", "Receipt", "Returning"],
+  );
+});
+
 test("the Checks tab comes first, and right after Changes on a re-approval", async () => {
   const UI = `${GREETING()}
 #### Scenario: Full UI

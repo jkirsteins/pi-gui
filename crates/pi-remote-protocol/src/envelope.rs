@@ -239,6 +239,10 @@ pub struct ThreadSummary {
     /// The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_status: Option<String>,
+    /// The disk space of the thread's task, as the desktop shows it, for example "38 GB". Set only
+    /// for a task that takes a lot of space. Optional in every protocol version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_size: Option<String>,
     /// The thread's pause. Left out when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause: Option<ThreadPause>,

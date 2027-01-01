@@ -25,7 +25,12 @@ import { ThreadSearchBar } from "./thread-search";
 import type { RunExtensionAction } from "./extension-card";
 import type { RunMcpCardAction } from "./mcp-card";
 import { windowCore } from "../../../contracts/client-core";
-import { StoppingContext, TimelineItem } from "./timeline-item";
+import {
+  MessageActionsContext,
+  StoppingContext,
+  TimelineItem,
+  type MessageActions,
+} from "./timeline-item";
 import { sameRowContent, type TimelineRow } from "./timeline-layout";
 import type { OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
@@ -43,6 +48,8 @@ interface ThreadSearchModel {
 }
 interface ConversationTimelineProps {
   readonly transcript: readonly TimelineTranscriptItem[];
+  /** Retry and Edit of a message that was not sent. */
+  readonly messageActions: MessageActions;
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
   readonly thread: { readonly workspaceId: string; readonly sessionId: string };
@@ -74,9 +81,12 @@ export function ConversationTimeline({ thread, ...props }: ConversationTimelineP
   const threadSearch = useStableProps(props.threadSearch);
   const stable = useStableProps({ ...props, viewport, threadSearch });
   const stopping = windowCore.stopping(thread.workspaceId, thread.sessionId, props.running);
+  const { messageActions } = stable;
   return (
     <StoppingContext.Provider value={stopping}>
-      <ConversationTimelineBody {...stable} />
+      <MessageActionsContext.Provider value={messageActions}>
+        <ConversationTimelineBody {...stable} />
+      </MessageActionsContext.Provider>
     </StoppingContext.Provider>
   );
 }
@@ -102,7 +112,7 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
   workspacePath,
   annotations,
   platform,
-}: Omit<ConversationTimelineProps, "thread">) {
+}: Omit<ConversationTimelineProps, "thread" | "messageActions">) {
   useRenderSection("render:timeline");
   useRenderCount("timeline");
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -181,7 +191,7 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
               <div className="timeline" data-testid="transcript">
                 <TranscriptSkeleton />
               </div>
-            ) : transcript.length === 0 && !running ? (
+            ) : viewport.totalHeight === 0 && !running ? (
               <div className="timeline" data-testid="transcript">
                 <TranscriptEmptyState />
               </div>
@@ -193,7 +203,7 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
               >
                 {viewport.visibleRows.map(({ item, top, height }, index, rows) => (
                   <MeasuredTimelineItem
-                    key={item.id}
+                    key={rowElementKey(item)}
                     item={item}
                     offset={top - rowBottom(rows[index - 1])}
                     height={height}
@@ -477,6 +487,11 @@ function isSameDisplayItem(a: DisplayTimelineItem, b: DisplayTimelineItem): bool
     return sameRowContent(a, b);
   }
   return false;
+}
+
+/** A sent message keeps its element while the host's row takes the place of the core's. */
+function rowElementKey(item: DisplayTimelineItem): string {
+  return String([(item as { readonly messageId?: string }).messageId, item.id].find(Boolean));
 }
 
 function rowBottom(row: TimelineRow | undefined): number {

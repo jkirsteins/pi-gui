@@ -208,7 +208,7 @@ struct ReadOnlyBox: View {
     @ObservedObject var core: CoreShell
     let readOnly: ReadOnlyView
     let card: CardView?
-    let stale: Bool
+    let composer: ComposerView
 
     var body: some View {
         VStack(spacing: Theme.Space.sm) {
@@ -216,7 +216,7 @@ struct ReadOnlyBox: View {
                 if card.ticked != nil {
                     Button("Send") { core.send(.send(text: "")) }
                         .buttonStyle(.borderedProminent)
-                        .disabled(card.pending || stale)
+                        .disabled(card.pending || composer.stale)
                         .accessibilityIdentifier("send")
                 }
             }
@@ -225,6 +225,16 @@ struct ReadOnlyBox: View {
                 .foregroundStyle(Theme.Palette.muted)
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("read-only-notice")
+            if composer.model != nil || composer.thinkingLevel != nil {
+                HStack(spacing: Theme.Space.sm) {
+                    if let model = composer.model {
+                        ComposerChip(label: model).accessibilityIdentifier("composer-model")
+                    }
+                    if let level = composer.thinkingLevel {
+                        ComposerChip(label: level).accessibilityIdentifier("composer-thinking")
+                    }
+                }
+            }
             if let button = readOnly.button {
                 Button {
                     core.send(.openThread(thread: button.target))

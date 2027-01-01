@@ -74,6 +74,7 @@ const durableStateOwners = [
       scriptRunStore,
       threadPauseStore,
       "apps/desktop/electron/platform/worktrees/worktree-tracking.ts",
+      "apps/desktop/electron/platform/worktrees/task-reports.ts",
     ],
   },
 ];

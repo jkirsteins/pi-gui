@@ -910,11 +910,18 @@ fn a_message_with_attachments_waits_and_uploads_again_after_a_loss() {
     shell.deliver(&mut desktop, &two_threads());
     shell.send(Event::OpenThread { thread: "t".into() });
     let view = composer(&shell);
+    assert_eq!((view.draft.as_str(), view.error), ("", None));
+    let failed = shell.view().thread.expect("T is open").failed;
+    let shown: Vec<_> = failed
+        .iter()
+        .map(|m| (m.text.as_str(), m.attachments.clone(), m.reason.as_str()))
+        .collect();
     assert_eq!(
-        (view.draft.as_str(), view.error.as_deref()),
-        (
+        shown,
+        [(
             "look",
-            Some("Not sent: the desktop does not list the thread.")
-        )
+            vec!["a.png".to_owned()],
+            "Not sent: the desktop does not list the thread."
+        )]
     );
 }

@@ -68,8 +68,9 @@ test("a sign-in on the phone continues the waiting run", async () => {
       return { text: "Thread title" };
     }
     const results = request.messages.filter((message) => message.role === "tool");
-    if (results.length === 0) return { tool: "tool_search", args: { query: "srv echo" } };
-    if (results.length === 1) return { tool: "mcp__srv__echo", args: { text: "hi" } };
+    if (results.length === 0) return { tool: "request_mcp_server", args: { server: "srv" } };
+    if (results.length === 1) return { tool: "tool_search", args: { query: "echo" } };
+    if (results.length === 2) return { tool: "mcp__srv__echo", args: { text: "hi" } };
     return { text: `Tool answered: ${results.at(-1)!.content}` };
   });
   const relay = await startLocalRelay();

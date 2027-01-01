@@ -2,13 +2,15 @@
 //!
 //! It prints one line, the pairing for `PI_TEST_LEGACY_PAIRING`, and ends when its stdin closes.
 //! Every connection starts from the same threads, so a test never sees what another test sent.
+//! A sent "hold me" is answered after 3 seconds, "refuse me" is refused once and "change me" always.
 //! "running" pauses and resumes; "idle-2" stays pausing and "idle-3" paused by a full disk.
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use pi_remote_protocol::{
-    BaseFolder, DeviceRegistry, EntryKind, LimitLine, LimitTone, Message, PauseAction, Project,
-    ProjectAction, SUPPORTED_VERSIONS, Session, StateSnapshot, StaticKeypair, ThreadAction,
-    ThreadPause, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage, respond,
+    BaseFolder, DeviceRegistry, EntryKind, LimitLine, LimitTone, Message, ModelChoice, PauseAction,
+    Project, ProjectAction, SUPPORTED_VERSIONS, Session, StateSnapshot, StaticKeypair, TaskThread,
+    ThreadAction, ThreadPause, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
+    respond,
 };
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
@@ -99,6 +101,7 @@ struct Desktop {
     seq: u32,
     open: Option<String>,
     transcript: Vec<TranscriptEntry>,
+    refused: bool,
     paused: bool,
     /// The project of the thread the phone started.
     started: Option<String>,
@@ -121,6 +124,7 @@ impl Desktop {
             seq: 0,
             open: None,
             transcript,
+            refused: false,
             paused: false,
             started: None,
             removed: Vec::new(),
@@ -137,20 +141,7 @@ impl Desktop {
                 id,
                 action: ThreadAction::Send { text, .. },
                 ..
-            } => {
-                let index = u32::try_from(self.transcript.len()).expect("a short transcript");
-                // The phone shows its message as waiting until an entry carries the command's id.
-                self.transcript
-                    .push(entry(index, EntryKind::User, &text, Some(id.clone())));
-                let result = Message::CommandResult {
-                    id,
-                    ok: true,
-                    error: None,
-                    thread: None,
-                    run: None,
-                };
-                vec![result, self.snapshot()]
-            }
+            } => self.send(id, &text),
             Message::StartThread { id, project, .. } => {
                 // Long enough for a test to look at the sheet while the start is pending.
                 std::thread::sleep(std::time::Duration::from_secs(5));
@@ -210,6 +201,15 @@ impl Desktop {
                     attempt,
                 })]
             }
+            Message::ThreadModelOptionsRequest { thread } => vec![Message::ThreadModelOptions {
+                thread,
+                models: vec![ModelChoice {
+                    provider: "anthropic".into(),
+                    model: "claude-opus-5-6".into(),
+                    label: "Claude Opus 5.6".into(),
+                }],
+                thinking_levels: vec!["low".into(), "high".into()],
+            }],
             Message::NewProjectOptionsRequest => vec![Message::NewProjectOptions {
                 folders: vec![BaseFolder {
                     path: "/projects".into(),
@@ -219,6 +219,34 @@ impl Desktop {
             }],
             _ => Vec::new(),
         }
+    }
+
+    fn send(&mut self, id: String, text: &str) -> Vec<Message> {
+        if text == "change me" || (text == "refuse me" && !self.refused) {
+            self.refused |= text == "refuse me";
+            return vec![Message::CommandResult {
+                id,
+                ok: false,
+                error: Some("No API key".into()),
+                thread: None,
+                run: None,
+            }];
+        }
+        if text == "hold me" {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+        let index = u32::try_from(self.transcript.len()).expect("a short transcript");
+        // The phone shows its message as waiting until an entry carries the command's id.
+        self.transcript
+            .push(entry(index, EntryKind::User, text, Some(id.clone())));
+        let result = Message::CommandResult {
+            id,
+            ok: true,
+            error: None,
+            thread: None,
+            run: None,
+        };
+        vec![result, self.snapshot()]
     }
 
     fn snapshot(&mut self) -> Message {
@@ -244,7 +272,28 @@ impl Desktop {
             } else if t.id == "idle-3" {
                 t.pause = Some(ThreadPause::PausedDisk);
                 t.pause_action = Some(PauseAction::ResumeAnyway);
+            } else if t.id == "idle-4" {
+                t.disk_size = Some("38 GB".into());
+            } else if t.id == "idle-1" {
+                t.model = Some("anthropic:claude-opus-5-6".into());
+                t.thinking_level = Some("high".into());
+                t.task_threads = [
+                    ("idle-1", "Lead"),
+                    ("worker", "Implementer"),
+                    ("plain-worker", "Reviewer"),
+                ]
+                .map(|(id, label)| pill(id, label))
+                .to_vec();
             }
+        }
+        for id in ["worker", "plain-worker"] {
+            let mut worker = thread(id, "project", id);
+            worker.task_lead = Some("idle-1".into());
+            if id == "worker" {
+                worker.model = Some("anthropic:claude-opus-5-6".into());
+                worker.thinking_level = Some("high".into());
+            }
+            threads.push(worker);
         }
         threads.push(thread("beta-1", "beta", "Beta thread"));
         threads.push(thread("gamma-1", "gamma", "Gamma thread"));
@@ -297,6 +346,13 @@ fn project(name: &str) -> Project {
 
 fn thread(id: &str, project: &str, title: &str) -> ThreadSummary {
     serde_json::from_value(serde_json::json!({ "id": id, "project_id": project, "title": title, "status": "idle", "needs_you": false })).expect("a thread")
+}
+
+fn pill(id: &str, label: &str) -> TaskThread {
+    serde_json::from_value(
+        serde_json::json!({ "id": id, "label": label, "status": "idle", "needs_you": false }),
+    )
+    .expect("a pill")
 }
 
 fn entry(index: u32, kind: EntryKind, text: &str, message_id: Option<String>) -> TranscriptEntry {

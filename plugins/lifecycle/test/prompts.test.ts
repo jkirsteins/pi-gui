@@ -9,7 +9,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { marked } from "marked";
@@ -324,7 +323,6 @@ test("the babysitter merges the base only for the merge queue's update, with no 
     /An update the queue asked for is finished also after the task left the head/,
   );
   assert.doesNotMatch(line("6. Ready."), /no conflicts/);
-  assert.match(line("- After anything you push"), /except the merge queue's update/);
 });
 
 test("the lead asks only for the archive and ready when the review is over", () => {
@@ -683,7 +681,6 @@ test("the prompts know one kind of task and no Plan", () => {
     read(file)
       .split("\n")
       .some((l) => phrases.every((phrase) => l.includes(phrase)));
-  assert.ok(line("babysitter.md", "re-run the check commands"));
   for (const text of ["`set_stage`", "`backlog_task`", "OpenSpec change"])
     assert.ok(!read("backlog.md").includes(text), `backlog.md mentions ${text}`);
   assert.ok(line("lead-backlog.md", "change name"));
@@ -726,7 +723,7 @@ test("review fixes are amended in review and re-checked at monitor", () => {
   ]);
   hasLines(section(lead, "Review"), [
     "- If the designer reports that it changed the contract (added, removed or reworded scenarios), the task stays in review and does not go back to design. Send the implementer the fix round as usual. When it reports the fixes pushed, call `amend_contract` with a `reason` before the second pass. It runs an independent check of the amendment and only the checks of the added and changed scenarios, then asks the user on a card that shows only the changes since approval. If it refuses, send its output to the designer for a contract problem or a failed amendment check, or to the implementer for a failing scenario check. This stays the same fix round.",
-    '- The `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. After code changes from review fixes, every check runs once more. If a check fails, send the gate\'s full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.',
+    '- The `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. If a check fails, send the gate\'s full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.',
   ]);
   const pr = section(lead, "PR");
   const line = pr
@@ -762,10 +759,26 @@ test("the implementer follows the designer's review fix plan", () => {
   ]);
 });
 
+test("the designer writes specs as concise behavioural contracts", () => {
+  hasLines(read("designer.md"), [
+    "- Write OpenSpec specifications as durable, concise behavioural contracts, not as descriptions of automated tests:",
+    "  - Each requirement should describe one observable behaviour.",
+    "  - Each scenario should cover one coherent behavioural case, not one sentence of a prompt. Merge scenarios that check the same behaviour.",
+    "  - Use AND only to extend the preceding condition, action or outcome, not to append unrelated test cases.",
+    "  - Avoid arbitrary test fixture values, exhaustive input permutations, internal call assertions and test execution commands.",
+    "  - Include exact numerical limits only when they represent meaningful product or protocol constraints.",
+    "  - Define shared constraints centrally rather than repeating them across scenarios.",
+    "  - Preserve important edge cases without reproducing the mechanics of their automated tests.",
+    "  - Prefer the smallest specification that unambiguously captures the intended behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for.",
+    "  - When fixing a bug, amend the underlying behavioural contract rather than mechanically appending a regression test description.",
+  ]);
+});
+
 test("the designer writes a minimum viable contract in simplified technical English", () => {
   const text = read("designer.md");
   hasLines(text, [
-    "- Write the minimum viable contract. Use the fewest requirements and scenarios that cover the change: one scenario per behaviour, not one per sentence of a prompt. Merge scenarios that check the same behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for. Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
+    "- Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
+    "  - Prefer the smallest specification that unambiguously captures the intended behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for.",
     "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
   ]);
   assert.doesNotMatch(text, /\u2014/);
@@ -1112,21 +1125,6 @@ test("the lead writes an understanding summary and the user confirms it on a car
   const lead = read("lead.md");
   const discuss = section(lead, "Discuss");
   for (const phrase of [
-    "**Here's my understanding of what you want:**",
-    "**Problem**",
-    "**Requirements**",
-    "**Simpler options considered**",
-    "**MVP scope**",
-    "Not changing:",
-    "mermaid",
-    "**Dropped or deferred**",
-    "back when",
-    "**Assumptions**",
-    "**Backlog suggestions**",
-    "**Validation**",
-    "2 to 4",
-    "not a second spec",
-    "no commands, file paths or scenario syntax",
     "`understanding`",
     "Does this capture what you want?",
     "Yes, that's right",
@@ -1135,30 +1133,59 @@ test("the lead writes an understanding summary and the user confirms it on a car
     "call `set_stage` again",
   ])
     assert.ok(discuss.includes(phrase), phrase);
-  assert.ok(!discuss.includes("Why:"));
-  const between = (from: string, to: string) =>
-    discuss.slice(discuss.indexOf(from), discuss.indexOf(to));
+  const start = discuss.indexOf("- The summary is concise");
+  const end = discuss.indexOf("\n````\n", discuss.indexOf("\n````\n", start) + 1) + 6;
   assert.equal(
-    between("**Problem**", "**Requirements**"),
+    discuss.slice(start, end),
     [
+      "- The summary is concise, high level and user-facing: no file paths or commands. Keep each section to a few lines; the designer turns the summary into the proposal, so it is not a second spec. Put each title on its own line, with a blank line after it. Leave out Assumptions, Validation and Backlog suggestions when they have nothing. Use this shape (the Mermaid diagram shows the proposed solution, such as a user flow, a lifecycle or state change, or an architecture or data flow; leave it out when it does not help):",
+      "",
+      "````",
+      "**Here's my understanding of what you want:**",
+      "",
       "**Problem**",
+      "",
       'For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>',
       "",
+      "**Requirements**",
       "",
-    ].join("\n"),
-  );
-  assert.equal(
-    between("**Simpler options considered**", "**MVP scope**"),
-    [
-      "**Simpler options considered**",
+      "- <What must be true after the change, as an observable result: 2 to 5 bullets. Name no solution: each one must still hold if a different solution were picked.>",
+      "",
+      "**Proposed solution**",
+      "",
+      '<The smallest solution that meets the requirements: say what will be done, in one to three direct sentences in plain words. Add short bullets when they help. Anything beyond the smallest solution goes under "Left out and why".>',
+      "",
+      "<A Mermaid diagram in a ```mermaid block, only when it helps>",
+      "",
+      "**Alternatives considered**",
+      "",
       '- <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">',
-      "- <The solution the user named: its code, its setup and admin work, and who can use it>",
-      "- <The cheapest different solution: the same three points>",
-      "- <The chosen one, and why it wins against the problem, not against the features of the named solution>",
+      "- <Each other solution, also the one the user named if it lost: compare the code to write, the setup and admin work, and who can use it>. Pro: <its main pro>. Con: <its main con>. It lost because <why, judged against the problem and the requirements, not against the features of the named solution>.",
+      "- <Only when there is no real alternative: say so, in place of the lines above>",
       "",
+      "**Left out and why**",
+      "",
+      "- <What is left out>: <why the problem is solved without it>. Back when <the trigger that would bring it back>.",
+      "",
+      "Not changing: <one sentence naming what stays as it is>.",
+      "",
+      "**Assumptions**",
+      "",
+      "- <A default you picked instead of asking: one line each>",
+      "",
+      "**Validation**",
+      "",
+      "- <2 to 4 high-level checks in plain words, with no commands, file paths or scenario syntax>",
+      "",
+      "**Backlog suggestions**",
+      "",
+      "- <A rare, impactful, non-obvious concern, at most 3, filed only if the user agrees>",
+      "````",
       "",
     ].join("\n"),
   );
+  for (const old of ["MVP scope", "Simpler options considered", "Dropped or deferred"])
+    assert.ok(!lead.includes(old), old);
   assert.ok(section(lead, "Design").includes("word for word"));
   const card = read("workflow-lead.md")
     .split("\n")
@@ -1244,7 +1271,7 @@ test("a ticket gives the lead the problem, not the solution", () => {
 
 test("a side remark of the user gets no requirement, scenario or check", () => {
   hasLines(section(read("lead.md"), "Discuss"), [
-    '- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under MVP scope. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer\'s brief.',
+    '- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under Proposed solution. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer\'s brief.',
   ]);
   hasLines(read("designer.md"), [
     "- A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.",
@@ -1268,9 +1295,6 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
   hasLines(read("implementer.md"), [
     "- Work one scenario at a time. Write the test or script that the change's `tasks.md` maps to the scenario under `## Scenario checks` first, run it and see it fail, then make it pass.",
   ]);
-  hasLines(read("babysitter.md"), [
-    "- After anything you push, except the merge queue's update and an empty commit, re-run the check commands in the `## Scenario checks` section of the change's `tasks.md`, so a fix cannot break acceptance.",
-  ]);
   const design = buildGatePrompt("design", []);
   assert.ok(
     design.includes(
@@ -1283,21 +1307,97 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
       'has a check command on its "Check:" line that could actually fail if the behaviour were wrong.',
     ),
   );
-  const root = new URL("../", import.meta.url);
-  const walk = (folder: URL): string[] =>
-    readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory()
-        ? walk(new URL(`${entry.name}/`, folder))
-        : [fileURLToPath(new URL(entry.name, folder))],
+  const prompts = new URL("../prompts/", import.meta.url);
+  for (const file of readdirSync(prompts))
+    assert.ok(
+      !readFileSync(new URL(file, prompts), "utf8").includes("Verified by"),
+      `${file} mentions Verified by`,
     );
-  for (const file of [...walk(new URL("prompts/", root)), ...walk(new URL("src/", root))])
-    assert.ok(!readFileSync(file, "utf8").includes("Verified by"), `${file} mentions Verified by`);
+  for (const kind of ["design", "scope", "amendment"] as const)
+    assert.ok(!buildGatePrompt(kind, []).includes("Verified by"), `${kind} mentions Verified by`);
 });
 
 test("the implementer takes screenshots of visible work and reports them", () => {
   hasLines(read("implementer.md"), [
     "- When the work has a visible result, take screenshots of it after your last code commit and before you report. Take them again after each later fix that changes what is visible. Save them in the scratch folder and never commit them. Report each file's absolute path, what it shows, the commit and the time. If you have no way to take one, report that instead.",
   ]);
+});
+
+test("a spec-only change causes no check run", () => {
+  const rule = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("5. "));
+  assert.ok(
+    rule?.includes(
+      "After implementing, run the checks your role's instructions name and report what you ran and what happened. Whatever your role's instructions say, run no tests and no scenario checks because of a change that touches only files under `openspec/`.",
+    ),
+  );
+  assert.doesNotMatch(rule, /run the checks yourself/);
+});
+
+test("the lead leaves the checks of a gate to the gate", () => {
+  hasLines(section(read("lead.md"), "Build"), [
+    '- Do not call `check_gate` with `stage: "pr"` before `set_stage`, and do not re-run the scenario checks yourself. `set_stage` runs them. At every stage, never ask a worker to run scenario checks that a gate will run.',
+  ]);
+  for (const file of readdirSync(dir))
+    assert.ok(!read(file).includes("every check runs once more"), file);
+});
+
+test("the implementer runs whole-repo suites once", () => {
+  const text = read("implementer.md");
+  hasLines(text, [
+    "- Run the repository's whole-repo suites (its baseline checks), if it has them, once: after your last scenario passes and before you report to the lead. Run them again only if the code changed since that run.",
+  ]);
+  const step = text.split("\n").find((l) => l.startsWith("- After each scenario passes:"));
+  assert.ok(step?.startsWith("- After each scenario passes: commit and push."));
+  assert.doesNotMatch(step, /baseline/);
+});
+
+test("the babysitter runs the scenario checks only after its code fix", () => {
+  const text = read("babysitter.md");
+  hasLines(text, [
+    "- After you push a change to the code, except the merge queue's update and an empty commit, run the check commands in the `## Scenario checks` section of the change's `tasks.md` once, so a fix cannot break acceptance. After any other push, run no checks.",
+  ]);
+  assert.ok(!text.includes("After anything you push"));
+});
+
+test("two runs tell flaky from broken", () => {
+  hasLines(read("always.md"), [
+    "13. Run a failing test outside this task's own work at most twice in total on the same code. If the second run passes, the test is flaky. If it fails, the test is broken. If the test covers code this task changed, fix it in this task. Otherwise report it to the lead as flaky or broken, with its name and its error, and go on with your work. Never skip it in this task's pull request.",
+  ]);
+});
+
+test("the babysitter re-runs a failed CI job once", () => {
+  const lines = read("babysitter.md").split("\n");
+  const item = lines.indexOf(
+    "   - A failed test outside this task's own work (rule 13): the failed CI run is its first run. When `gh run view <run id> --json attempt` prints 1 and you have not reported this test on the same code, start the second with `gh run rerun <run id> --failed`. Otherwise the second run is used: start no other. In the merge queue, do this only after the lead passes on the queue's message about the failure, because the queue re-runs the checks of its head itself. On your next wake-up, act on the result as rule 13 says.",
+  );
+  const optional = lines.indexOf(
+    "   - In the merge queue or not: read `.pi-gui/bundled-plugins/lifecycle/state.json` in the worktree. The task is in the merge queue when it has `mergeApproval`. Then leave a failing optional check alone: no push and no re-run for it, because a push starts the queue's checks again.",
+  );
+  const other = lines.findIndex((l) => l.startsWith("   - For every other failure"));
+  const step4 = lines.findIndex((l) => l.startsWith("4. CI."));
+  assert.ok(step4 >= 0 && step4 < optional && optional < item && item < other);
+  assert.ok(other < lines.findIndex((l) => l.startsWith("5. ")));
+});
+
+test("the lead has no unrelated broken test fixed in the task", () => {
+  assert.ok(
+    section(read("lead.md"), "Merge").includes(
+      "A broken test that covers no code this task changed (rule 13) is an out-of-scope finding: do not have it fixed in this task, also when the message asks for a fix.",
+    ),
+  );
+});
+
+test("the lead finds or files the task for a flaky test", () => {
+  const lines = read("lead-backlog.md").split("\n");
+  const scope = lines.findIndex((l) =>
+    l.startsWith("- When you or a worker find an issue that is out of scope"),
+  );
+  assert.equal(
+    lines[scope + 1],
+    "- A flaky test that a worker reports is the exception: show no card. Search the backlog for a task for that test. If there is none, file one with `task_create` without asking the user. The task asks first for a separate change that skips the test with the test framework's standard skip or tag mechanism, with a skip reason that names the task, and then for the fix. Do not start it: it waits like any other backlog task.",
+  );
 });
 
 test("the rules and the designer state each check's duration, prefer cheap checks and mark expensive ones", () => {
@@ -1326,4 +1426,85 @@ test("the cost code and the designer prompt name no project, platform or suite",
       text,
       /\b(pi-gui|ios|iphone|xcode|xcodebuild|simctl|playwright|electron)\b/i,
     );
+});
+
+function hasParts(text: string, parts: string[]) {
+  for (const part of parts) assert.ok(text.includes(part), `missing: ${part}`);
+}
+
+test("the lead's try-first rules", () => {
+  hasParts(section(read("lead.md"), "Try first"), [
+    "The first line of its prompt must be exactly `Prototype: <short name>`, with no `Role:` header.",
+    "a new branch `proto/<short-name>`",
+    "in discuss `origin/<base>`",
+    "in design the same plus the draft design",
+    "from build onwards the task's latest pushed commit",
+    '"Try a prototype first (recommended)" and "Build it without a prototype"',
+    '"Keep it", "Change it" and "Drop it"',
+    "`ask_reason`",
+    "`gh pr ready --undo`",
+    '`set_stage` with `stage: "review"`',
+    "Never merge the prototype branch.",
+    "or the same as in design while the task has no pushed commit",
+    "do not have the change archived or the pull request marked ready, and do not call `set_stage` for the next stage",
+    "This also holds when Merge is yours to decide.",
+    "before you start the prototype: when the task is in the merge queue",
+  ]);
+  hasParts(section(read("lead.md"), "Review"), [
+    "When no blocking finding is open and no prototype waits for the user's decision (see Try first), tell the implementer to archive",
+  ]);
+});
+
+test("the helper's prototype rules", () => {
+  hasParts(section(read("helper.md"), "Prototype"), [
+    "Work in a clone of the repository in a new sub-folder of the scratch folder",
+    "Do not use `git worktree add`",
+    "Push only the prototype branch",
+    "Never open a pull request",
+    "Write no spec and no new tests.",
+    "Report how to get the build",
+    "where it differs from what the prompt asked, the shortcuts you took",
+    "When nothing differs from the prompt, or you took no shortcut, say that too.",
+  ]);
+});
+
+test("the shared rules name the prototype exception", () => {
+  const rule = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("1. "));
+  assert.ok(rule, "rule 1");
+  hasParts(rule, [
+    "The one exception is a prototype",
+    "It lives on its own branch and is never merged.",
+  ]);
+});
+
+test("the lead's instructions cover helper settings", () => {
+  const lines = read("lead.md").split("\n");
+  const helper = lines.find((line) =>
+    ["`create_child_thread`", "`model`", "`effort`", "helper"].every((word) => line.includes(word)),
+  );
+  assert.match(helper ?? "", /only when the user asks.*[Ll]eave them out otherwise/);
+  const decides = lines.find((line) => line.includes('"You decide"'));
+  assert.ok(decides?.includes("`create_child_thread`"));
+});
+
+test("one-off work is a task and not a scenario in the prompts", () => {
+  hasLines(read("always.md"), [
+    "1. The contract is an OpenSpec change in `openspec/changes/<name>/`, and its scenarios are the acceptance criteria. Nothing is built that is not in an approved change. The one exception is a prototype: something the user tries before they decide. It lives on its own branch and is never merged. One-off work is done once and changes no product behaviour, for example a release or a documentation edit. It is a task in the change's `tasks.md`, never a requirement or a scenario.",
+  ]);
+  hasLines(read("designer.md"), [
+    "- One-off work becomes a task in `tasks.md` too. Name the command that proves it, when one exists. Every change to product behaviour still needs a scenario, also when it is small or a side effect of one-off work.",
+    "- When the whole change is one-off work, write no delta specs. Put `skip_specs: true` in the change's `.openspec.yaml`, and say why there are no specs in a `## No specs` section of `proposal.md`. The user sees that reason on the approval card. The review bar then says that the change has no scenario checks.",
+  ]);
+  hasLines(read("implementer.md"), [
+    "- Do the tasks in `tasks.md` that have no scenario too. When a task names a command that proves it, run that command. Report the result of each of these tasks to the lead. When the change has no specs, commit its folder with the first task.",
+  ]);
+  hasLines(section(read("lead.md"), "Design"), [
+    "- When the change has no specs, tell the user so and give the reason before that call.",
+  ]);
+  assert.match(
+    read("reviewer.md"),
+    /the scenarios, the tasks without a scenario and the baseline checks/,
+  );
 });

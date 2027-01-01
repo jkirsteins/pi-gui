@@ -144,8 +144,24 @@ fn finish_upload(shell: &mut Shell, desktop: &mut FakeDesktop) -> String {
         .expect("the message goes out after its upload")
 }
 
-/// The copies left after the desktop answered the message while U is open.
-fn after_answer(ok: bool) -> isize {
+/// Moves the failed message of T into the composer, removes its file and returns the copies left.
+fn after_edit(shell: &mut Shell, end: &str) -> isize {
+    shell.send(Event::OpenThread { thread: "t".into() });
+    let thread = shell.view().thread.expect("T is open");
+    let [failed] = thread.failed.as_slice() else {
+        panic!("{end}: {:?}", thread.failed);
+    };
+    shell.send(Event::EditFailed {
+        id: failed.id.clone(),
+    });
+    let id = shell.view().thread.expect("T is open").composer.attachments[0].id;
+    shell.send(Event::RemoveAttachment { id });
+    live()
+}
+
+/// The copies left after the desktop answered the message while U is open, and after the user
+/// edited a failed one.
+fn after_answer(ok: bool) -> (isize, Option<isize>) {
     let (mut shell, mut desktop) = sent_with_file();
     open_u(&mut shell);
     let id = finish_upload(&mut shell, &mut desktop);
@@ -158,11 +174,15 @@ fn after_answer(ok: bool) -> isize {
         run: None,
     };
     shell.deliver(&mut desktop, &answer);
-    live()
+    let left = live();
+    (
+        left,
+        (!ok).then(|| after_edit(&mut shell, "answered not ok")),
+    )
 }
 
-/// The copies left after a message that waits, because the upload was interrupted, ended as `end`.
-fn after_wait(end: &str) -> isize {
+/// The copies left after a message that waits, because the upload was interrupted, ended as `end`, and after the user edited a failed one.
+fn after_wait(end: &str) -> (isize, Option<isize>) {
     let (mut shell, mut desktop) = sent_with_file();
     shell.closed(1006);
     let id = shell.view().thread.expect("T is open").waiting[0]
@@ -197,7 +217,9 @@ fn after_wait(end: &str) -> isize {
         let thread = shell.view().thread.expect("T is open");
         assert!(thread.waiting.is_empty(), "{end}: the message ended");
     }
-    live()
+    let left = live();
+    let failed = !matches!(end, "cancel" | "unpair");
+    (left, failed.then(|| after_edit(&mut shell, end)))
 }
 
 #[test]
@@ -209,18 +231,31 @@ fn no_copy_of_an_attachment_stays_after_its_message_ended() {
         assert_eq!(live(), 1, "the composer has it back");
         let id = shell.view().thread.expect("T is open").composer.attachments[0].id;
         shell.send(Event::RemoveAttachment { id });
-        left.push(("refused, T open", live()));
+        left.push(("refused, T open", (live(), None)));
     }
     {
         let (mut shell, mut desktop) = sent_with_file();
         open_u(&mut shell);
         refuse(&mut shell, &mut desktop);
-        left.push(("refused, U open", live()));
+        left.push(("refused, U open", (live(), None)));
     }
     left.push(("answered ok", after_answer(true)));
     left.push(("answered not ok", after_answer(false)));
     for end in ["cancel", "card", "unlisted", "unpair", "refused"] {
         left.push((end, after_wait(end)));
     }
-    assert!(left.iter().all(|(_, copies)| *copies == 0), "{left:?}");
+    assert_eq!(
+        left,
+        [
+            ("refused, T open", (0, None)),
+            ("refused, U open", (0, None)),
+            ("answered ok", (0, None)),
+            ("answered not ok", (1, Some(0))),
+            ("cancel", (0, None)),
+            ("card", (1, Some(0))),
+            ("unlisted", (1, Some(0))),
+            ("unpair", (0, None)),
+            ("refused", (1, Some(0))),
+        ]
+    );
 }

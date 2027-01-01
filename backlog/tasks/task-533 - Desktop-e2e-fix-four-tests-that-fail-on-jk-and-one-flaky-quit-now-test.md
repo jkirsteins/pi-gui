@@ -4,7 +4,7 @@ title: 'Desktop e2e: fix four tests that fail on jk and one flaky quit-now test'
 status: To Do
 assignee: []
 created_date: '2026-12-29T01:20:45Z'
-updated_date: '2026-12-30T00:25:40Z'
+updated_date: '2026-12-31T17:56:26Z'
 labels: []
 dependencies: []
 priority: medium
@@ -45,4 +45,6 @@ Related tasks: TASK-530.
 Correction to the extension-continuation note above: the workflow lead of TASK-473 chose to add both tests here, not the user.
 
 2026-12-30 correction from TASK-473.33 to the extensions-dialogs note above: without the test model repair, the test fails earlier, because Send is disabled. The missing text "Approve this change." shows only when the thread has a usable model. It is also missing with gpt-4o and without the repair, so the repair is not the cause. To reproduce it, use a usable model.
+
+2026-12-31 from TASK-473.7 (PR #322): three more desktop tests fail the same way on clean jk 7d8143651, all from the new thread activity line in the sidebar (written by a small model) that the tests were not adapted to. disk-space.spec.ts:483 and :537 look for "Start reply" in the whole window and now find two matches (the activity line shows it too); with the search limited to the transcript both passed. billing-stop.spec.ts:41 expects one model request and counts three (stops at line 84); the two extra are the activity line's requests, the thread itself made one. The rest of billing-stop after line 84 has not run on either build. No app fault seen. Fix: scope text searches to the transcript and count only the thread's model requests.
 <!-- SECTION:NOTES:END -->

@@ -391,8 +391,10 @@ test("a send that fails after the thread showed running still shows its error", 
     await harness.electronApp.evaluate(() =>
       (globalThis as { __failPendingTestSend?: () => void }).__failPendingTestSend?.(),
     );
-    await expect(composer).toHaveValue("late failure text");
-    await expect(actionErrors(window).getByRole("alert")).toContainText("forced late send failure");
+    const status = window.getByTestId("send-status");
+    await expect(status).toContainText("Failed to send");
+    await expect(status).toContainText("forced late send failure");
+    await expect(composer).toHaveValue("");
   } finally {
     await harness.close();
   }
@@ -418,20 +420,21 @@ test("an older failed send and a newer rejected send", async () => {
     await harness.electronApp.evaluate(() =>
       (globalThis as { __failPendingTestSend?: () => void }).__failPendingTestSend?.(),
     );
-    await expect(composer).toHaveValue("first attempt");
+    const failed = window.getByTestId("send-status").filter({ hasText: "Failed to send" });
+    await expect(failed).toHaveCount(1);
+    await expect(composer).toHaveValue("");
 
     await releaseMainIpc(harness, desktopIpc.submitComposer);
-    const alert = actionErrors(window).getByRole("alert");
-    await expect(alert).toContainText("forced send failure");
-    await expect(alert).not.toContainText("Error invoking remote method");
-    await expect(composer).toHaveValue("second attempt");
-    await expect
-      .poll(async () => (await getDesktopState(window)).composerDraft)
-      .toBe("second attempt");
-    await captureProof(window, "composer-send-failed.png");
-
-    await alert.getByRole("button", { name: "Dismiss" }).click();
+    await expect(failed).toHaveCount(2);
+    await expect(failed.last()).toContainText("forced send failure");
+    await expect(failed.last()).not.toContainText("Error invoking remote method");
+    const rows = window.locator(".timeline-item--user");
+    await expect(rows.filter({ hasText: "first attempt" })).toHaveCount(1);
+    await expect(rows.last()).toContainText("second attempt");
+    await expect(composer).toHaveValue("");
+    expect((await getDesktopState(window)).composerDraft).toBe("");
     await expect(actionErrors(window)).toHaveCount(0);
+    await captureProof(window, "composer-send-failed.png");
   } finally {
     await harness.close();
   }

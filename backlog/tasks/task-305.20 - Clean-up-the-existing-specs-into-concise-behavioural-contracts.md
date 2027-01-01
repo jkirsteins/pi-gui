@@ -1,9 +1,10 @@
 ---
 id: TASK-305.20
 title: Clean up the existing specs into concise behavioural contracts
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-31T04:00:05Z'
+updated_date: '2027-01-01T06:40:45Z'
 labels:
   - lifecycle
 dependencies:
@@ -45,11 +46,24 @@ Write OpenSpec specifications as durable, concise behavioural contracts, not as 
 - Only this repository's specs.
 
 Related tasks: TASK-305 (parent epic), TASK-305.18 (the rules and the check), TASK-305.19 (what belongs in a spec at all).
+
+## Scope of this task (the user's choice on a card, 2027-01-01)
+The cleanup is split into 7 areas, one pull request each. This task does the first area: epic-workflow, merge-queue, project-runs, sub-thread-cards, child-thread-control, child-completion-notice, child-restart-status, child-thread-identity, silence-watch, same-project-threads, start-thread-tool, thread-messages, base-branch-sync, task-pull-requests, worker-model-switch, task-workers. The other areas are sibling subtasks of TASK-305 that wait for this one.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Overly granular scenarios are removed from the specs in openspec/specs, and the remaining scenarios each cover one behaviour, following the nine writing rules
-- [ ] #2 No product rule or important edge case is lost without the user's agreement
-- [ ] #3 The work lands in several pull requests grouped by area, each small enough to review
+- [ ] #1 In the 16 specs of this area, each requirement states one observable behaviour and each scenario covers one case, following the nine writing rules
+- [ ] #2 An independent comparison of the old and new text finds no product rule or important edge case lost without the user's agreement
+- [ ] #3 No spec of this area has a `Verified by` line
+- [ ] #4 Every spec of this area passes strict OpenSpec validation
+- [ ] #5 Every other spec under openspec/specs belongs to exactly one sibling subtask
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Found by TASK-305.18 (PR #333) on 2026-12-31: jk has 52 old `- **Verified by:**` lines again, in 10 files under openspec/specs: epic-workflow 15, process-containment 8, thread-activity-line 8, sub-thread-cards 7, composer-send 5, desktop-test-model 4, worktree-removal 2, desktop-remote-api 1, lead-decisions 1, user-questions 1. This breaks the design-gate requirement "Main specs carry no checks". Cause: changes written in the old format were archived after the TASK-305.16 cleanup of 2026-12-30. Three open changes on jk still have such lines and may add more when they are archived: instant-list-and-project-actions, true-send-result, worker-pills. Count again when this task starts. The user chose to add this here instead of filing a separate task.
+
+OpenSpec change: clean-epic-workflow-specs. Understanding confirmed by the user on 2027-01-01. The old criteria covered all specs; they now cover the first area only, because one lifecycle task makes one pull request. The other areas moved to sibling subtasks: TASK-305.21, TASK-305.22, TASK-305.23, TASK-305.24, TASK-305.25, TASK-305.26. Measured 2027-01-01: 154 specs, 2463 scenarios, about 383,000 words.
+<!-- SECTION:NOTES:END -->

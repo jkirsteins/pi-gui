@@ -232,6 +232,12 @@ export function isCiPending(json: string): boolean {
   );
 }
 
+/** Waiting for CI on a head that conflicts, where GitHub may start no check at all. */
+export function isConflictPending(json: string): boolean {
+  const pr = readPr(json);
+  return isCiPending(json) && pr?.mergeable === "CONFLICTING" && !pr.isDraft;
+}
+
 /** The state of the pull request's required checks. */
 export function checksOf(json: string): ChecksOutcome {
   return readPr(json)?.outcome ?? unknownChecks();
@@ -279,6 +285,8 @@ export interface MergeReadiness {
   name: string;
   /** Checked only in monitor; false in other stages. */
   ready: boolean;
+  /** Conflicts with its base while a required check is pending and none failed. */
+  conflictPending?: true;
   /** Open and not a draft: an approved merge can wait in the merge queue. False outside monitor. */
   open: boolean;
   /** The pull request's number, when `gh` was asked and printed one. */
@@ -329,6 +337,7 @@ export async function refreshMergeReady(
     : undefined;
   const ready = checks?.code === 0 && isMergeReady(checks.stdout);
   const ciPending = checks?.code === 0 && isCiPending(checks.stdout);
+  const conflictPending = checks?.code === 0 && isConflictPending(checks.stdout);
   // Read again: set_stage may have written the state while `gh` ran.
   const latest = readState(root) ?? state;
   // The task left monitor while `gh` ran: this result no longer applies.
@@ -359,6 +368,7 @@ export async function refreshMergeReady(
       ciPending,
     ),
     ready,
+    ...(conflictPending ? { conflictPending } : {}),
     open: result.code === 0 && isOpenForMerge(result.stdout),
     ...(number === undefined ? {} : { number }),
     ...(result.code === 0 ? prStrings(result.stdout) : {}),

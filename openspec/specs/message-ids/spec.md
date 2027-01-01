@@ -50,7 +50,7 @@ Main SHALL send a message id of a thread to pi at most once while its first send
 - **WHEN** a message with the id B is submitted twice to a running thread
 - **THEN** the driver's queue holds one message, with the id B
 - **WHEN** the driver rejects the send of a message with the id C, and C is then submitted again and the driver takes it
-- **THEN** the first submit sets the thread's error, the driver got C two times, and the second submit ends without an error
+- **THEN** the first submit leaves C as a failed message of the thread, the driver got C two times, no failed message is left, and the second submit ends without an error
 - **WHEN** the driver answers a direct send with the id D with "Session is already streaming"
 - **THEN** D is in the driver's queue once, and a repeat of D changes nothing
 - **WHEN** `/name New title` is submitted twice with the id E
@@ -69,7 +69,16 @@ Main SHALL send a message id of a thread to pi at most once while its first send
 
 ### Requirement: A delivered message is not shown as queued
 
-Once pi starts a queued message, no update to the window or to the phone SHALL show that message as queued. Its transcript entry SHALL appear once, with its attachments.
+The queue SHALL keep a queued message that pi starts until pi has saved it or an extension has handled it. A message that pi could not save SHALL stay in the queue and SHALL NOT start again on its own. Once a message was saved or handled, no update to the window or to the phone SHALL show it as queued. Its transcript entry SHALL appear once, with its attachments.
+
+#### Scenario: A starting queued message leaves the queue only when it was saved or handled
+
+- **WHEN** pi cannot write a sent message to the session file, and in the same run saves a message that an extension sent
+- **THEN** the send is rejected with "pi could not save the message." and was never reported as taken
+- **WHEN** pi starts the queued message A and cannot write it
+- **THEN** the last published queue holds A, and A does not start again on its own
+- **WHEN** pi starts the queued message B in an idle thread, and an extension's `input` hook handles it
+- **THEN** the last published queue does not hold B
 
 #### Scenario: A queued message with an image leaves the queue when it is delivered
 
