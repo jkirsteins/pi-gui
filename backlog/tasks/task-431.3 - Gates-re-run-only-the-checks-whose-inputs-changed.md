@@ -4,12 +4,12 @@ title: Gates re-run only the checks whose inputs changed
 status: To Do
 assignee: []
 created_date: '2026-12-17T07:55:35Z'
-updated_date: '2026-12-30T06:19:29Z'
+updated_date: '2027-01-01T10:06:03Z'
 labels:
   - lifecycle
   - gates
 dependencies:
-  - TASK-431.1
+  - TASK-431.6
 parent_task_id: TASK-431
 priority: high
 type: enhancement
@@ -39,4 +39,6 @@ Waits on TASK-431.1, which changes the same ledger code. The plugin stays generi
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-30 status check against origin/jk: still a gap. passedOnSameCode (src/ledger.ts) still skips a check only when the whole tree outside openspec/ is unchanged. This is the risky part of the epic; do it after 431.1 has a simple ledger.
+
+2027-01-01: now depends on TASK-431.6 (merged, PR #336), which replaced TASK-431.1. On jk the gate ledger is unchanged: passedOnSameCode still treats any change outside openspec/ as new code. The implementer's final pass now goes through check_gate, so the ledger holds its passes.
 <!-- SECTION:NOTES:END -->
