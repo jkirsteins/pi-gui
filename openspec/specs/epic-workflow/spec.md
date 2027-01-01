@@ -2,59 +2,117 @@
 
 ## Purpose
 
-Run a Backlog.md parent task (an epic) from one place. One approved plan makes a thread the epic's workflow thread. Plain code then starts a normal task lead for each subtask once every subtask it waits on is merged, shows each subtask's state on a board, and lets the user approve ready designs as a batch.
+Run a Backlog.md parent task (an epic) from one place. One approved plan makes a thread the epic's **workflow thread** (also "workflow lead"). Plain code then starts a **lead**, the task lead of one subtask, once every subtask it waits on is **settled** (merged or skipped), shows each subtask's state on a board, and lets the user approve ready designs as a batch. The thread **decides its plan changes** when "Design and plan approval" is "Lead decides" there and the thread is no subtask lead.
 
 ## Requirements
 
 ### Requirement: One approval starts an epic workflow
 
-pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrency, and edges between Backlog.md subtasks). It SHALL refuse an invalid plan without a card. In a thread that already runs a workflow it SHALL refuse and name `update_epic_plan`. A valid plan SHALL show one confirm card with the graph and the concurrency. On approval the thread SHALL become the epic's workflow thread, with a "Workflow" badge. Without approval nothing SHALL be stored.
+pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrency, and edges between Backlog.md subtasks). A valid plan SHALL show one confirm card with the graph and the concurrency. On approval the thread SHALL become the epic's workflow thread.
 
-#### Scenario: The plan card makes the thread a workflow thread
+#### Scenario: The plan card
 
-- **WHEN** in the desktop app a project with OpenSpec and a backlog has the parent task TASK-1 with subtasks TASK-1.1 (status Done), TASK-1.2 and TASK-1.3, and a scripted model in a Local thread calls `propose_epic_plan` with the edge "TASK-1.3 waits on TASK-1.2" and concurrency 2
-- **THEN** a card titled "Run TASK-1 as a workflow?" shows exactly two table rows: one for TASK-1.2 with "-" in that row's last cell, and one for TASK-1.3 with "TASK-1.2" in that row's last cell; it also shows TASK-1.1 as done, and "Concurrency: 2"
-- **AND** after the user confirms, that thread's sidebar row contains a `.session-row__workflow` badge reading "Workflow", no other row contains one, and after the user opens the side panel's Workflow tab it shows the board with the heading "Workflow: TASK-1"
+- **WHEN** the tool gets a valid plan
+- **THEN** one card "Run <ID> as a workflow?" shows each subtask still to do with what it waits on, the done subtasks and the concurrency
 
-#### Scenario: Plans that are refused or declined store nothing
+#### Scenario: The user approves
 
-- **WHEN** the tool runs with a fake Backlog.md list and a fake card, once each with: an edge waiting on TASK-9, which is not a subtask; edges where TASK-1.2 and TASK-1.3 wait on each other; concurrency 0; a valid plan in a thread that already has a workflow; and a valid plan that the user declines on the card
-- **THEN** the first four replies name the problem and show no card, the fourth reply also contains "update_epic_plan", the fifth reply says the user did not approve, and afterwards the workflow store holds only the workflow the test saved before the fourth case
+- **WHEN** the user confirms the card
+- **THEN** that thread, and no other, has a "Workflow" badge, and its Workflow tab shows the board "Workflow: <ID>"
 
-### Requirement: Plain code decides when a subtask starts
+### Requirement: A plan that is not approved stores nothing
 
-Pure functions SHALL decide starts and results. A subtask SHALL start only when it has no lead, every dependency is merged or skipped, and the workflow thread is not archived. At most `concurrency` subtasks SHALL run, in ordinal order. A lead at done is merged, or failed when its outcome is closed. A lead that cannot start is failed. A saved merged or skipped result SHALL never change. A saved failed one SHALL become merged when its lead is at done and not closed. Results SHALL be saved.
+pi-gui SHALL refuse an invalid plan without a card, and name the problem. In a thread that already runs a workflow it SHALL refuse and name `update_epic_plan`. Without approval nothing SHALL be stored.
 
-#### Scenario: Start and wait decisions
+#### Scenario: A bad graph or concurrency
 
-- **WHEN** the start function is given: a subtask whose dependency is running; a subtask whose dependency is merged; a subtask whose dependency failed; a subtask whose dependency is skipped; a subtask whose dependency was done in Backlog.md before the run; four startable subtasks with concurrency 3 and one subtask already running; and a startable subtask in a workflow whose thread is archived
-- **THEN** it starts, in order: none; that subtask; none; that subtask; that subtask; the two startable subtasks with the lowest ordinals; none
+- **WHEN** an edge names no subtask, edges form a cycle, or the concurrency is 0
+- **THEN** the reply names the problem and no card shows
 
-#### Scenario: A subtask's result comes from its lead's task state
+#### Scenario: The thread already runs a workflow
 
-- **WHEN** the result function is given, for a subtask saved as running: a lead task state at stage monitor, at stage done with no outcome, at stage done with outcome closed, and at stage done with outcome completed; for a subtask saved as merged: no task state, and a task state at stage done with outcome closed; for a subtask saved as failed: a task state at stage done with outcome completed, a task state at stage done with no outcome, a task state at stage discuss, and no task state; for a subtask saved as skipped: no task state, a task state at stage done with outcome closed, and a task state at stage done with outcome completed
-- **THEN** the results are, in order: running, merged, failed, merged, merged, merged, merged, merged, failed, failed, skipped, skipped, skipped
+- **WHEN** it proposes a plan again
+- **THEN** it is refused and `update_epic_plan` is named
 
-#### Scenario: A completed subtask counts as merged, also in a record saved before
+#### Scenario: The user declines
 
-- **WHEN** the runner runs once over a workflow with concurrency 3 in which TASK-1.2 is saved running and its lead's task state is at done with outcome completed and reason "already on the base", TASK-1.3 is saved failed with a lead whose task state is at done with outcome completed, TASK-1.4 waits on TASK-1.2, and TASK-1.5 waits on TASK-1.3
-- **THEN** TASK-1.2 and TASK-1.3 are saved merged, TASK-1.4 and TASK-1.5 each have a lead, and the workflow thread got exactly two messages
-- **AND** one message contains "TASK-1.2", "without a merge", "already on the base" and "TASK-1.4"; the other contains "TASK-1.3", "without a merge" and "TASK-1.5"; neither contains "ask_user"
+- **WHEN** the user declines the card
+- **THEN** the reply says the user did not approve and nothing is stored
+
+### Requirement: A subtask starts when its dependencies are settled
+
+Plain code, not an agent, SHALL decide starts and results. pi-gui SHALL start a lead for a subtask only when it has no lead, every subtask it waits on is settled, and the workflow thread is not archived. A dependency that was already done in the backlog before the run SHALL count as merged.
+
+#### Scenario: Every dependency is settled
+
+- **WHEN** every dependency is merged or skipped
+- **THEN** the subtask can start
+
+#### Scenario: A dependency is running or failed
+
+- **WHEN** a dependency is running or failed
+- **THEN** the subtask does not start
+
+#### Scenario: The workflow thread is archived
+
+- **WHEN** the workflow thread is archived
+- **THEN** no subtask starts
+
+### Requirement: Running subtasks stay within the concurrency
+
+At most `concurrency` subtasks SHALL run at once. Free places SHALL go to the subtasks that can start, in ordinal order.
+
+#### Scenario: More subtasks can start than fit
+
+- **WHEN** there are fewer free places than startable subtasks
+- **THEN** the ones with the lowest ordinals start
+
+### Requirement: A subtask's result comes from its lead's task
+
+A started subtask SHALL be merged when its lead's task is done, with or without a merged pull request, and failed when that task was closed. Until then it SHALL be running. A lead that cannot start SHALL make its subtask failed. Results SHALL be saved.
+
+#### Scenario: The lead is still at work
+
+- **WHEN** the lead's task is not at done
+- **THEN** the subtask is running
+
+#### Scenario: The task is done
+
+- **WHEN** it is done with no outcome or the outcome completed
+- **THEN** the subtask is merged
+
+#### Scenario: The task is closed
+
+- **WHEN** it is done with the outcome closed
+- **THEN** the subtask is failed
+
+### Requirement: A saved result stays
+
+A saved merged or skipped result SHALL never change. A saved failed one SHALL become merged when its lead's task is done and not closed, and otherwise stay failed.
+
+#### Scenario: A merged or skipped subtask's task changes
+
+- **WHEN** its lead's task state is gone or changes
+- **THEN** the result is the same
+
+#### Scenario: A failed subtask is completed later
+
+- **WHEN** its lead's task is then done and not closed
+- **THEN** it is merged and the subtasks that wait on it can start
 
 ### Requirement: Each started subtask runs as a normal task lead
 
-The runner SHALL start each subtask as a thread with no parent thread in a new worktree of the project branched from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name the subtask's backlog ID. A subtask SHALL never get a second lead, also across restarts. The runner SHALL run at app start, after a plan approval and every 60 seconds. Each lead SHALL nest under its workflow thread in the sidebar.
+The runner SHALL start each subtask as a thread with no parent thread in a new worktree of the project, branched from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name the subtask's backlog ID. A subtask SHALL never get a second lead, also across restarts. The runner SHALL run at app start, after a plan approval and every 60 seconds. Each lead SHALL nest under its workflow thread in the sidebar.
 
 #### Scenario: Leads start in their own worktrees and nest under the workflow
 
-- **WHEN** the plan from "The plan card makes the thread a workflow thread" is approved in a project whose base branch on `origin` has a newer commit than the primary checkout
-- **THEN** TASK-1.2 gets one new thread whose workspace is a new worktree of the project with `HEAD` equal to that newest commit on the origin's base branch, whose worktree has task state with stage discuss, whose first user message contains "TASK-1.2", and whose sidebar row has `data-parent-thread` equal to the workflow thread's key
-- **AND** TASK-1.1 and TASK-1.3 have no thread
+- **WHEN** a plan is approved and a subtask can start
+- **THEN** it gets one new lead, at stage discuss, in its own worktree from the newest base commit on `origin`, nested under the workflow thread
 
 #### Scenario: Dependents start after the merge, also after a restart
 
-- **WHEN** after that, TASK-1.2's lead worktree gets task state with stage done and no outcome, the app is closed and launched again with the same user data, and the runner runs
-- **THEN** TASK-1.3 has one lead thread nested under the workflow thread, and TASK-1.2 still has exactly one lead thread
+- **WHEN** a dependency's lead is done and the app is launched again
+- **THEN** the dependent gets one lead and the dependency still has exactly one
 
 ### Requirement: The workflow board shows each subtask's state
 
@@ -83,24 +141,21 @@ The board SHALL list, under "Designs ready for approval", every lead of the work
 
 ### Requirement: A thread gets at most one workflow, also from parallel calls
 
-When `propose_epic_plan` runs twice at once in one thread and the user confirms both cards, pi-gui SHALL save exactly one workflow for that thread. The other call SHALL reply that the thread already runs a workflow. This SHALL hold when the tool runs in a pi runtime process apart from Electron's main process.
+When `propose_epic_plan` runs twice at once in one thread and the user confirms both cards, pi-gui SHALL save exactly one workflow for that thread, and the other call SHALL reply that the thread already runs one. This SHALL hold when the tool runs in a pi runtime process apart from Electron's main process.
 
-#### Scenario: Two parallel plan calls in one thread save one workflow
+#### Scenario: Two parallel plan calls are confirmed
 
-- **WHEN** in the desktop app, in the project from "The plan card makes the thread a workflow thread", a scripted model answers "Run TASK-1 as a workflow" with one reply that holds two `propose_epic_plan` calls for TASK-1, so that two cards titled "Run TASK-1 as a workflow?" are open in that thread at the same time, and both cards are confirmed in one step
-- **THEN** exactly one of the two tool results says "The user approved the plan" and the other says "already runs a workflow"
-- **AND** the app state holds exactly one workflow, and exactly one sidebar row has a `.session-row__workflow` badge
+- **WHEN** both cards are confirmed at once
+- **THEN** one result says approved, the other says the thread already runs a workflow, and one workflow exists
 
 ### Requirement: A thread in a task worktree runs its project's epic
 
-When `propose_epic_plan` runs in a thread whose workspace is a worktree of a project, pi-gui SHALL read the backlog of the project's primary checkout. The workflow's project SHALL be that primary checkout: each lead SHALL start in a new worktree of the project, next to the project's other worktrees, branched from the newest commit of the base branch on `origin`. The calling thread SHALL be the workflow thread.
+When `propose_epic_plan` runs in a worktree of a project, pi-gui SHALL read the backlog of the project's primary checkout. The workflow's project SHALL be that checkout: each lead SHALL start in a new worktree of the project, next to its other worktrees, from the newest base commit on `origin`. The calling thread SHALL be the workflow thread.
 
-#### Scenario: A task worktree thread runs its project's epic as a workflow
+#### Scenario: The primary checkout's backlog differs
 
-- **WHEN** in the project from "The plan card makes the thread a workflow thread", the primary checkout has an uncommitted change that renames TASK-1.2 to "Second in the primary checkout", the user starts a Worktree thread with the prompt "Run TASK-1 as a workflow", the scripted model, told to confirm its understanding of the epic first, calls `set_stage` with the stage discuss and an understanding, the user picks "Yes, that's right" on the card "Does this capture what you want?", the scripted model then calls `propose_epic_plan` with the plan from that scenario, and the user confirms the card
-- **THEN** the new worktree's backlog still names TASK-1.2 "Second", and the card "Run TASK-1 as a workflow?" shows two table rows and lists "TASK-1.2: Second in the primary checkout" and "TASK-1.3: Third"; after the confirm and after the user opens the side panel's Workflow tab, it shows the heading "Workflow: TASK-1"
-- **AND** the app state holds exactly one workflow, and its thread is the Worktree thread
-- **AND** TASK-1.2's lead runs in a new worktree whose root workspace is the project's primary checkout, whose folder sits in the same parent folder as the calling thread's worktree, and whose `HEAD` equals the newest commit on the origin's base branch
+- **WHEN** a worktree thread proposes a plan
+- **THEN** the card shows the primary checkout's subtasks, the caller is the workflow thread and leads start next to its worktree
 
 ### Requirement: The board groups subtasks into steps by dependency order
 
@@ -193,19 +248,35 @@ When the runner saves a subtask as failed, or as merged because its lead ended w
 
 ### Requirement: The runner does not wait for a lead's first run
 
-The runner SHALL put each message to a lead or the workflow thread on that thread's queue as a thread message, also when it is idle, and wait only until it is queued, never for a run; an idle thread starts it. The lead SHALL be saved on the subtask only after its first message is queued. If that fails, the subtask SHALL be saved failed with its lead and the workflow thread told. A subtask cut off by a restart before its lead was saved SHALL fail as a cut-off start, with no second lead.
+The runner SHALL put each message to a lead or the workflow thread on that thread's queue as a thread message, also when it is idle, and wait only until it is queued, never for a run; an idle thread starts it.
 
-#### Scenario: A workflow message is queued, also on an idle thread
+#### Scenario: A message to an idle thread
 
-- **WHEN** the conversation owner delivers a message with `alwaysQueue` and thread-message details D to an idle fake thread whose `sendUserMessage` never resolves; and once more to an idle fake thread whose `replaceQueuedMessages` fails with "session closed"
-- **THEN** the first delivery resolves, `replaceQueuedMessages` got a list whose last entry has that text, mode steer and the thread-message details D, and `sendUserMessage` was never called
-- **AND** the second delivery rejects with an error that contains "session closed"
+- **WHEN** the runner delivers it
+- **THEN** it is queued and the runner goes on
 
-#### Scenario: A lead cut off before it has its first message fails after a restart
+#### Scenario: Queueing fails
 
-- **WHEN** a runner starts TASK-1.2's lead and the first message to that lead never returns, and while it waits a new runner over the saved records runs once
-- **THEN** while the message waits, TASK-1.2 is saved running with no lead
-- **AND** the new runner saves TASK-1.2 failed with an error that contains "The app stopped while starting this lead", the lead was started exactly once, and the workflow thread got exactly one message, about TASK-1.2
+- **WHEN** the queue cannot take the message
+- **THEN** the delivery fails with that error
+
+### Requirement: A lead is saved after its first message is queued
+
+The lead SHALL be saved on the subtask only after its first message is queued. If that fails, the subtask SHALL be saved failed with its lead and the workflow thread told.
+
+#### Scenario: The first message is still waiting
+
+- **WHEN** it is not yet queued
+- **THEN** the subtask is running with no saved lead
+
+### Requirement: A start cut off by a restart fails
+
+A subtask cut off by a restart before its lead was saved SHALL fail as a cut-off start, with no second lead.
+
+#### Scenario: The app stopped while starting a lead
+
+- **WHEN** the runner runs after the restart
+- **THEN** the subtask is failed with "The app stopped while starting this lead" and the workflow thread gets one message
 
 ### Requirement: The workflow thread changes its plan as Design and plan approval lets it
 
@@ -282,30 +353,53 @@ A workflow lead's thread SHALL show no question card and SHALL have the waiting 
 
 ### Requirement: A workflow lead follows the workflow's rules
 
-pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's other flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and, in Task state, the workflow thread's id. The section SHALL say: decisions go to `ask_user`; all cards, the merge card included, are answered in the workflow thread, and those answers count as the user's; blocked merges and ejects go to the workflow.
+pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id while the `pi-gui-lifecycle` built-in is enabled, keeping the project's other flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and, in Task state, the workflow thread's id. A lead without it SHALL get neither.
 
-#### Scenario: A workflow lead gets the workflow rules, and other leads do not
+#### Scenario: A workflow lead and another lead
 
-- **WHEN** the lifecycle plugin runs a lead at stage discuss once with the flag `pi-gui-workflow-lead` set to "wf-1" and once without it, and in each run the lead's run starts and the lead calls `ask_user` with the question "Which way?" and a fake card that answers "Lazy picker"
-- **THEN** with the flag, the system prompt contains the heading "You lead a subtask of an epic workflow", the texts "counts as the user's answer", "Your merge card is one of these cards", "merge queue" and "send_message_to_thread", and the Task state message contains the line "- Workflow thread: session id wf-1"; and the `ask_user` reply is `The workflow thread answered "Which way?" with: Lazy picker. For this task this counts as the user's answer.`
-- **AND** with the flag, the system prompt contains neither "merge-approved" nor "standing approval"
-- **AND** without the flag, neither the system prompt nor the Task state message contains "You lead a subtask of an epic workflow" or "Workflow thread: session id", and the reply is `The user answered "Which way?" with: Lazy picker`
-- **AND** in both runs the card's options include `askUser: true`
+- **WHEN** both start a run
+- **THEN** only the workflow lead's prompt has the section and its Task state the workflow thread's id
+
+### Requirement: The workflow lead section says where decisions go
+
+The section SHALL say: decisions go to `ask_user`; all cards, the merge card included, are answered in the workflow thread; answers to `ask_user` count as the user's; blocked merges, the merge queue and ejects go to the workflow, with `send_message_to_thread`. It SHALL NOT speak of a standing merge approval.
+
+#### Scenario: A lead reads the section
+
+- **WHEN** its run starts
+- **THEN** it learns these points
+
+### Requirement: A workflow lead's answer says who answered
+
+The result of a workflow lead's `ask_user` SHALL say that the workflow thread answered and that this counts as the user's answer. Another lead's result SHALL say that the user answered. In both, the card SHALL be marked as an `ask_user` card (`askUser`).
+
+#### Scenario: A workflow lead's question is answered
+
+- **WHEN** the answer arrives
+- **THEN** the result names the workflow thread and says it counts as the user's
 
 ### Requirement: Only pi-gui makes a thread a workflow lead
 
-pi-gui SHALL treat a thread as a workflow lead, for its cards, its notifications and its flag, exactly when a workflow names it as a subtask's lead, from before its first run. Only pi-gui SHALL set the flag `pi-gui-workflow-lead`: a thread started with it in its requested flags, and a fork of a lead, SHALL NOT get it.
+pi-gui SHALL treat a thread as a workflow lead, for its cards, its notifications and its flag, exactly when a workflow names it as a subtask's lead, from before its first run.
 
-#### Scenario: A lead belongs to its workflow before its first run
+#### Scenario: A lead before its first message is queued
 
-- **WHEN** a runner starts TASK-1.2's lead and the brief to that lead never finishes queueing
-- **THEN** while it waits, the saved record of TASK-1.2 has no lead, and the board state published before the brief was sent names that lead on TASK-1.2
-- **AND** in that published state the lead's cards are shown in no thread, a confirm card of the lead goes to the workflow thread's agent, which does not decide it, with the subtask TASK-1.2, and that card has no notification target
+- **WHEN** it opens a confirm card
+- **THEN** the board names the lead, the card goes to the workflow thread, no thread shows it and it raises no notification
 
-#### Scenario: Only a real workflow lead gets the workflow lead flag
+### Requirement: Only pi-gui sets the workflow lead flag
 
-- **WHEN** flags are resolved for a new thread that asks for `pi-gui-workflow-lead` "wf-1", flags are copied for a fork of a thread whose saved flags hold it, and flags for opening are made for a thread whose saved flags hold it but that no workflow names as a lead, for a lead that a workflow with thread "wf-1" names, and for that lead with the lifecycle built-in turned off
-- **THEN** only the flags for opening the named lead with the lifecycle on hold `pi-gui-workflow-lead`, with the value "wf-1"
+Only pi-gui SHALL set the flag `pi-gui-workflow-lead`, and only while the `pi-gui-lifecycle` built-in is enabled. A thread started with it in its requested flags, and a fork of a lead, SHALL NOT get it.
+
+#### Scenario: A thread asks for the flag or is a fork
+
+- **WHEN** no workflow names the thread
+- **THEN** it does not get the flag
+
+#### Scenario: The lifecycle is off
+
+- **WHEN** a named lead opens with the built-in off
+- **THEN** it does not get the flag
 
 ### Requirement: The workflow thread adds subtasks of the parent like any plan change
 
@@ -336,20 +430,21 @@ pi-gui SHALL treat a thread as a workflow lead, for its cards, its notifications
 
 ### Requirement: The plan names each step as a milestone
 
-`propose_epic_plan` SHALL take `milestones`: one name per step, in step order. It SHALL refuse, with no card and nothing stored, a plan whose names are missing, empty, or not one per step, and the refusal SHALL list each step's subtask IDs. Its description SHALL say to name each milestone by its outcome, not by a step number or task IDs. The plan card SHALL list each name with its subtask IDs. Approved names SHALL be stored and survive a restart.
+`propose_epic_plan` SHALL take `milestones`: one name per step, in step order. The tool's description SHALL say to name each milestone by its outcome, not by a step number or task IDs. The plan card SHALL list each name with its subtask IDs. Approved names SHALL be stored and survive a restart.
 
-#### Scenario: Milestone names that do not fit the steps are refused
+#### Scenario: Names are approved
 
-- **WHEN** the tool runs with a fake Backlog.md list where TASK-1 has the subtasks TASK-1.1 (Done), TASK-1.2 and TASK-1.3, a fake card, and the edge "TASK-1.3 waits on TASK-1.2", once each with: no `milestones`; `milestones` ["Base"]; `milestones` ["Base", " "]; and `milestones` ["Base", "Next", "Extra"]
-- **THEN** each reply contains "Step 1: TASK-1.1, TASK-1.2", "Step 2: TASK-1.3" and "No plan was stored", no card is shown, and nothing is stored
-- **AND** the tool's description contains "outcome", and the description of its `milestones` parameter contains "outcome" and "task IDs"
+- **WHEN** the user confirms the plan and restarts the app
+- **THEN** each step header on the board shows its name instead of "Step <N>", and the markers still show numbers
 
-#### Scenario: Milestone names show on the plan card and the board, also after a restart
+### Requirement: Milestone names that do not fit are refused
 
-- **WHEN** in the desktop app the epic TASK-1 has the subtasks TASK-1.1 (Done), TASK-1.2 and TASK-1.3, the scripted model calls `propose_epic_plan` with the edge "TASK-1.3 waits on TASK-1.2" and `milestones` ["Shared base", "Second layer"], and the user confirms the card
-- **THEN** the card "Run TASK-1 as a workflow?" contains "Shared base: TASK-1.1, TASK-1.2" and "Second layer: TASK-1.3"
-- **AND** the app state's workflow has `milestones` ["Shared base", "Second layer"]; the Step 1 toggle contains "Shared base" and not "Step 1"; the Step 2 toggle contains "Second layer" and not "Step 2"; the two `workflow-step-marker` elements read "1" and "2"
-- **AND** after the app is closed and launched again and the user selects the workflow thread, the Step 1 toggle contains "Shared base" and the Step 2 toggle contains "Second layer"
+pi-gui SHALL refuse, with no card and nothing stored, a plan whose names are missing, empty, or not one per step. The refusal SHALL list each step's subtask IDs.
+
+#### Scenario: Too few, too many or blank names
+
+- **WHEN** the names do not fit the steps
+- **THEN** the reply lists the steps and says no plan was stored
 
 ### Requirement: Plan changes keep milestone names on the right subtasks
 
@@ -400,19 +495,15 @@ Why: the user never wrote these messages, and must not see or edit them as their
 
 When a thread in a task worktree has no role yet, carries the app flag `pi-gui-workflow-lead` or `pi-gui-started-by`, and starts a run on a `pi-gui.thread-message` message, the lifecycle SHALL assign its role from it as from a typed first message. A thread that is not a child and whose message has no role header SHALL become the task lead. Without either flag, a thread message SHALL give no role.
 
-Why: a lead's brief is a thread message, which raises no input event.
+#### Scenario: A flagged thread gets its brief
 
-#### Scenario: A thread started by a thread message becomes the lead
+- **WHEN** a thread with one of the flags starts on a thread message
+- **THEN** it is the task lead at stage discuss
 
-- **WHEN** the lifecycle extension runs in a task worktree that has OpenSpec and no task state, the thread has no saved role, no parent and no user message, it carries the flag `pi-gui-workflow-lead` set to a workflow thread's session id, and a run starts on a custom message of type `pi-gui.thread-message` with the text "Work on backlog task TASK-9.1: Parser. It is a subtask of TASK-9."
-- **THEN** the system prompt the extension returns for that run contains "# Your role: task lead"
-- **AND** the worktree's task state is at stage "discuss"
+#### Scenario: A thread without either flag
 
-#### Scenario: A thread message does not make a thread without either flag the lead
-
-- **WHEN** the lifecycle extension runs in a task worktree that has OpenSpec and no task state, the thread has no saved role, no parent, no user message, and neither the flag `pi-gui-workflow-lead` nor the flag `pi-gui-started-by`, and a run starts on a custom message of type `pi-gui.thread-message` with the text "FYI: the other thread is done."
-- **THEN** the system prompt the extension returns for that run does not contain "# Your role: task lead", and the message it returns, if any, does not contain "role Lead"
-- **AND** the worktree has no task state
+- **WHEN** it starts on a thread message
+- **THEN** it gets no role and no task state
 
 ### Requirement: The board lives in a Workflow tab of the side panel
 
@@ -462,10 +553,15 @@ A workflow thread's sidebar row SHALL show the subtitle "<merged> of <total> mer
 
 The result of `propose_epic_plan` SHALL carry `details.workflowApproved` set to `true` only when the user approved the plan and pi-gui stored the workflow. Every other result SHALL carry no `workflowApproved`.
 
-#### Scenario: Only a stored plan marks its result
+#### Scenario: A stored plan
 
-- **WHEN** the tool runs with a fake Backlog.md list and a fake card: a valid plan the user approves in thread "a"; the same plan again in thread "a"; an edge waiting on TASK-9 in thread "b"; the valid plan that the user approves in thread "lost-race", where storing the workflow fails because another call stored one first; and the valid plan that the user declines in thread "b"
-- **THEN** only the first result has `details.workflowApproved` equal to `true`, and the other four have no `workflowApproved`
+- **WHEN** the user approves and the workflow is stored
+- **THEN** the result has `details.workflowApproved` true
+
+#### Scenario: No stored plan
+
+- **WHEN** the plan is declined, invalid, or another call stored a workflow first
+- **THEN** the result has no `workflowApproved`
 
 ### Requirement: The read-only rule lives in one shared function
 
@@ -519,10 +615,20 @@ The archive SHALL NOT change a subtask's status. A closed subtask SHALL stay "Fa
 
 Where the task lifecycle is active, the lifecycle plugin SHALL block `propose_epic_plan` while the task state has no `understanding`. The reason SHALL say to confirm one first with `set_stage` and `stage: "discuss"`. A blocked call shows no card and stores nothing. Outside the lifecycle, or with an `understanding`, the call SHALL NOT be blocked.
 
-#### Scenario: The plan tool is blocked until the understanding is confirmed
+#### Scenario: No understanding yet
 
-- **WHEN** the lifecycle plugin's `tool_call` handlers get a `propose_epic_plan` call from a lead in a task worktree whose task state is stage discuss with no `understanding`, then the same call after the task state gains an `understanding`, then the same call in a git checkout that is not a task worktree
-- **THEN** the first call gets `block: true` with a reason that contains `set_stage`, `"discuss"` and `understanding`; the second and third calls are not blocked
+- **WHEN** a lead in a task worktree calls the tool
+- **THEN** it is blocked with that reason
+
+#### Scenario: The understanding is confirmed
+
+- **WHEN** the task state holds it
+- **THEN** the call is not blocked
+
+#### Scenario: Outside the lifecycle
+
+- **WHEN** the call comes from a checkout that is no task worktree
+- **THEN** it is not blocked
 
 ### Requirement: Only a workflow thread that is no subtask lead decides its plan changes
 
