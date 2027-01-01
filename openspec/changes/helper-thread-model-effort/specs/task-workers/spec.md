@@ -21,13 +21,13 @@
 
 ### Requirement: Bad helper settings are refused before any card
 
-A `create_child_thread` call with a `model` or an `effort` SHALL be refused, with no card and no thread, when the effort is unknown, the model text is not `provider/model-id`, the model is not known, the model has no sign-in, the prompt has a worker header, the caller is not the task lead, or the user must confirm and there is no UI. Each refusal SHALL say what is wrong and that no thread was created. The app SHALL refuse every such call that the lifecycle plugin did not approve.
+A `create_child_thread` call with a `model` or an `effort` SHALL be refused, with no card and no thread, when the effort is unknown, the model is malformed, unknown or has no sign-in, the prompt has a worker header, another tool (such as a codemode script) made the call, the caller is not the task lead, or the user must confirm and there is no UI. Each refusal SHALL say what is wrong and that no thread was created. The app SHALL refuse every such call that the lifecycle plugin did not approve.
 
 #### Scenario: Each bad call is blocked with its reason
 
-- **WHEN** a task lead calls `create_child_thread` with the effort `turbo`, then with the models `no-slash`, `nope/missing` (not known) and `signedout/model` (no sign-in), then with the prompt `Role: reviewer | Task: demo` and the effort `low`; an implementer thread calls it for a helper with the effort `high`; and a lead with no UI calls it for a helper with the effort `high`
+- **WHEN** a task lead calls `create_child_thread` with the effort `turbo`, then with the models `no-slash`, `nope/missing` (not known) and `signedout/model` (no sign-in), then with the prompt `Role: reviewer | Task: demo` and the effort `low`, then from a codemode script for a helper with the effort `high`; an implementer thread calls it for a helper with the effort `high`; and a lead with no UI calls it for a helper with the effort `high`
 - **THEN** every call is blocked with no card and no approval, and each reason contains "No thread was created"
-- **AND** the reasons say, in order, which efforts exist, that the model must be written as `provider/model-id`, that `nope/missing` is not known, that `signedout/model` has no sign-in, that a worker takes its model and effort from its role, that only the task lead can do this, and that no UI is available
+- **AND** the reasons say, in order, which efforts exist, that the model must be written as `provider/model-id`, that `nope/missing` is not known, that `signedout/model` has no sign-in, that a worker takes its model and effort from its role, that the lead must call `create_child_thread` directly, that only the task lead can do this, and that no UI is available
 - **AND** a later call of the lead with the prompt `Role: reviewer | Task: demo` and no settings is allowed
 
 #### Scenario: The app refuses settings that nobody approved

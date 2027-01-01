@@ -13,10 +13,10 @@ Order of steps in the hook for `create_child_thread`:
 1. The checks of today: active place, not a helper, `createDecision`. A bad or second worker brief keeps its refusal of today.
 2. With no `model` and no `effort`: go on as today.
 3. Refuse a caller that is not the lead.
-4. Refuse a worker header. This comes before `reserved.set`, so a refused call reserves no role.
+4. Refuse a worker header. This comes before `reserved.set`, so a refused call reserves no role. Then refuse a call with `parentToolCallId`. pi sets it on every call that another tool makes, such as a codemode script. Such a tool can stop its call while the card is open, and a hook cannot see that.
 5. Check the effort against `EFFORTS`, then the model as `switchWorkerModel` does: `parseModelRef`, `modelRegistry.find`, `hasConfiguredAuth`.
 6. `decider(ctx)` and `lead.decide("worker_model", ...)`. Refuse a missing or incomplete decision.
-7. On Ask me: refuse with no UI, else show one `ctx.ui.confirm` with `decisionType: "worker_model"` and a signal that aborts on `ctx.signal`, or when the codemode script that made the call ends.
+7. On Ask me: refuse with no UI, else show one `ctx.ui.confirm` with `decisionType: "worker_model"` and `signal: ctx.signal`.
 8. Send the approval (decision 2).
 
 Steps 3 to 5 have no `await`. The path of a worker brief has no new `await` before its reservation, so the rule for parallel calls holds.
@@ -64,7 +64,7 @@ All ran in a clone in the scratch folder, with a prototype of decisions 1 to 4.
 | Can a `tool_call` hook wait for a card and then allow the call? | Yes. In the real Electron app the card showed, and no child existed while it was open. After Confirm there was one child. |
 | Do the settings hold? | Yes. The helper ended its first run on `scripted-test/other` at `high`, with both picks saved. The default was `scripted-test/scripted` at `low`. The spike did not record the effort field of the request itself; the Electron check does. |
 | What does a declined card do? | No child was created. The call failed with "The user declined. No thread was created." |
-| Do parallel calls keep one thread per role? | Yes. pi runs the hooks of one batch in order (`agent-loop.js`, `executeToolCallsParallel`). Codemode calls do overlap: five at once, with two helpers with settings and two reviewer briefs, gave one card at a time and exactly one reviewer. The second reviewer got the refusal of today. |
+| Do parallel calls keep one thread per role? | Yes. pi runs the hooks of one batch in order (`agent-loop.js`, `executeToolCallsParallel`). Codemode calls do overlap: five at once, with two helpers with settings and two reviewer briefs, gave one card at a time and exactly one reviewer. (Since review round 2, a codemode call with settings is refused.) The second reviewer got the refusal of today. |
 | What does the app do with no approval? | In the same batch an implementer brief with an effort had no approval in the prototype. `execute` refused it and no child was created. |
 | Does a late provider keep the effort? | No. Asked `high`, got `off`. With a default of `high` and no asked effort, also `off`. With decision 4 both gave `high`, and asking `max` on a model without it gave `high`. The 19 tests in three related driver test files still passed. |
 
@@ -84,7 +84,7 @@ The checks leave out, as accepted risk:
 
 - A run on a real provider.
 - Whether a real lead follows the new instruction.
-- Codemode calls and parallel cards. The spike covered them once.
+- Codemode calls in the real app, and parallel cards. A spike covered them once.
 - The look of the card and the decision entry. Both exist today.
 - The phone app.
 

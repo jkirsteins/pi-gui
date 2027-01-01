@@ -79,3 +79,15 @@ All four findings are accepted. No scenario and no check command changes. The fu
 - [x] R1.4 (rules 1 and 2) Put the whole prompt on the card. In `approveHelperSettings`, change the last card line to `Task: ${prompt.trim()}`. A saved answer then fits only a card for the same prompt, model and effort.
   - Test: "the card's text holds the whole prompt" in the same file. The prompt has two lines, and the card text must end with both. Before the fix it ends with the first.
 - [x] R1.5 Run the two test files with their commands from `## Scenario checks`. Commit the fixes together with the edits of `design.md` and `tasks.md`, and push.
+
+## Review fix round 2
+
+Both findings are accepted under rules 1 and 2. One rule replaces R1.2: a helper's model or effort needs a direct call. A call from codemode or another tool is refused before any card. So no card can outlive its script, and no script can close the card of another.
+
+This changes the contract. In `task-workers`, the requirement "Bad helper settings are refused before any card" and its scenario "Each bad call is blocked with its reason" get this one case. No scenario is added or removed, and no check command changes.
+
+The full diff of R2.1 and R2.2, already formatted, is `fix-round-2.patch` in the task's scratch folder. Apply it with `git apply` on top of 99f8d9068.
+
+- [x] R2.1 In `plugins/lifecycle/extensions/lifecycle.ts`, remove all of R1.2: the `helperCards` map, the `card` controller, the combined `signal`, and the two `helperCards` statements with their comment in the `tool_execution_end` handler. Pass `signal: ctx.signal` to the card again, and test `ctx.signal?.aborted` after it. Then add `parentToolCallId?: string` to the `event` type of `approveHelperSettings`. Right after the `workerBrief` refusal, when `event.parentToolCallId !== undefined`, return "To set a model or an effort, call create_child_thread directly, not from codemode or another tool." The caller adds "No thread was created." Comment: a hook cannot see when another tool stops its call, so a card could outlive the call.
+- [x] R2.2 In `plugins/lifecycle/test/lifecycle-helper-settings.test.ts`, remove the test "a codemode call's card closes when its script ends" and what only it used: `CardOptions`, the `"wait"` answer and the returned `emit`. The second parameter of `call` becomes `parentToolCallId?: string`, and `call` puts it on the event when given. In the test "each bad call is blocked with its reason", add after the worker header case: a lead call with the effort `high` and the parent `script-1`, with the reason `/call create_child_thread directly, not from codemode/`. Before the fix this call is allowed after a card, so the test fails.
+- [x] R2.3 Run `node --test plugins/lifecycle/test/lifecycle-helper-settings.test.ts`. Commit the fix together with the edits of `specs/task-workers/spec.md`, `design.md` and `tasks.md`, and push.

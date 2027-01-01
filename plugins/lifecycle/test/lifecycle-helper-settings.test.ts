@@ -12,13 +12,12 @@ const OPUS_REF = { provider: "claude-bridge", modelId: "claude-opus-5-5" };
 const TASK = "Look into the flaky test";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
-type CardOptions = { decisionType?: string; signal?: AbortSignal };
 type Blocked = { block?: boolean; reason?: string } | undefined;
 
 interface Opts {
   role?: "lead" | "implementer";
   hasUI?: boolean;
-  answers?: (boolean | "wait")[];
+  answers?: boolean[];
   decides?: boolean;
 }
 
@@ -39,7 +38,7 @@ function project(): string {
 
 async function thread(root: string, opts: Opts = {}) {
   const handlers = new Map<string, Handler[]>();
-  const cards: { title: string; message: string; options: CardOptions }[] = [];
+  const cards: { title: string; message: string; options: { decisionType?: string } }[] = [];
   const approvals: unknown[] = [];
   const messages: { customType?: string; details?: Record<string, unknown> }[] = [];
   const entries = [
@@ -91,13 +90,9 @@ async function thread(root: string, opts: Opts = {}) {
     ui: {
       setStatus: () => {},
       select: async () => undefined,
-      confirm: async (title: string, message: string, options: CardOptions) => {
+      confirm: async (title: string, message: string, options: { decisionType?: string }) => {
         cards.push({ title, message, options });
-        const answer = opts.answers?.shift() ?? true;
-        if (answer !== "wait") return answer;
-        return new Promise<boolean>((done) =>
-          options.signal!.addEventListener("abort", () => done(false), { once: true }),
-        );
+        return opts.answers?.shift() ?? true;
       },
     },
   };
@@ -113,11 +108,12 @@ async function thread(root: string, opts: Opts = {}) {
     cards,
     approvals,
     messages,
-    emit,
-    async call(input: Record<string, unknown>, toolCallId = `call-${++calls}`) {
+    async call(input: Record<string, unknown>, parentToolCallId?: string) {
+      const toolCallId = `call-${++calls}`;
       const result = (await emit("tool_call", {
         toolName: "create_child_thread",
         toolCallId,
+        ...(parentToolCallId ? { parentToolCallId } : {}),
         input: { prompt: TASK, ...input },
       })) as Blocked;
       return { toolCallId, result };
@@ -207,11 +203,12 @@ test("each bad call is blocked with its reason", async () => {
     [lead, { model: "nope/missing" }, /`nope\/missing` is not known/],
     [lead, { model: "signedout/model" }, /`signedout\/model` has no sign-in/],
     [lead, { prompt: brief, effort: "low" }, /takes its model and effort from its role/],
+    [lead, { effort: "high" }, /call create_child_thread directly, not from codemode/, "script-1"],
     [implementer, { effort: "high" }, /Only the task lead/],
     [noUi, { effort: "high" }, /no UI is available/],
   ] as const;
-  for (const [caller, input, reason] of cases) {
-    const { result } = await caller.call(input);
+  for (const [caller, input, reason, parent] of cases) {
+    const { result } = await caller.call(input, parent);
     assert.equal(result?.block, true);
     assert.match(result!.reason!, reason);
     assert.match(result!.reason!, /No thread was created/);
@@ -228,17 +225,4 @@ test("the card's text holds the whole prompt", async () => {
   const prompt = `${TASK}\nInspect the release runner.`;
   await lead.call({ prompt, effort: "high" });
   assert.ok(lead.cards[0]!.message.endsWith(`Task: ${prompt}`));
-});
-
-test("a codemode call's card closes when its script ends", { timeout: 20_000 }, async () => {
-  const lead = await thread(project(), { answers: ["wait"] });
-  const pending = lead.call({ effort: "high" }, "script-1/1");
-  while (lead.cards.length === 0) await new Promise((done) => setTimeout(done, 5));
-  const { signal } = lead.cards[0]!.options;
-  await lead.emit("tool_execution_end", { toolCallId: "script-10" });
-  assert.equal(signal?.aborted, false);
-  await lead.emit("tool_execution_end", { toolCallId: "script-1" });
-  assert.equal(signal.aborted, true);
-  assert.equal((await pending).result?.block, true);
-  assert.deepEqual(lead.approvals, []);
 });

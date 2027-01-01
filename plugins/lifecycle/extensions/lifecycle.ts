@@ -325,8 +325,6 @@ function lifecycle(
   let firstRunDone = false;
   /** The lead's decisions on helper settings, posted once the helper exists, by tool call id. */
   const helperDecisions = new Map<string, () => void>();
-  /** Aborts the card of a helper call, by tool call id. */
-  const helperCards = new Map<string, AbortController>();
   /** The last setup failure the user has not recovered from or opted out of. */
   let setupFailure: SetupResult | undefined;
 
@@ -1485,7 +1483,7 @@ function lifecycle(
 
   /** Returns why the helper may not start on these settings; else tells the app they are approved. */
   async function approveHelperSettings(
-    event: { toolCallId: string; input: unknown },
+    event: { toolCallId: string; parentToolCallId?: string; input: unknown },
     ctx: ExtensionContext,
     workerBrief: boolean,
     prompt: string,
@@ -1495,6 +1493,9 @@ function lifecycle(
       return "Only the task lead can set a model or an effort for a helper.";
     if (workerBrief)
       return "A worker takes its model and effort from its role. Leave both out for a prompt with a Role: header.";
+    // A hook cannot see when another tool stops its call, so a card could outlive the call.
+    if (event.parentToolCallId !== undefined)
+      return "To set a model or an effort, call create_child_thread directly, not from codemode or another tool.";
     const level = knownEffort(effort as string | undefined);
     if (effort !== undefined && !level)
       return `\`${String(effort)}\` is not an effort. Use one of: ${EFFORTS.join(", ")}.`;
@@ -1505,8 +1506,6 @@ function lifecycle(
       if ("error" in checked) return checked.error;
       ref = checked.ref;
     }
-    const card = new AbortController();
-    helperCards.set(event.toolCallId, card);
     const lead = await decider(ctx);
     const verdict = lead.decide("worker_model", leadInput(event.input));
     if ("refusal" in verdict) return verdict.refusal;
@@ -1523,7 +1522,6 @@ function lifecycle(
     } else {
       if (!ctx.hasUI)
         return "The user must confirm a helper's model or effort on a card, and no UI is available.";
-      const signal = ctx.signal ? AbortSignal.any([ctx.signal, card.signal]) : card.signal;
       const approved = await ctx.ui.confirm(
         title,
         [
@@ -1531,9 +1529,9 @@ function lifecycle(
           `Effort: ${level ?? "your default"}`,
           `Task: ${prompt.trim()}`,
         ].join("\n"),
-        { signal, decisionType: "worker_model" } as ExtensionUIDialogOptions,
+        { signal: ctx.signal, decisionType: "worker_model" } as ExtensionUIDialogOptions,
       );
-      if (!approved || signal.aborted) return "The user declined.";
+      if (!approved || ctx.signal?.aborted) return "The user declined.";
     }
     pi.events.emit("pi-gui:helper-settings", {
       sessionId: ctx.sessionManager.getSessionId(),
@@ -1593,9 +1591,6 @@ function lifecycle(
   pi.on("tool_execution_end", (event) => {
     reserved.delete(event.toolCallId);
     helperDecisions.delete(event.toolCallId);
-    helperCards.delete(event.toolCallId);
-    // A codemode script that ended can no longer run its calls, so their cards close with it.
-    for (const [id, card] of helperCards) if (id.startsWith(`${event.toolCallId}/`)) card.abort();
   });
 
   type ProgressUpdate = (update: {
