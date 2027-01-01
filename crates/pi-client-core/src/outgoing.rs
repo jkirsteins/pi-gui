@@ -388,6 +388,16 @@ impl Outgoing {
         self.waiting.iter().find(|w| w.id == id)
     }
 
+    /// The texts of the sends of `thread` the host has not answered.
+    #[must_use]
+    pub fn pending_texts(&self, thread: &str) -> Vec<String> {
+        self.pending
+            .iter()
+            .filter(|p| p.thread == thread)
+            .map(|p| p.text.clone())
+            .collect()
+    }
+
     /// The ids of the messages that may go now: the oldest of each thread, when no other message
     /// of that thread is on its way.
     #[must_use]
