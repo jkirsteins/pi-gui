@@ -934,6 +934,52 @@ impl ClientCore {
         self.client.hidden_attachment_ids().to_vec()
     }
 
+    /// Files were dropped or pasted into a thread's composer: they show before main has them.
+    #[wasm_bindgen(js_name = attachmentAddBegin)]
+    pub fn attachment_add_begin(&mut self, workspace_id: &str, session_id: &str, ids: Vec<String>) {
+        self.client
+            .attachment_add_begin(workspace_id, session_id, ids);
+    }
+
+    /// Main took the add of these ids, or refused it.
+    #[wasm_bindgen(js_name = attachmentAddSettled)]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes arrays by value"
+    )]
+    pub fn attachment_add_settled(&mut self, ids: Vec<String>) {
+        self.client.attachment_add_settled(&ids);
+    }
+
+    /// The ids of a thread's files on their way that main's `listed` ones do not have.
+    #[wasm_bindgen(js_name = attachmentsAdding)]
+    #[must_use]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes arrays by value"
+    )]
+    pub fn attachments_adding(
+        &self,
+        workspace_id: &str,
+        session_id: &str,
+        listed: Vec<String>,
+    ) -> Vec<String> {
+        self.client
+            .attachments_adding(workspace_id, session_id, &listed)
+    }
+
+    /// The user removed an attachment: it leaves the composer at once.
+    #[wasm_bindgen(js_name = attachmentRemoveBegin)]
+    pub fn attachment_remove_begin(&mut self, attachment_id: &str) {
+        self.client.attachment_remove_begin(attachment_id);
+    }
+
+    /// Main answered the removal; where it failed, the attachment shows again.
+    #[wasm_bindgen(js_name = attachmentRemoveSettled)]
+    pub fn attachment_remove_settled(&mut self, attachment_id: &str) {
+        self.client.attachment_remove_settled(attachment_id);
+    }
+
     /// The user pressed Stop; the id of the stop to send, or undefined when it must not be sent.
     #[wasm_bindgen(js_name = stopBegin)]
     pub fn stop_begin(

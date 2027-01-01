@@ -1016,3 +1016,30 @@ fn a_send_that_settles_after_a_thread_switch_leaves_the_shown_composer_alone() {
         "nothing of e is saved as a's draft"
     );
 }
+
+#[test]
+fn attachments_show_until_the_host_lists_or_refuses_them() {
+    let mut client = DesktopClient::<Vec<String>, String>::new();
+    let ids = |of: &[&str]| of.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+    client.attachment_add_begin(WORKSPACE, "a", ids(&["one"]));
+    client.attachment_add_begin(WORKSPACE, "a", ids(&["two"]));
+    assert_eq!(
+        client.attachments_adding(WORKSPACE, "a", &[]),
+        ids(&["one", "two"])
+    );
+    assert!(client.attachments_adding(WORKSPACE, "b", &[]).is_empty());
+    assert_eq!(
+        client.attachments_adding(WORKSPACE, "a", &ids(&["one"])),
+        ids(&["two"])
+    );
+    client.attachment_add_settled(&ids(&["two"]));
+    assert_eq!(
+        client.attachments_adding(WORKSPACE, "a", &[]),
+        ids(&["one"])
+    );
+
+    client.attachment_remove_begin("one");
+    assert_eq!(client.hidden_attachment_ids(), ids(&["one"]));
+    client.attachment_remove_settled("one");
+    assert!(client.hidden_attachment_ids().is_empty());
+}

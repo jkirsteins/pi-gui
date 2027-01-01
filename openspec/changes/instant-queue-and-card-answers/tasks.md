@@ -26,7 +26,7 @@
 
 ## 4. The window
 
-- [ ] 4.1 `crates/pi-client-wasm`: give the rows, the cards to show, and the begin and end of queue changes, card answers and attachment changes.
+- [x] 4.1 `crates/pi-client-wasm`: give the rows, the cards to show, and the begin and end of queue changes, card answers and attachment changes.
 - [ ] 4.2 `use-session-composer.tsx`: call them. Remove the early return while a card answer is pending. The calls to main stay in the `run` of an action.
 - [ ] 4.3 `timeline-item.tsx` and `use-timeline-rows.ts`: the queued row with its mark, actions and error. Keep the test id `queued-composer-message`.
 - [ ] 4.4 `queued-composer-messages.tsx`: only the edit bar stays. Remove the list and its styles.

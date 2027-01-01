@@ -262,6 +262,11 @@ impl From<FlushStep> for Flush {
     }
 }
 
+/// The owner of the hidden attachment `id` while its removal is on its way.
+fn removal(id: &str) -> String {
+    format!("remove:{id}")
+}
+
 fn key(workspace: &str, session: &str) -> String {
     format!("{workspace}:{session}")
 }
@@ -299,6 +304,9 @@ pub struct DesktopClient<C, V> {
     edit_row: Option<(String, Queued)>,
     next_change: u32,
     card_answers: CardAnswers,
+    /// The files dropped or pasted into a composer that the host does not have yet: the thread
+    /// and the ids of each add.
+    adding: Vec<(String, Vec<String>)>,
     composer: Composer,
     viewport: Viewport,
     next_send: u32,
@@ -328,6 +336,7 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             edit_row: None,
             next_change: 0,
             card_answers: CardAnswers::default(),
+            adding: Vec::new(),
             commands: HashMap::new(),
             retries: Vec::new(),
             composer: Composer::default(),
@@ -1169,6 +1178,46 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
     #[must_use]
     pub fn hidden_attachment_ids(&self) -> &[String] {
         self.outgoing.hidden()
+    }
+
+    /// Files were dropped or pasted into a thread's composer: they show before the host has them.
+    pub fn attachment_add_begin(&mut self, workspace: &str, session: &str, ids: Vec<String>) {
+        self.adding.push((key(workspace, session), ids));
+    }
+
+    /// The host took the add of `ids`, or refused it.
+    pub fn attachment_add_settled(&mut self, ids: &[String]) {
+        self.adding
+            .retain(|(_, pending)| !pending.iter().any(|id| ids.contains(id)));
+    }
+
+    /// The ids of a thread's files on their way that are not among the host's `listed` ones. Send
+    /// waits while there is one.
+    #[must_use]
+    pub fn attachments_adding(
+        &self,
+        workspace: &str,
+        session: &str,
+        listed: &[String],
+    ) -> Vec<String> {
+        let thread = key(workspace, session);
+        self.adding
+            .iter()
+            .filter(|(t, _)| *t == thread)
+            .flat_map(|(_, ids)| ids)
+            .filter(|id| !listed.contains(id))
+            .cloned()
+            .collect()
+    }
+
+    /// The user removed an attachment: it leaves the composer at once.
+    pub fn attachment_remove_begin(&mut self, id: &str) {
+        self.outgoing.hide(&removal(id), vec![id.to_owned()]);
+    }
+
+    /// The host answered the removal. Where it failed, the attachment shows again at its place.
+    pub fn attachment_remove_settled(&mut self, id: &str) {
+        self.outgoing.unhide(&removal(id));
     }
 
     /// The composer shows this thread: an error of the window itself goes away. True when there was one.
