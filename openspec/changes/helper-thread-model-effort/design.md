@@ -16,12 +16,12 @@ Order of steps in the hook for `create_child_thread`:
 4. Refuse a worker header. This comes before `reserved.set`, so a refused call reserves no role.
 5. Check the effort against `EFFORTS`, then the model as `switchWorkerModel` does: `parseModelRef`, `modelRegistry.find`, `hasConfiguredAuth`.
 6. `decider(ctx)` and `lead.decide("worker_model", ...)`. Refuse a missing or incomplete decision.
-7. On Ask me: refuse with no UI, else show one `ctx.ui.confirm` with `decisionType: "worker_model"` and `signal: ctx.signal`.
+7. On Ask me: refuse with no UI, else show one `ctx.ui.confirm` with `decisionType: "worker_model"` and a signal that aborts on `ctx.signal`, or when the codemode script that made the call ends.
 8. Send the approval (decision 2).
 
 Steps 3 to 5 have no `await`. The path of a worker brief has no new `await` before its reservation, so the rule for parallel calls holds.
 
-Card title: `Start a helper on <model> at effort <effort>?`, `Start a helper on <model>?` or `Start a helper at effort <effort>?`. Card text: `Model:` and `Effort:`, each with the value or `your default`, and `Task:` with the first line of the prompt.
+Card title: `Start a helper on <model> at effort <effort>?`, `Start a helper on <model>?` or `Start a helper at effort <effort>?`. Card text: `Model:` and `Effort:`, each with the value or `your default`, and `Task:` with the whole prompt. The driver gives a saved answer to the next card with the same text, so the card must hold all that the user approves.
 
 Every refusal ends with "No thread was created."
 
@@ -29,7 +29,7 @@ Rejected: a card in the tool's own `execute`. The app does not know the thread's
 
 ### 2. The app uses the settings only with the plugin's approval
 
-After a yes, the plugin emits `pi-gui:helper-settings` on `pi.events` with `sessionId`, `toolCallId` and `settings` (`model` as provider and model id, `effort`). The orchestration runtime keeps it by tool call id, for its own session only. `execute` takes and removes the entry.
+After a yes, the plugin emits `pi-gui:helper-settings` on `pi.events` with `sessionId`, `toolCallId` and `settings` (`model` as provider and model id, `effort`). The orchestration runtime keeps it by tool call id, for its own session only. `execute` takes and removes the entry. `tool_execution_end` removes it too, because a call stopped before it runs never reaches `execute`.
 
 When a call has `model` or `effort` and no approval, `execute` throws: "Only a task lead sets a model or an effort, and only for a helper in a task worktree. No thread was created." This one rule covers a thread outside a task worktree and an app with the lifecycle plugin off. The parameters stay visible there, and they never do nothing in silence.
 

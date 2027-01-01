@@ -678,6 +678,10 @@ export function createOrchestrationRuntimeExtension(
         return;
       helperSettings.set(data.toolCallId, data.settings as HelperSettings);
     });
+    // A call stopped before it runs never takes its approval, and a later call may reuse its id.
+    pi.on("tool_execution_end", (event) => {
+      helperSettings.delete(event.toolCallId);
+    });
     pi.events.on(decisionPolicyEvent, (data) => {
       const ctx = ownContext(data);
       if (!ctx || !isRecord(data) || typeof data.reply !== "function") return;

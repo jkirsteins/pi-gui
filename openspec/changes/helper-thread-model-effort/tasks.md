@@ -62,3 +62,20 @@ Write each test first and see it fail. Commit and push after each scenario that 
 
 - The lead's instructions cover helper settings: `node --test plugins/lifecycle/test/prompts.test.ts`
   (about 5 s)
+
+## Review fix round 1
+
+All four findings are accepted. No scenario and no check command changes. The full diff of R1.1 to R1.4, already formatted, is `fix-round-1.patch` in the task's scratch folder. Apply it with `git apply`. The text below says what it holds.
+
+- [x] R1.1 (rules 1 and 2) Drop an approval when its tool call ends. In `createOrchestrationRuntimeExtension` in `apps/desktop/electron/orchestration/orchestration-runtime.ts`, right after the `helperSettingsEvent` listener, add `pi.on("tool_execution_end", (event) => { helperSettings.delete(event.toolCallId); });`. Comment: a call stopped before it runs never takes its approval, and a later call may reuse its id. pi sends this event for every call, also a stopped one.
+  - Test: "an approval does not outlive its tool call" in `apps/desktop/tests/unit/helper-settings-tool.spec.ts`. It approves call `a` with `high` and runs it. Then it approves `a` again, sends `tool_execution_end` for `a`, and runs `a` with only a prompt. The second child must have no settings. Before the fix it gets `high`.
+- [ ] R1.2 (rule 2) Close a helper card when the codemode script that asked for it ends. A `tool_call` hook cannot reach the nested call's signal: pi gives the signal to `beforeToolCall`, and `_beforeToolCall` does not pass it on. But a nested call's id is `<parent id>/<n>`, and pi sends `tool_execution_end` for the parent when the script ends or times out. In `plugins/lifecycle/extensions/lifecycle.ts`:
+  - Next to `helperDecisions`, add `const helperCards = new Map<string, AbortController>();`.
+  - In `approveHelperSettings`, right before `await decider(ctx)`, make `const card = new AbortController()` and store it under `event.toolCallId`.
+  - Before `ctx.ui.confirm`, set `const signal = ctx.signal ? AbortSignal.any([ctx.signal, card.signal]) : card.signal`. Pass `signal` to the card, and test `signal.aborted` after it.
+  - In the `tool_execution_end` handler, delete the entry of `event.toolCallId`. Then abort every entry whose id starts with `${event.toolCallId}/`.
+  - Test: "a codemode call's card closes when its script ends" in `plugins/lifecycle/test/lifecycle-helper-settings.test.ts`. The fake `confirm` gets the answer `"wait"`, which waits for the abort. The call id is `script-1/1`. The end of `script-10` must not abort the card. The end of `script-1` must abort it, block the call and give no approval. Before the fix the card has no signal that aborts.
+- [ ] R1.3 (rule 3) Check the approval on Lead decides. In the test "on Lead decides the lead's decision replaces the card" in the same file, after `assert.equal(good.result, undefined)`, assert that `lead.approvals` is exactly one approval with session `s`, the id of the good call, the model and the effort `high`. No product code changes. With the reviewer's `drop-lead-approval.mjs` loaded, this test now fails.
+- [ ] R1.4 (rules 1 and 2) Put the whole prompt on the card. In `approveHelperSettings`, change the last card line to `Task: ${prompt.trim()}`. A saved answer then fits only a card for the same prompt, model and effort.
+  - Test: "the card's text holds the whole prompt" in the same file. The prompt has two lines, and the card text must end with both. Before the fix it ends with the first.
+- [ ] R1.5 Run the two test files with their commands from `## Scenario checks`. Commit the fixes together with the edits of `design.md` and `tasks.md`, and push.
