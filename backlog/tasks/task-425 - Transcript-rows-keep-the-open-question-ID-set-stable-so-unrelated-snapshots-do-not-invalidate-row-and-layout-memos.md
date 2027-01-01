@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T15:18:01Z'
+updated_date: '2027-01-01T02:54:06Z'
 labels: []
 dependencies: []
 parent_task_id: TASK-473
@@ -28,3 +29,9 @@ Related tasks: TASK-417.
 <!-- AC:BEGIN -->
 - [ ] #1 A snapshot revision that leaves the open question IDs and the selected transcript unchanged keeps the same open-ID set and does not recompute the transcript rows or layout
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2027-01-01: closed without a change (user decision). The repeated calculation is still in the code, but it costs little: running the app's row and layout code in Node on made-up transcripts took a median of 0.08 ms at 200 rows, 0.37 ms at 1,000, 2.0 ms at 5,000 and 8.8 ms at 20,000, per state push. Pushes reach the window about 20 times a second at most while threads stream, and the visible rows are not re-rendered by it. Not measured: the app window itself, or how many rows real threads have. Reopen when a profile shows this calculation as a visible part of a lag, for example in a thread with 5,000 rows or more.
+<!-- SECTION:NOTES:END -->
