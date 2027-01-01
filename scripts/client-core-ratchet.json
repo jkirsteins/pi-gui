@@ -257,7 +257,7 @@
       "state": 0
     },
     "apps/desktop/src/features/conversation/composer-panel.tsx": {
-      "decisions": 46,
+      "decisions": 45,
       "state": 0
     },
     "apps/desktop/src/features/conversation/composer-surface.tsx": {
@@ -305,7 +305,7 @@
       "state": 1
     },
     "apps/desktop/src/features/conversation/hooks/use-session-composer.tsx": {
-      "decisions": 110,
+      "decisions": 101,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
