@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2027-01-01T19:25:54Z'
+updated_date: '2027-01-01T19:33:45Z'
 labels:
   - server
   - remote
@@ -45,9 +46,9 @@ Proposal, not confirmed by the user:
 - Most settings add no new risk, because a paired phone can already run code on the host through a prompt. Three kinds do: adding or removing devices, entering secrets, and later registering executors (TASK-584.7). The phone asks for Face ID or the passcode before those, and a saved secret is never shown in full (as in TASK-563.9).
 - Not proposed: settings changed only by asking an agent in a thread. It cannot cover sign-ins, because it needs a model first.
 
-Decisions for the user:
-- Which changes ask for Face ID or the passcode.
-- Whether the proof TASK-563.8 waits for this task. It is not among that task's dependencies now.
+Decided by the user on 2027-01-01 (the answer "Agree" to both points as proposed):
+- Changes to devices and to secrets ask for Face ID or the passcode, and so does registering an executor once executors exist (TASK-584.7).
+- The proof TASK-563.8 does not wait for this task. The proof needs only the setup finished on the phone.
 
 Read the confirmed decisions in epic TASK-563 before starting. Decision 3 there says that only installing the server and pairing the phone need the terminal.
 
