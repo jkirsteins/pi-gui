@@ -1551,7 +1551,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
 
 ### S5. `sub-thread-cards`
 
-- [ ] S5.1 (G9) Other cards and text prompts still mark the entry point. The old name said that only its own card does.
+- [x] S5.1 (G9) Other cards and text prompts still mark the entry point. The old name said that only its own card does.
 
   Replace the requirement "The entry point waits for the user only while its own card is open" with:
 

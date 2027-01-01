@@ -176,13 +176,13 @@ The entry point SHALL hold one question record of the agent's card, open until t
 - **WHEN** the user picks an option on the agent's card
 - **THEN** the entry point's record shows the label the user picked, and the sub-thread's record shows the answer that was sent
 
-### Requirement: The entry point waits for the user only while its own card is open
+### Requirement: A card sent only to the agent does not mark the entry point as waiting
 
 The entry point's sidebar row SHALL show waiting while the agent's card is open. A sub-thread's choice or confirmation that was only sent to the agent SHALL NOT mark it.
 
 #### Scenario: The user answers on the sub-thread instead
 
-- **WHEN** the user answers the sub-thread's own card while the agent's card is open
+- **WHEN** the user answers the sub-thread's own card while the agent's card about it is open, and nothing else in the entry point or under it waits for the user
 - **THEN** the agent's card closes and the entry point's row does not show waiting
 
 ### Requirement: An "Ask me" exception needs a reason
