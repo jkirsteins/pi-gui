@@ -2,8 +2,8 @@ Write each test first and see it fail. Commit and push after each scenario that 
 
 ## 1. Driver
 
-- [ ] 1.1 Write `packages/pi-sdk-driver/test/late-provider-effort.test.mts`. Use the helpers of `session-extension-provider-scope.test.mts` as the pattern, with `reasoning: true` and the provider registered in `session_start`.
-- [ ] 1.2 In `createSession` in `session-supervisor.ts`, set the effort again after the late model (design decision 4).
+- [x] 1.1 Write `packages/pi-sdk-driver/test/late-provider-effort.test.mts`. Use the helpers of `session-extension-provider-scope.test.mts` as the pattern, with `reasoning: true` and the provider registered in `session_start`.
+- [x] 1.2 In `createSession` in `session-supervisor.ts`, set the effort again after the late model (design decision 4).
 
 ## 2. App
 
