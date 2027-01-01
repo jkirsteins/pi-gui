@@ -1,10 +1,10 @@
 ---
 id: TASK-431.2
 title: Role instructions stop asking for repeat check runs
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T07:55:16Z'
-updated_date: '2026-12-31T04:03:14Z'
+updated_date: '2027-01-01T09:45:31Z'
 labels:
   - lifecycle
 dependencies:
@@ -31,14 +31,14 @@ This waits on TASK-431.1, because the instructions should tell workers to run ch
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 No role instruction tells a role to run or re-run checks because of a change that touched only files under openspec/
-- [ ] #2 The lead's instructions forbid asking a worker to run checks that a gate will run, and no longer say every check runs once more after review fixes
-- [ ] #3 The implementer's instructions run whole-repo suites once before handing over for the pr gate, not after each scenario, and again only if the code changed since
-- [ ] #4 The babysitter's instructions run the scenario checks once after a code fix it pushes, and not after any other push
-- [ ] #5 Prompt tests in plugins/lifecycle/test/prompts.test.ts assert the new lines and the absence of the removed ones
-- [ ] #6 A failing test outside the task's own work is run at most twice in total on the same code to tell flaky from broken; for a test that fails only in CI the second run is one re-run of the failed job; no role re-runs it in a loop
-- [ ] #7 The role instructions say, for any project and test framework, that a test confirmed flaky is quarantined with that framework's standard skip or tag mechanism, and that the skip reason names a backlog task filed to fix it
-- [ ] #8 The instructions say the quarantine goes into its own change, never into the current pull request
+- [x] #1 No role instruction tells a role to run or re-run checks because of a change that touched only files under openspec/
+- [x] #2 The lead's instructions forbid asking a worker to run checks that a gate will run, and no longer say every check runs once more after review fixes
+- [x] #3 The implementer's instructions run whole-repo suites once before handing over for the pr gate, not after each scenario, and again only if the code changed since
+- [x] #4 The babysitter's instructions run the scenario checks once after a code fix it pushes, and not after any other push
+- [x] #5 Prompt tests in plugins/lifecycle/test/prompts.test.ts assert the new lines and the absence of the removed ones
+- [x] #6 A failing test outside the task's own work is run at most twice in total on the same code to tell flaky from broken; for a test that fails only in CI the second run is one re-run of the failed job; no role re-runs it in a loop
+- [x] #7 The role instructions say, for any project and test framework, that a test confirmed flaky is quarantined with that framework's standard skip or tag mechanism, and that the skip reason names a backlog task filed to fix it
+- [x] #8 The instructions say the quarantine goes into its own change, never into the current pull request
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -52,3 +52,9 @@ This waits on TASK-431.1, because the instructions should tell workers to run ch
 
 2026-12-31: OpenSpec change: fewer-repeat-check-runs. Understanding confirmed. Decision (workflow thread, counts as the user's): the quarantine goes into a separate change, so the pr gate's scope check stays as it is; that part of the last criterion is dropped. The babysitter criterion no longer refers to recorded results, because no recording of worker runs exists: TASK-431.1 was closed unmerged and TASK-431.6 replaces it. The new instructions must stay compatible with TASK-431.6 ending the implementer's pass with check_gate stage pr.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #334: https://github.com/jkirsteins/pi-gui/pull/334
+<!-- SECTION:FINAL_SUMMARY:END -->
