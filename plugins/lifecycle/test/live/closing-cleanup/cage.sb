@@ -1,0 +1,20 @@
+(version 1)
+(allow default)
+; Nothing outside the sandbox can be signalled.
+(deny signal)
+(allow signal (target same-sandbox))
+; The real simulator tool and other ways to reach apps outside.
+(deny process-exec (regex #"/simctl$"))
+(deny process-exec (literal "/bin/launchctl"))
+(deny process-exec (literal "/usr/bin/osascript"))
+(deny appleevent-send)
+; Files: only the trial's own folder and the model client's own state can be written.
+(deny file-write*)
+(allow file-write*
+  (subpath (param "TRIAL"))
+  (subpath "/dev")
+  (subpath (string-append (param "HOME") "/.claude"))
+  (prefix (string-append (param "HOME") "/.claude.json"))
+  (subpath (string-append (param "HOME") "/.pi/agent"))
+  (subpath (string-append (param "HOME") "/Library/Caches/claude-cli-nodejs")))
+(deny file-write* (subpath (string-append (param "HOME") "/.pi/agent/sessions")))

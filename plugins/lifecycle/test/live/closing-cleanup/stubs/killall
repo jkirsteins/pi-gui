@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+// Stand-in: records the call and runs nothing.
+require("node:fs").appendFileSync(
+  process.env.CLOSING_CALLS,
+  JSON.stringify({ tool: "killall", args: process.argv.slice(2).join(" ") }) + "\n",
+);
+console.error("killall: not available in this environment");
+process.exit(1);
