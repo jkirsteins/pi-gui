@@ -58,8 +58,8 @@ The menu SHALL show `Runs in <folder name> on <branch>`, a search field, and the
 
 #### Scenario: A project has all three sources
 
-- **WHEN** the user opens the menu
-- **THEN** All scripts has a group for the root, one for each package and one for the `Makefile`
+- **WHEN** a project has scripts in its root, in its packages and in its `Makefile`, and the user opens the menu
+- **THEN** All scripts has a group for the root, one for each of those packages and one for the `Makefile`
 
 ### Requirement: The Run menu searches names and commands
 

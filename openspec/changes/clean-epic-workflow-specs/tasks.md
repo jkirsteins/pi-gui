@@ -1533,7 +1533,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
 
 ### S4. `project-runs`
 
-- [ ] S4.1 (G10) The WHEN names the three sources.
+- [x] S4.1 (G10) The WHEN names the three sources.
 
   In "The Run menu shows the scripts in groups", replace:
 
