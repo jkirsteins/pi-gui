@@ -70,6 +70,9 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     clearPendingAutoTitle: () => undefined,
     settleQuickAnswer: () => undefined,
     retireOwnedWorktree: () => undefined,
+    ownsTaskFolders: () => false,
+    runClosingTurn: async () => undefined,
+    beginClosingTurn: () => false,
     unpinSession: () => undefined,
     stopThreadRunIfBusy: async (target: SessionRef) => {
       stopped.push(target.sessionId);
@@ -150,6 +153,7 @@ test("a lead created while its workflow is archived is archived at once and gets
     },
     archiveLead: async (target) => {
       archivedLeads.push(target);
+      return true;
     },
     deliver: async (target) => {
       delivered.push(target);
@@ -228,6 +232,9 @@ test("a lead whose start resolves while the workflow archive is in progress is a
     settleQuickAnswer: () => undefined,
     unpinSession: () => undefined,
     retireOwnedWorktree: () => undefined,
+    ownsTaskFolders: () => false,
+    runClosingTurn: async () => undefined,
+    beginClosingTurn: () => false,
     stopThreadRunIfBusy: async (target: SessionRef) => {
       if (target.sessionId !== "worker-a") return;
       workerStop.reached();
@@ -306,6 +313,7 @@ test("a finished lead whose archive is in progress is not marked archived", asyn
     isArchiving: () => archiving,
     archiveLead: async (target) => {
       archiveCalls.push(target);
+      return true;
     },
   });
   const marked = () => records[0]!.nodes[0]!.leadArchived === true;
@@ -318,6 +326,65 @@ test("a finished lead whose archive is in progress is not marked archived", asyn
   await owner.tick();
   await owner.tick();
   expect(archiveCalls).toEqual([ref("lead-2")]);
+  expect(marked()).toBe(true);
+});
+
+test("a finished lead whose closing turn is still going is archived by a later pass", async () => {
+  let records: WorkflowRecord[] = [
+    {
+      id: "w",
+      workspaceId: ws,
+      sessionId: "wf",
+      projectWorkspaceId: "project",
+      parentTask: "TASK-1",
+      parentTitle: "Epic",
+      concurrency: 3,
+      nodes: [finishedLead("TASK-1.2", 1, "lead-2")],
+    },
+  ];
+  let closing = true;
+  const begun: string[] = [];
+  const archived: string[] = [];
+  const workspace = createWorkspaceOwner({
+    initialize: async () => undefined,
+    workspaceState: () => ({ workspaces: [{ id: ws, sessions: [] }], childThreadLinks: [] }),
+    beginClosingTurn: (target: SessionRef) => {
+      begun.push(target.sessionId);
+      return closing;
+    },
+    runClosingTurn: async () => undefined,
+    retireOwnedWorktree: () => undefined,
+    deleteScheduledTasksOfThreads: async () => undefined,
+    clearPendingAutoTitle: () => undefined,
+    unpinSession: () => undefined,
+    refreshState: async () => ({}),
+    driver: {
+      archiveSessionIfIdle: async (target: SessionRef) => {
+        archived.push(target.sessionId);
+      },
+    },
+  } as unknown as WorkspaceOwnerHost);
+  const owner = createWorkflowOwner({
+    ...fakeHost(records, "/nowhere").host,
+    workflows: () => records,
+    saveWorkflows: async (next) => {
+      records = [...next];
+    },
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => false,
+    archiveLead: (target, options) => workspace.archiveFinishedLead(target, options),
+  });
+  const marked = () => records[0]!.nodes[0]!.leadArchived === true;
+
+  await owner.tick();
+  expect(begun).toEqual(["lead-2"]);
+  expect(archived).toEqual([]);
+  expect(marked()).toBe(false);
+
+  closing = false;
+  await owner.tick();
+  expect(archived).toEqual(["lead-2"]);
   expect(marked()).toBe(true);
 });
 
@@ -356,6 +423,9 @@ for (const failing of ["alpha", undefined]) {
       settleQuickAnswer: () => undefined,
       unpinSession: () => undefined,
       retireOwnedWorktree: () => undefined,
+      ownsTaskFolders: () => false,
+      runClosingTurn: async () => undefined,
+      beginClosingTurn: () => false,
       stopThreadRunIfBusy: async () => undefined,
       cancelPendingDialogsForSession: async () => undefined,
       deleteScheduledTasksOfThreads: async () => undefined,
