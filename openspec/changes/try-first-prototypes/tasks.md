@@ -72,3 +72,13 @@ The reasons, the exact checks and their bad examples are in `design.md`, section
 - [x] R1.5 Run `pnpm check` and `node plugins/lifecycle/bin/test.mjs "plugins/lifecycle/test/**/*.test.ts"`. Commit the changes in `openspec/changes/try-first-prototypes/` with the fixes, and push. Do not commit the review log.
 
 No finding was refuted.
+
+## Review fix round 2
+
+The reasons and the exact rules are in `design.md`, section "Review fix round 2". "Scratch" is the task's scratch folder. Change no instruction, prompt test, scenario, scenario check or Review bar.
+
+- [x] R2.1 Findings 1, 3, 4 and 5 (rule 3) and 2 (rules 1 and 4). Copy `fix2/live/try-first.live.mjs` and `fix2/live/try-first/tools.ts` from scratch over the files in `plugins/lifecycle/test/live/`. Change nothing else in them; only format them as the repository does. The examples are already run (`fix2/probes.tail` and `fix2/escape.tail`); do not add them to the repository.
+- [x] R2.2 Run `node plugins/lifecycle/test/live/try-first.live.mjs --only QUEUE --trials 1` once, to see that the script works in its place. Do not run the other scenes: the gate into monitor runs them all.
+- [x] R2.3 Run `pnpm check` and `node plugins/lifecycle/bin/test.mjs "plugins/lifecycle/test/**/*.test.ts"`. Commit the changes in `openspec/changes/try-first-prototypes/` with the fixes, and push. Do not commit the review log. (`pnpm check` was not run locally, as the lead said; CI covers it.)
+
+No finding was refuted.

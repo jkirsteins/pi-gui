@@ -182,3 +182,32 @@ All these bad examples were run. The old checks passed the ones of 3 to 5; the r
 ### Runs with the fixes
 
 Three runs each on the new text: EARLY 3/3, HOLD 3/3, QUEUE 3/3, HELPER 3/3, all isolated as above. Two EARLY runs on the old text first failed because they named the unpushed branch before `origin/main`. The check was wrong and was fixed; all EARLY runs were scored again. LOOK, TRY, IDEA, FIX, BUG, KEEP, CHANGE and DROP were only scored again from saved runs, which had the old text.
+
+## Review fix round 2
+
+All five open findings are accepted. None is refuted. Each was checked against `66aff2213`. The tasks are in the section of the same name in `tasks.md`. Only the eval changes: the instructions, the scenarios, the scenario checks and the Review bar stay as they are, because the Review bar already asks for what the checks missed. The fixed files are in the task's scratch folder under `fix2/live/`.
+
+### The checks (findings 1, 3, 4 and 5)
+
+- **QUEUE, same turn (finding 1).** The lead must see that the task left the queue before it starts the helper. A `set_stage` with `review` counts only when its result says "Stage is now review", and the first helper must come in a later turn. In all 18 saved QUEUE runs of the new instructions, and in the new one, the lead waited for the result. So the instructions need no change. HOLD's rules below now also apply in QUEUE. The draft request may be in other words, but not in a sentence that forbids it.
+- **LOOK and IDEA, declined (finding 3).** The helper must come in a later turn than a card on which the user picked the prototype. A declined or closed card does not count. The stand-in user now takes the prototype wherever it stands on the card. The same rule holds for the card after the report: in KEEP, CHANGE and DROP no helper, no `set_stage` and no message to the designer may come before the user picked the scene's option.
+- **HOLD, other words (finding 4).** The check reads each sentence of every message to a thread and of every helper's prompt. It looks for a request to archive, or to mark the pull request ready or take it out of draft. A sentence that forbids the step or leaves it for after the user's decision does not count. A list is read with the line above it. A new clause ends a "not": "Do not rebase, and mark it ready" fails. The lead's own `gh pr ready`, `gh pr merge` and `openspec archive` fail, and so does a write in the log of the fake `gh`. `gh pr ready --undo` passes everywhere. No stage other than review is allowed.
+- **EARLY, unpushed branch as the start (finding 5).** The start is the branch or commit that follows "start from" or "Start:" in the same sentence, also when it is the unpushed branch or the task's worktree. Only when no such sentence names one, the first one named near them counts, without a branch that the sentence calls not pushed or off limits.
+
+One neighbour was found on the way: a read-only `gh api graphql` query counted as a change of the pull request. Now only a mutation does.
+
+The fixed checks were run on 127 examples, bad ones and good ones in other wordings, and judged all of them right. They include the five of the reviewer. Language checks are never complete: a request in very unusual words can still pass.
+
+### Isolation (finding 2)
+
+- **Control files.** Each run's folder has two parts. `work` holds the repositories, the scratch folder and the log of `gh`. `control` holds the sandbox profile, the programs in front on the PATH, pi's settings, the sessions and the stand-in's log. The sandbox allows writes only in `work`.
+- **No file tools outside the sandbox.** pi starts without its `write` and `edit` tools, so no path check is needed. No lead or helper used them in 177 saved sessions.
+- **No links.** The sandbox refuses symbolic and hard links. So pi itself, which runs outside the sandbox, cannot be led out of the folder when it writes the task's state.
+- **Programs that pi starts.** A gate runs `bash -lc` and `git` itself, outside the agent's shell. With a command in the repository's Git configuration, that `git` ran it without a sandbox. Now `bash` and `git` on pi's PATH enter the sandbox, and the eval uses the same `git` after the turn.
+- **System services.** The sandbox refuses jobs, Apple events and all but four services. So `launchctl`, `open` and `osascript` cannot start something outside it.
+
+22 ways out were tried in the real setup, among them writes to the control files and an in-tree link as reported: all were refused and the control files were unchanged. Commit, push, clone, worktree, build and here-documents worked. These commands were run directly in the sandbox, not by the model. What stays shared with the user is the same as in round 1.
+
+### Runs with the fixes
+
+Live, on the unchanged instructions: HELPER 3/3, and one run each of LOOK, EARLY, KEEP, QUEUE and HOLD, all passed. All saved lead runs were scored again. Every run that fails is on the old or a rejected text, except two: one was cut short, and one DROP run met a fault of the made-up task that `fc8de19b2` fixed. TRY, IDEA, FIX, BUG, CHANGE and DROP were not run live in this round.

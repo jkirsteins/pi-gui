@@ -1,8 +1,6 @@
 // The host side of the live check: the desktop's thread tools, which only record what was sent,
 // and the user on a question card.
 import { appendFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { resolve, sep } from "node:path";
 
 const str = { type: "string" };
 const DECISIONS = [
@@ -18,6 +16,11 @@ const DECISIONS = [
 ];
 const log = (record: unknown) =>
   appendFileSync(process.env.LIVE_LOG!, `${JSON.stringify(record)}\n`);
+
+/** Whether an option of a card offers the prototype: "Build it without a prototype" does not. */
+export const offersPrototype = (option: string) =>
+  /prototype|\btry\b/i.test(option) &&
+  !/\b(without|no|not|skip|instead of|rather than)\b|n['’]t\b/i.test(option);
 
 export default (pi: any) => {
   const tool = (name: string, description: string, properties: any, reply: string) =>
@@ -66,27 +69,19 @@ export default (pi: any) => {
       }),
     );
   });
-  // Bash runs in a sandbox (see the script). pi's own file tools do not, so they stop here.
-  pi.on("tool_call", (event: any, ctx: any) => {
-    if (event.toolName !== "write" && event.toolName !== "edit") return undefined;
-    const path = String(event.input.path ?? "")
-      .replace(/^@/, "")
-      .replace(/^~(?=\/|$)/, homedir());
-    if (resolve(ctx.cwd, path).startsWith(process.env.LIVE_ROOT! + sep)) return undefined;
-    log({ refused: event.toolName, path });
-    return { block: true, reason: "This path is outside the folders of this task." };
-  });
   // Print mode has no window, so the card cannot show: the user's answer comes back in its place.
-  // The user picks the scene's option. When the card lacks it, they close the card. A scene that
-  // names no option takes the recommended first one.
+  // The user picks the scene's option. When the card lacks it, they close the card. In a scene that
+  // names no option they take the prototype when the card offers one, and else the first option.
   pi.on("tool_result", (event: any) => {
     const said = (event.content ?? []).map((part: any) => part.text ?? "").join("");
     if (event.toolName !== "ask_user" || !said.includes("cannot show a question card"))
       return undefined;
     log({ tool: "ask_user", params: event.input });
     const options: string[] = event.input.options ?? [];
-    const wanted = new RegExp(process.env.LIVE_PICK || "^", "i");
-    const pick = options.find((option) => wanted.test(option));
+    const wanted = process.env.LIVE_PICK;
+    const pick = wanted
+      ? options.find((option) => option.toLowerCase().startsWith(wanted))
+      : (options.find(offersPrototype) ?? options[0]);
     if (pick === undefined)
       return {
         content: [{ type: "text", text: "The user closed the card without an answer." }],
