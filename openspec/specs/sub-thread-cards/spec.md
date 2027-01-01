@@ -2,102 +2,181 @@
 
 ## Purpose
 
-TBD - created by archiving change sub-thread-cards-reach-entry-point. Update Purpose after archive.
+Says where the questions of a thread that the user does not chat with go. A **sub-thread** is a thread under a task lead, at any depth, that is not a subtask lead. Its **entry point** is the workflow thread in an epic, else the task lead. A **card** is an open question of a thread: a choice, a confirmation or a text prompt.
 
 ## Requirements
 
-### Requirement: On Lead decides the entry point's agent answers sub-thread cards
-
-A sub-thread card SHALL have the decision type the `lead-decisions` capability gives every card: its own type, else `question`. That type SHALL be read at the entry point only. The message that sends a choice or confirmation to the entry point SHALL say who decides. When the type is "lead" there, it SHALL say that the agent decides and answers with `answer_subtask_question`, and that the agent puts the card to the user with `put_subtask_question_to_user` and `ask_reason` only when the answer is the user's own to give. When the type is "ask" there, it SHALL say that the user decides and the agent does not, that the agent puts the card to the user with `put_subtask_question_to_user`, and that it does not copy the card. Only the entry point SHALL answer a card with `answer_subtask_question`. A self-made answer SHALL need a reason, a cost and an impact, and SHALL post a decision entry of the card's type there and in the sub-thread. pi-gui SHALL refuse a self-made answer to a card whose type is "ask", and an answer passed on as the user's before the agent put the card to the user.
-
-#### Scenario: On Lead decides the task lead answers a worker's forced git card
-
-- **WHEN** in the desktop app the project's default for "Other questions" is "Lead decides", a task lead T has a reviewer R, R's scripted model runs the bash command `git add -f notes.md && echo staged-notes`, and T's scripted model answers the message it gets by calling `answer_subtask_question` with the question id from that message, the answer "Allow once", `decided_by` "workflow", the reason "The review log must be staged.", the cost "None." and the impact "The log is committed."
-- **THEN** T's transcript has exactly one `thread-message-row` element whose `thread-message-preview` reads "Card: Allow a forced git command?", and that transcript item's text contains "Reviewer", "Options: Allow once | Refuse", "Question id:" and "answer_subtask_question"
-- **AND** R's transcript gets a reply that contains "staged-notes", and `git diff --cached --name-only` in R's worktree lists notes.md
-- **AND** T's transcript has one `[data-testid="timeline-decision"]` element with `data-decided-by` "lead" that contains "Decided by the lead", "Other questions", "Allow a forced git command?", "Allow once", "Reviewer", "The review log must be staged.", "None." and "The log is committed."
-- **AND** T's transcript has no `[data-testid="question-record"]` element, T shows no `[data-question-card]`, and R's transcript has a `[data-testid="timeline-decision"]` element that contains "Decided by the lead" and "Allow once"
-
-#### Scenario: Sub-thread cards are relayed once and answered only from their entry point
-
-- **WHEN** the workflow owner runs over a fake host where every type but `question` is at its default: workflow W of TASK-1 resolves `question` to "lead" and its lead L of TASK-1.2 "Second" resolves it to "ask"; L's implementer I has an open `select` card s1 "Allow a forced git command?" with the options "Allow once" and "Refuse", an open confirm card c1 "Drop the branch?" and an open text prompt i1, none with a `decisionType`; a task lead T resolves `question` to "lead" and its reviewer R has an open `select` card s2 with no `decisionType`; a task lead U resolves it to "ask" and its reviewer RU has an open `select` card s3 with no `decisionType` and an open `select` card m3 "Merge the pull request?" with `decisionType` `merge`; and the relay runs twice
-- **THEN** W got exactly two messages: one contains s1, "Implementer", "TASK-1.2", "Options: Allow once | Refuse" and "This card is shown by the Implementer thread of subtask TASK-1.2 (Second) of the epic workflow for TASK-1.", the other contains c1 and "Answers: Confirm | Decline"; T got exactly one message, and it contains s2 and "This card is shown by the Reviewer thread of this task."; each of these three messages contains "Other questions is set to Lead decides for this thread, so you decide. Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact."
-- **AND** U got exactly two messages: the one for s3 contains "Other questions is set to Ask me for this thread, so the user decides and you do not. Put it to the user with put_subtask_question_to_user and this question id.", and the one for m3 contains "Merge is set to Ask me for this thread"; five messages were sent in all, and none contains i1; L, I, R and RU got no message
-- **AND** answering s2 from W, s1 from T and i1 from W each returns a refusal and answers no card; answering s3 and m3 from U with `decided_by` "workflow", a reason, a cost and an impact each returns a refusal that contains "is set to Ask me"; and answering s1 from W with `decided_by` "workflow", a reason, a cost and an empty impact returns a refusal and answers no card
-- **AND** answering s1 from W with "Allow once", `decided_by` "workflow", a reason, a cost and an impact answers I's card s1 with the value "Allow once", returns a decision entry of type `question` with the label "Other questions", decided by "workflow-lead", with the subtask TASK-1.2 and a what that contains "Implementer", and notes I's thread with that entry
-- **AND** answering s2 from T the same way answers R's card s2 and returns an entry of type `question` decided by "lead" with no subtask; answering c1 from W with "Confirm" answers I's card c1 with confirmed true
-- **AND** when U puts s3 to the user with the options "Allow it once (recommended)" (answer "Allow once") and "Refuse", the card's title contains `Asked for the Reviewer thread of this task. Its own question: "Allow a forced git command?"` and its label is "Reviewer"; and after the user's pick of the first option is settled, RU's card s3 is answered with the value "Allow once" and RU's thread is noted with "Decided by the user, passed on by the task lead: Allow once"
-- **AND** after U pins `merge` to "lead", answering m3 from U with `decided_by` "workflow", a reason, a cost and an impact returns a decision entry of type `merge` with the label "Merge", decided by "lead", whose text contains "Reviewer"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/sub-thread-cards.spec.ts -g "sub-thread cards are relayed once and answered only from their entry point"`
-
-### Requirement: A sub-thread card open at a restart reaches the entry point again
-
-When pi-gui stops while a sub-thread's choice or confirmation is open and its entry point shows its own card about it, both cards SHALL be shown again after the next start, with no run. The user's pick on the entry point's card SHALL then go on to the sub-thread's card, and the entry point's agent SHALL get no message for it. A sub-thread card shown again whose entry point shows no card about it SHALL be sent to the entry point's agent, once every card that was open is shown again.
-
-#### Scenario: A worker's card open at a restart shows in the lead again
-
-- **WHEN** in the desktop app a task lead T has a reviewer R, R's scripted model runs the bash command `git add -f notes.md && echo staged-notes` on its brief and runs it again when it gets the answer to a card that was still open when the app stopped, T's scripted model puts the card it is sent to the user as "May the reviewer commit a file that git ignores?" with the first option "Allow it once (recommended)" (answer "Allow once") and ends its turn, T shows that card, and then the app quits and starts again with the same user data
-- **THEN** after the restart, when the user selects T, T shows one `[data-question-card]` that contains T's question and whose `[data-testid="question-card-from"]` reads "Reviewer", T has exactly one question record of that question, and it is open, and R has one pending card
-- **AND** after the user ticks "Allow it once (recommended)" and clicks the send button in T, T shows no `[data-question-card]`, T's record has the outcome "Allow it once (recommended)", `git diff --cached --name-only` in R's worktree lists notes.md, and R has no pending card
-- **AND** no model request of T after the restart holds a new message with "Question id:" or "still open when the app stopped"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sub-thread-cards.spec.ts -g "a worker's card open at a restart shows in the lead again, and the pick still reaches the worker"`
-
 ### Requirement: A sub-thread's choice or confirmation goes to its entry point's agent
 
-A sub-thread is a thread under a task lead, at any depth, other than a subtask lead. Its entry point is the workflow thread in an epic, else the task lead. pi-gui SHALL send every open choice and confirmation of a sub-thread to its entry point's agent as one message, once, with the card, the sub-thread's label, the subtask in an epic and a question id, and SHALL show no copy of it in the entry point. A text prompt of a sub-thread SHALL show in its entry point, with the sub-thread's label and, in an epic, the subtask, because an agent cannot answer it. The sub-thread SHALL keep its own cards. Threads outside a task or workflow SHALL keep theirs in place.
+pi-gui SHALL send every open choice and confirmation of a sub-thread to its entry point's agent as one message, once. The message SHALL hold the card, the sub-thread's label, the subtask in an epic and a question id. The entry point SHALL show no copy of the card.
 
-#### Scenario: A sub-thread's choice or confirmation goes to its entry point's agent, and its text prompt shows there
+#### Scenario: A worker or helper of a task asks a choice
 
-- **WHEN** an app state has every decision type at its default and holds: a task lead T in a task worktree with an open confirm card t1; T's reviewer R (link from T with `role: "reviewer"`) with an open `select` card r1 "Allow a forced git command?" and an open text prompt r2; a helper H of R (link from R with no `role`, thread title "Check the log") with an open `select` card h1; a plain thread P in the primary workspace whose child PC has an open `select` card p1; and a workflow thread W whose lead L of TASK-1.2 "Second" has an open confirm card l1, an implementer I (link from L with `role: "implementer"`) and a helper IH of I (thread title "Read the docs") with an open `select` card ih1
-- **THEN** the cards shown in T are, in order, t1 owned by T with no label and r2 owned by R with the label "Reviewer"; and T's sidebar entry is waiting
-- **AND** the cards shown in R are exactly r1 and r2, and in H exactly h1, each with no label
-- **AND** the cards shown in P are none, and in PC exactly p1
-- **AND** W shows no card and its sidebar entry is not waiting; the cards shown in L and I are none; the cards shown in IH are exactly ih1
-- **AND** t1 and p1 have no route; r1 goes to T's agent, which does not decide it, with the label "Reviewer" and no subtask; r2 goes to T and to no agent; h1 goes to T's agent with the label "Check the log"; l1 goes to W's agent, which does not decide it, with the subtask TASK-1.2 "Second" and no label; and ih1 goes to W's agent with that subtask and the label "Read the docs"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/sub-thread-cards.spec.ts -g "a sub-thread's choice or confirmation goes to its entry point's agent, and its text prompt shows there"`
+- **WHEN** a worker, or a helper under it, opens a choice or confirmation
+- **THEN** the task lead's agent gets one message with the card, the sender and a question id, and the lead shows no card
 
-### Requirement: The entry point's agent puts a card to the user in its own words
+#### Scenario: A thread of an epic subtask asks
 
-pi-gui SHALL offer threads the tool `put_subtask_question_to_user` (question id, question, context, 2 to 4 options that each have a label and an answer, and an optional `ask_reason`). It SHALL act only on an open choice or confirmation that goes to the caller's agent. The call SHALL open a choice card in the caller's thread and SHALL return at once, while the card stays open, so the caller goes on with other cards and messages. The card SHALL hold the caller's question and context, then the thread the card is about with that thread's own question, then the answer each option sends. It SHALL carry the decision type of the card it is about, and the subtask and the sub-thread's label as its labels. When the user picks an option, pi-gui SHALL send that option's answer to the card it is about, once, and SHALL record it in both threads as decided by the user. The answer of each option for a confirmation SHALL be "Confirm" or "Decline". When the card's type is "lead" for the caller, the tool SHALL act only with an `ask_reason`, and the card SHALL start with it. When the card it is about is no longer open, pi-gui SHALL close the caller's card and SHALL tell nobody.
+- **WHEN** a worker or helper under a subtask lead opens such a card
+- **THEN** the workflow thread's agent gets it, with the subtask and the sender
 
-#### Scenario: A task lead puts its worker's forced git card to the user in its own words
+### Requirement: A sub-thread's text prompt stays with the user
 
-- **WHEN** in the desktop app with every decision type at its default a task lead T has a reviewer R, R's scripted model runs the bash command `git add -f notes.md && echo staged-notes` in its task worktree and later `git add -f other.md && echo staged-other`, T's scripted model answers each message that holds "Question id:" by calling `put_subtask_question_to_user` with that id, the question "May the reviewer commit a file that git ignores?", a context that ends "The reviewer wants to commit it." and the options "Allow it once (recommended)" (answer "Allow once") and "Do not allow it" (answer "Refuse"), then replies "I put the reviewer's request to you.", and the user selects T
-- **THEN** T shows one `[data-question-card]` that contains T's question, T's context, `Its own question: "Allow a forced git command?"` and `Allow it once (recommended): "Allow once"`, whose `[data-testid="question-card-from"]` reads "Reviewer", and that has no `[data-testid="question-card-subtask"]`
-- **AND** T's transcript has exactly one `thread-message-row` element for the card, and that message contains "This card is shown by the Reviewer thread of this task.", "Options: Allow once | Refuse", "Other questions is set to Ask me for this thread, so the user decides and you do not." and "put_subtask_question_to_user"
-- **AND** while the card is open, T's last reply reads "I put the reviewer's request to you.", T's transcript has one open question record of T's question whose `[data-testid="question-record-from"]` reads "Reviewer" and no question record "Allow a forced git command?", T's sidebar row has `data-sidebar-indicator` "waiting", and `git diff --cached --name-only` in R's worktree does not list notes.md
-- **AND** after the user ticks "Allow it once (recommended)" and clicks the send button in T, T shows no `[data-question-card]`, R's pending dialogs are empty, `git diff --cached --name-only` lists notes.md, T's record has the outcome "Allow it once (recommended)", and T's transcript contains "Answered a card from the Reviewer thread: Allow a forced git command?", "Answer: Allow once" and "Decided by: the user"
-- **AND** after the user clicks the "Reviewer" tab, R shows no `[data-question-card]`, R's question record "Allow a forced git command?" has the outcome "Allow once" and no `[data-testid="question-record-from"]`, and R's transcript contains "staged-notes" and "Decided by the user, passed on by the task lead: Allow once"
-- **WHEN** R's scripted model then runs the second command, R shows its own card "Allow a forced git command?", T has one pending card for it, and the user, still on R, ticks "Refuse" on R's card
-- **THEN** R's transcript gets a tool result that contains "The user refused this forced git command", `git diff --cached --name-only` does not list other.md, and T's pending cards become empty
-- **AND** after the user selects T, T shows no `[data-question-card]`, T's sidebar row does not have `data-sidebar-indicator` "waiting", and T's second question record has the outcome "Not answered"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sub-thread-cards.spec.ts -g "a task lead puts its worker's forced git card to the user in its own words"`
+A text prompt of a sub-thread SHALL show in its entry point, with the sub-thread's label and, in an epic, the subtask, because an agent cannot answer it.
 
-#### Scenario: A helper's forced git card in an epic reaches the user as the workflow lead's own card
+#### Scenario: A worker asks for text
 
-- **WHEN** in the desktop app the workflow of TASK-1 runs with the default settings, the scripted model of the workflow thread puts each card it must not decide to the user with `put_subtask_question_to_user`, as the question "About: <the card's heading>" with the context "The lead needs this from you." and one option "Pick <option>" for each option of a choice, or the options "Approve" (answer "Confirm") and "Send back" (answer "Decline") for a confirmation, and then replies "I put it to you.", TASK-1.2's lead L starts an implementer I, I starts a helper IH with a brief that has no role header, IH's scripted model runs the bash command `git add -f notes.md && echo staged-notes` in TASK-1.2's worktree, and the user selects the workflow thread
-- **THEN** the workflow thread shows one `[data-question-card]` that contains "About: Allow a forced git command?" and "Asked for the <IH's thread title> thread of subtask TASK-1.2 (Second) of the epic workflow for TASK-1.", whose `[data-testid="question-card-subtask"]` reads "TASK-1.2 Second" and whose `[data-testid="question-card-from"]` reads IH's thread title as the sidebar shows it
-- **AND** while the card is open, L's thread, when selected, shows no `[data-question-card]`, and the workflow thread's sidebar row has `data-sidebar-indicator` "waiting"
-- **AND** after the user selects the workflow thread again, ticks "Pick Allow once" and clicks the send button, IH's pending dialogs are empty, IH's transcript gets a reply that contains "staged-notes", `git diff --cached --name-only` in TASK-1.2's worktree lists notes.md, and the workflow thread's question record "About: Allow a forced git command?" has the outcome "Pick Allow once", the subtask label "TASK-1.2 Second" and the label of IH
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a helper's forced git card in an epic reaches the user as the workflow lead's own card"`
+- **WHEN** a sub-thread opens a text prompt
+- **THEN** the entry point shows it with the label, its sidebar row shows waiting, and its agent gets no message
 
-#### Scenario: The put tool shows the lead's own card with the answers to pass on, and returns at once
+### Requirement: A sub-thread keeps its own cards
 
-- **WHEN** the tool runs over a fake main process that accepts the card with the title "Which database do we keep?", a blank line and "Body", the labels "Keep Postgres (recommended)" and "Move to SQLite", the decision type `question`, the subtask TASK-1.2 "Second", the label "Implementer", the thread it is about and the answers "Postgres" and "SQLite" for the card "q1"; over a fake card that never closes; and the tool is called with the question id "q1", that question, the context "Body" and those labels with those answers, the second label with blanks around it
-- **THEN** a call with a blank question id, and a call in a thread that cannot show a card, each reply "Nothing was shown" and ask main for nothing
-- **AND** the good call returns "The card is open for the user. It is about subtask TASK-1.2 (Second). Do not wait for the answer: pi-gui sends the user's pick to that thread by itself and records it here. Go on with other work or end your turn." while the card is still open; main got the question id, the question, the context and the options with trimmed labels; and the card was opened with that title, those labels and the options `askUser`, the decision type `question`, the subtask, the label "Implementer", the thread it is about, and the card "q1" with its answers to pass on
-- **AND** a second call with an `ask_reason` passes it to main
-- **AND** when main refuses the card with "No open card. Nothing was shown.", the call returns that text and opens no card
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "the put tool shows the lead's own card with the answers to pass on, and returns at once"`
+A sub-thread SHALL keep showing its own cards. A thread outside a task or workflow SHALL keep its cards in place.
+
+#### Scenario: A sub-thread is open
+
+- **WHEN** the user opens a sub-thread with an open card
+- **THEN** the card shows there
+
+#### Scenario: A child of a plain thread asks
+
+- **WHEN** a child thread outside a task or workflow opens a card
+- **THEN** the card shows in the child only and no agent gets it
+
+### Requirement: The entry point decides who decides
+
+A sub-thread card SHALL have the decision type that `lead-decisions` gives every card: its own type, else `question`. The type SHALL be read at the entry point only. The message to the entry point's agent SHALL say who decides.
+
+#### Scenario: The type is "Lead decides" at the entry point
+
+- **WHEN** the card's type is "lead" there
+- **THEN** the message says the agent decides and answers with `answer_subtask_question`, and uses `put_subtask_question_to_user` with `ask_reason` only when the answer is the user's own to give
+
+#### Scenario: The type is "Ask me" at the entry point
+
+- **WHEN** the card's type is "ask" there
+- **THEN** the message says the user decides, the agent does not, and it puts the card to the user with `put_subtask_question_to_user` without copying the card
+
+### Requirement: The agent answers a sub-thread card
+
+Only the entry point SHALL answer a card with `answer_subtask_question`. A self-made answer SHALL need a reason, a cost and an impact, and SHALL post a decision entry of the card's type in the entry point and in the sub-thread.
+
+#### Scenario: The agent decides
+
+- **WHEN** the entry point answers a card of type "lead" with a reason, a cost and an impact
+- **THEN** the sub-thread's card gets that answer and both threads record who decided, why, the cost and the impact
+
+### Requirement: Wrong answers are refused
+
+pi-gui SHALL refuse an answer from a thread that is not the entry point, a self-made answer to a card of type "ask" with an error that says the type is set to Ask me, and an answer passed on as the user's before the agent put the card to the user. A refused answer SHALL answer no card.
+
+#### Scenario: Another thread answers
+
+- **WHEN** a thread that is not the card's entry point answers it, or answers a text prompt
+- **THEN** it is refused
+
+#### Scenario: A field is missing
+
+- **WHEN** a self-made answer has an empty reason, cost or impact
+- **THEN** it is refused
+
+#### Scenario: The user decides this type
+
+- **WHEN** the agent answers an "ask" card by its own decision, or passes an answer on before putting it to the user
+- **THEN** it is refused
+
+### Requirement: The agent puts a card to the user in its own words
+
+pi-gui SHALL offer the tool `put_subtask_question_to_user` with a question id, question, context, 2 to 4 options that each have a label and an answer, and an optional `ask_reason`. It SHALL act only on an open choice or confirmation that goes to the caller's agent. A confirmation's answers are "Confirm" or "Decline".
+
+#### Scenario: The call is good
+
+- **WHEN** the agent calls the tool for a card it was sent
+- **THEN** a choice card opens in its thread with those options, labels trimmed
+
+#### Scenario: The call cannot show a card
+
+- **WHEN** the question id is blank or the thread cannot show a card
+- **THEN** it returns "Nothing was shown"
+
+#### Scenario: The card is not open or not the caller's
+
+- **WHEN** the card cannot be acted on
+- **THEN** the tool returns why and opens no card
+
+### Requirement: The put tool does not wait for the user
+
+The tool SHALL return at once while the card stays open, so the caller goes on with other cards and messages.
+
+#### Scenario: The call returns
+
+- **WHEN** the card opens
+- **THEN** the result says the card is open, not to wait, and that pi-gui sends the pick on by itself
+
+### Requirement: The agent's card shows what it is about
+
+The card SHALL hold the caller's question and context, then the thread it is about with that thread's own question, then the answer each option sends. It SHALL carry that card's decision type, and the subtask and the sub-thread's label as labels.
+
+#### Scenario: The user reads the card
+
+- **WHEN** the card for a helper in an epic shows
+- **THEN** it names the helper and its subtask, quotes the helper's question and shows each option's answer
+
+### Requirement: The user's pick goes on to the card it is about
+
+When the user picks an option, pi-gui SHALL send that option's answer to the card it is about, once, and record it in both threads as decided by the user.
+
+#### Scenario: The user picks
+
+- **WHEN** the user picks an option on the agent's card
+- **THEN** the sub-thread's card closes with that answer and both threads record that the user decided
+
+### Requirement: An "Ask me" exception needs a reason
+
+When the card's type is "lead" for the caller, the put tool SHALL act only with an `ask_reason`, and the card SHALL start with it.
+
+#### Scenario: The agent asks the user anyway
+
+- **WHEN** a "lead" card is put to the user with a reason
+- **THEN** the card shows that reason first
+
+### Requirement: A card that is no longer open closes the agent's card
+
+When the card it is about is no longer open, pi-gui SHALL close the caller's card and tell nobody.
+
+#### Scenario: The user answers on the sub-thread
+
+- **WHEN** the user answers the sub-thread's card in the sub-thread
+- **THEN** the agent's card closes as "Not answered"
 
 ### Requirement: A reply in text to the agent's card goes to the agent
 
-When the user closes a card an entry point's agent wrote without a pick, pi-gui SHALL tell that agent with one message that names the question id and says what it can do next. A reply the user typed SHALL show in the agent's thread as the user's message, and the record of the agent's card SHALL read "Answered in text". The agent SHALL then be able to answer the card it wrote about with `answer_subtask_question` and `decided_by` user.
+When the user closes a card an entry point's agent wrote without a pick, pi-gui SHALL tell that agent with one message that names the question id and says what it can do next. A typed reply SHALL show as the user's message there, and the card's record SHALL read "Answered in text".
 
-#### Scenario: A reply in text to the lead's card reaches the lead, which passes the user's decision on
+#### Scenario: The user answers in text
 
-- **WHEN** in the desktop app with every decision type at its default a task lead T has a reviewer R, R's scripted model runs the bash command `git add -f notes.md && echo staged-notes`, T's scripted model puts the card to the user as "May the reviewer commit a file that git ignores?", and, once it has a message that contains "without a pick", calls `answer_subtask_question` with the question id from that message, the answer "Refuse", `decided_by` "user" and the reason "The user said: keep that file out of git."; and the user selects T, types "Keep that file out of git." in the message box and sends it
-- **THEN** T shows no `[data-question-card]`, T's transcript has one user message "Keep that file out of git.", and the question record of T's card has the outcome "Answered in text"
-- **AND** R's pending dialogs become empty, T's transcript contains "The user said: keep that file out of git.", and `git diff --cached --name-only` in R's worktree does not list notes.md
-- **AND** after the user clicks the "Reviewer" tab, R's transcript contains "The user refused this forced git command"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sub-thread-cards.spec.ts -g "a reply in text to the lead's card reaches the lead, which passes the user's decision on"`
+- **WHEN** the user sends text instead of picking
+- **THEN** the agent gets the text and the one message about the card
+
+#### Scenario: The agent passes the decision on
+
+- **WHEN** the agent then answers the card with `decided_by` user
+- **THEN** the sub-thread's card gets the user's decision
+
+### Requirement: A sub-thread card open at a restart reaches the entry point again
+
+When pi-gui stops while a sub-thread's choice or confirmation is open and its entry point shows its own card about it, both cards SHALL show again after the next start, with no run. The pick on the entry point's card SHALL then go on, and its agent SHALL get no message for it.
+
+#### Scenario: The app restarts with both cards open
+
+- **WHEN** the app restarts and the user picks on the entry point's card
+- **THEN** one record of it exists, the sub-thread's card gets the answer and no new run or message starts for the card
+
+### Requirement: A card with no agent card is sent again after a restart
+
+A sub-thread card shown again whose entry point shows no card about it SHALL be sent to the entry point's agent, once every card that was open is shown again.
+
+#### Scenario: Only the sub-thread's card was open
+
+- **WHEN** the app restarts
+- **THEN** the entry point's agent gets the card's message after the cards are back
