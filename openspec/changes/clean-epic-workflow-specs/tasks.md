@@ -1409,7 +1409,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
 
 ### S2. `task-pull-requests`
 
-- [ ] S2.1 (G2, next to) Unknown is for a folder whose branch was never looked up. A failed lookup later does not make it unknown.
+- [x] S2.1 (G2, next to) Unknown is for a folder whose branch was never looked up. A failed lookup later does not make it unknown.
 
   In "No pull request is reported only when the app is sure", replace:
 
@@ -1429,7 +1429,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
   - **THEN** the folder reports unknown, never an empty list
   ````
 
-- [ ] S2.2 (G2) The rule is for a refresh in which every lookup fails.
+- [x] S2.2 (G2) The rule is for a refresh in which every lookup fails.
 
   Replace the requirement "A failed refresh keeps the last known list" with:
 
@@ -1449,7 +1449,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
   - **THEN** the folder reports unknown
   ````
 
-- [ ] S2.3 (G12) A trigger makes a folder due. While two refreshes run, a due folder waits.
+- [x] S2.3 (G12) A trigger makes a folder due. While two refreshes run, a due folder waits.
 
   Replace the requirement "Pull requests are refreshed on clear triggers" with:
 

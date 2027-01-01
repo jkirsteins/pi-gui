@@ -28,9 +28,9 @@ The app SHALL look up a tracked folder only while it has at least one unarchived
 
 For a tracked folder the app SHALL report its pull request list only after a lookup of the pull requests whose head is the folder's branch has succeeded and the state of every pull request in the list is known. Otherwise it SHALL report unknown.
 
-#### Scenario: A lookup fails or never ran
+#### Scenario: No lookup has succeeded yet
 
-- **WHEN** a lookup fails, `gh` is missing or no lookup ran yet
+- **WHEN** no lookup of the folder's branch has succeeded yet, for example because `gh` is missing
 - **THEN** the folder reports unknown, never an empty list
 
 #### Scenario: A lookup finds nothing
@@ -40,16 +40,16 @@ For a tracked folder the app SHALL report its pull request list only after a loo
 
 ### Requirement: A failed refresh keeps the last known list
 
-A refresh that fails SHALL keep the list the folder reported before, while the state of every pull request of the folder is known. A created pull request whose state was never read SHALL make the folder unknown.
+A refresh in which every lookup fails SHALL NOT change what the folder reports. While the state of a created pull request was never read, the folder SHALL report unknown.
 
 #### Scenario: gh fails later
 
-- **WHEN** a folder reports a pull request and the next refresh fails
+- **WHEN** a folder reports a pull request, no other one is recorded for it, and every lookup of the next refresh fails
 - **THEN** it still reports that pull request
 
 #### Scenario: A new pull request cannot be looked up
 
-- **WHEN** a folder reports an empty list, a created URL is recorded, and its lookup fails
+- **WHEN** a folder reports an empty list, a created pull request whose state was never read is recorded, and its lookup fails
 - **THEN** the folder reports unknown
 
 ### Requirement: Every pull request of a task is listed with its own state
@@ -91,35 +91,35 @@ The app SHALL save the created URLs, the last successful lookups and the known s
 
 ### Requirement: Pull requests are refreshed on clear triggers
 
-The app SHALL refresh a looked-up folder when it first sees the folder after launch, right away when a new created URL is recorded for it, when a thread in it finishes a run, and every 10 minutes.
+A looked-up folder SHALL be due for a refresh when the app first sees it after launch, right away when a new created URL is recorded for it, when a thread in it finishes a run, and every 10 minutes.
 
 #### Scenario: A URL is recorded
 
-- **WHEN** a command creates a pull request
-- **THEN** the folder is refreshed at once
+- **WHEN** a new created URL is recorded for a looked-up folder
+- **THEN** the folder is due for a refresh right away
 
 #### Scenario: Nothing happens
 
-- **WHEN** 10 minutes pass
-- **THEN** the folder is refreshed
+- **WHEN** 10 minutes pass without another trigger for a looked-up folder
+- **THEN** the folder is due for a refresh
 
 ### Requirement: Refreshes by run ends are at most once a minute
 
-A run end SHALL refresh its folder at once, unless the folder's last refresh started less than a minute ago. Then all run ends until that minute is over SHALL cause one refresh, when it is over.
+A run end SHALL make its looked-up folder due for a refresh right away, unless the folder's last refresh started less than a minute ago. Then all run ends until that minute is over SHALL make the folder due once, when it is over.
 
 #### Scenario: The last refresh is older than a minute
 
-- **WHEN** a run ends more than a minute after the folder's last refresh started
-- **THEN** the folder is refreshed at once
+- **WHEN** a run ends in a looked-up folder more than a minute after the folder's last refresh started
+- **THEN** the folder is due for a refresh right away
 
 #### Scenario: Several runs end soon after a refresh
 
-- **WHEN** several runs of a folder end less than a minute after its last refresh started
-- **THEN** they cause one refresh, when that minute is over
+- **WHEN** several runs of a looked-up folder end less than a minute after its last refresh started
+- **THEN** they make the folder due once, when that minute is over
 
 ### Requirement: Lookups are bounded
 
-At most two refreshes SHALL run at the same time. A created pull request already known as merged SHALL NOT be looked up again.
+At most two refreshes SHALL run at the same time. While two run, the refresh of a due folder SHALL wait its turn. A created pull request already known as merged SHALL NOT be looked up again.
 
 #### Scenario: Many folders are due
 
