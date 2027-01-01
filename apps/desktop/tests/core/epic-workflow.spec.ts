@@ -27,7 +27,7 @@ import {
 } from "../helpers/electron-app";
 import { createChild } from "../helpers/stop-work-rig";
 import { answerCard } from "../helpers/question-cards";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readOptionalLog } from "../helpers/notification-events";
 import { setSessionVisibilityOverride } from "../helpers/session-event-test-helpers";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
@@ -2239,6 +2239,10 @@ test("finished leads of any outcome are archived with their workers", async () =
       taskIds.map((id) => leadPath(state, id)),
     );
     await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    await closeLeads(
+      s,
+      taskIds.map((id) => leads[id]!.sessionId),
+    );
     await tickWorkflows(s.harness);
 
     const archived = async () =>
@@ -2279,6 +2283,30 @@ test("finished leads of any outcome are archived with their workers", async () =
     await s.server.close();
   }
 });
+
+/**
+ * A pass of the loop that finds a finished lead starts the lead's closing turn and archives
+ * nothing. This runs that pass and waits until the turn is over, so the next pass archives.
+ */
+async function closeLeads(s: Setup, sessionIds: readonly string[]) {
+  const closing = () =>
+    s.server.requests.filter((request) =>
+      request.messages.some((message) => message.content.includes("pi-gui is archiving this task")),
+    ).length;
+  const before = closing();
+  await tickWorkflows(s.harness);
+  await expect.poll(() => closing() - before, { timeout: 60_000 }).toBe(sessionIds.length);
+  for (const sessionId of sessionIds)
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(s.window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((entry) => entry.id === sessionId)?.status,
+        { timeout: 60_000 },
+      )
+      .toBe("idle");
+}
 
 async function leadWorktree(state: DesktopAppState, taskId: string) {
   const lead = leadOf(state, taskId)!;
@@ -2380,6 +2408,10 @@ test("a finished lead archived by the workflow loses its worktree", async () => 
     await finishLead(s, "TASK-1.2");
     await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
     await tickWorkflows(s.harness);
+    // The first pass starts the lead's closing turn, which runs while the worktree still exists.
+    expect(existsSync(path)).toBe(true);
+    await closeLeads(s, [lead.sessionId]);
+    await tickWorkflows(s.harness);
     await expect
       .poll(async () =>
         (await getDesktopState(s.window)).workspaces
@@ -2390,6 +2422,12 @@ test("a finished lead archived by the workflow loses its worktree", async () => 
       .toBeTruthy();
     await expect.poll(() => existsSync(path)).toBe(false);
     await expect.poll(() => branchExists(s.project, branch)).toBe(false);
+    // The lead's task report has the stage the app saw, from its start to its close.
+    const { reports } = JSON.parse(
+      readFileSync(join(s.fixture.userDataDir, "task-reports.json"), "utf8"),
+    ) as { reports: { sessionId: string; stages: { stage: string; ms: number }[] }[] };
+    const report = reports.find((entry) => entry.sessionId === lead.sessionId)!;
+    expect(report.stages.map((entry) => entry.stage)).toEqual(["discuss", "done"]);
   } finally {
     await s.harness.close();
     await s.server.close();
@@ -2425,6 +2463,7 @@ test("the next lead starts while the user views the archived lead before it", as
       .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
       .toBe(lead.sessionId);
     await finishLead(s, "TASK-1.2");
+    await closeLeads(s, [lead.sessionId]);
 
     // A refresh is under way when the workflow archives the lead, so the refresh after the
     // archive reaches the viewed lead only once its pi has stopped and its folder is gone.
@@ -2461,7 +2500,8 @@ test("the next lead starts while the user views the archived lead before it", as
       .toEqual({ status: "running", error: undefined });
     const state = await getDesktopState(s.window);
     const next = leadOf(state, "TASK-1.3")!;
-    expect(sessionOf(state, next.sessionId)?.title).toBe("TASK-1.3 Third");
+    // The stage tag is added once the lead's task state exists.
+    expect(sessionOf(state, next.sessionId)?.title).toMatch(/^(\[Discuss\] )?TASK-1\.3 Third$/);
     expect(state.workflows[0]!.nodes.find((node) => node.taskId === "TASK-1.2")).toMatchObject({
       status: "merged",
       leadArchived: true,

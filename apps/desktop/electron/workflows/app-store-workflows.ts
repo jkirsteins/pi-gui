@@ -46,8 +46,12 @@ export interface WorkflowOwnerHost {
   isPaused(ref: SessionRef): boolean;
   /** The session's status is "running". */
   isRunning(ref: SessionRef): boolean;
-  /** Archives the thread and every thread it started, as the sidebar's Archive does. */
-  archiveLead(ref: SessionRef): Promise<void>;
+  /**
+   * Archives the thread and every thread it started, as the sidebar's Archive does. False when the
+   * lead's closing turn was started instead: a later pass archives it. With `wait` the call waits
+   * for that turn and always archives.
+   */
+  archiveLead(ref: SessionRef, options?: { readonly wait?: boolean }): Promise<boolean>;
   threadTitle(ref: SessionRef): string;
   /** Starts a thread in a new worktree of the project, branched from `startPoint`. */
   startLead(input: {
@@ -785,7 +789,7 @@ export function createWorkflowOwner(
       const lead = leadRef(node)!;
       if (host.isRunning(lead) || host.isArchiving(lead)) continue;
       try {
-        if (!host.isArchived(lead)) await host.archiveLead(lead);
+        if (!host.isArchived(lead) && !(await host.archiveLead(lead))) continue;
         await patch(id, node.taskId, { leadArchived: true });
       } catch (error) {
         console.error("[workflows] could not archive a finished lead", error);
@@ -828,7 +832,7 @@ export function createWorkflowOwner(
         });
         // The workflow was archived while the lead was being created: close the lead, which removes its worktree.
         if (host.isArchived(workflowRef) || host.isArchiving(workflowRef)) {
-          await host.archiveLead(lead.ref);
+          await host.archiveLead(lead.ref, { wait: true });
           await patch(id, node.taskId, { status: "waiting" });
           return;
         }

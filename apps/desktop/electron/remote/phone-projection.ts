@@ -445,6 +445,7 @@ export function projectThreads(
       split.stage,
       entry.session.pullRequests,
       entry.mergeStatus !== undefined,
+      entry.isWorkflow,
     );
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
     const lead = taskLeadOf(state, ref);

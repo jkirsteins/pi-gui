@@ -18,7 +18,7 @@ import {
   tagOwnMethods,
   timed,
 } from "../diagnostics/lag-probe-active";
-import type { DecisionPolicy } from "../orchestration/orchestration-runtime";
+import type { DecisionPolicy, HelperSettings } from "../orchestration/orchestration-runtime";
 import {
   resolvedValues,
   withDecisionDefault,
@@ -266,6 +266,9 @@ import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
 import { defaultNewProjectBaseFolder } from "../workspace/new-project";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
+import { ClosingTurns, closingLimitMs } from "../workspace/closing-turn";
+import { recordedStages, taskReportText, type TaskReport } from "../../contracts/task-report";
+import { TaskReportStore } from "../platform/worktrees/task-reports";
 import { ArchivePendingMarks } from "./archive-pending";
 import {
   type ArchiveFamilyState,
@@ -618,6 +621,35 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly workflowsFilePath: string;
   private readonly worktreeTracker: WorktreeTracker;
+  private readonly closingTurns = new ClosingTurns(
+    {
+      taskFoldersOf: (ref) => {
+        const key = sessionKey(ref);
+        const owned = this.worktreeTracker.live().find((entry) => sessionKey(entry.owner) === key);
+        const scratch = owned && scratchDirOf(owned.path);
+        return owned ? [owned.path, ...(scratch ? [scratch] : [])] : [];
+      },
+      canStartTurn: (ref) =>
+        !this.threadPauses.isPaused(ref) &&
+        !this.isStoppedForBilling(ref) &&
+        !this.hasRestoredCard(ref),
+      isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
+      deliver: async (ref, text) => {
+        // The archive is the user's own action, so the start is not held when the machine is busy.
+        await this.conversationOwner.deliverBackgroundInstruction(ref, text, {
+          startedBy: "user",
+          threadMessage: { id: randomUUID(), kind: "message", appSender: { kind: "pi-gui" } },
+        });
+      },
+      stopRun: async (ref) => {
+        await this.stopThreadRunIfBusy(ref, { dropNotice: true });
+      },
+    },
+    closingLimitMs(),
+  );
+  private readonly taskReports: TaskReportStore;
+  /** The threads whose task report was written while the app runs. */
+  private readonly reportedTasks = new Set<string>();
   private readonly archivingThreads = new Map<string, SessionRef>();
   /** Done and archive: threads hidden while the lead's run ends. Keyed by the lead's session key. */
   private readonly archivePending = new ArchivePendingMarks();
@@ -942,6 +974,7 @@ export class DesktopAppStore {
       },
       changed: () => this.emit(),
     });
+    this.taskReports = new TaskReportStore(options.userDataDir);
     this.worktreeTracker = new WorktreeTracker(
       options.userDataDir,
       (worktree) => this.removeTrackedWorktree(worktree),
@@ -1247,6 +1280,15 @@ export class DesktopAppStore {
           ...(this.worktreeManager.keepsTotals(entry.path) ? { totalsKept: true as const } : {}),
         }),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
+      ownsTaskFolders: (sessionRef) => this.closingTurns.ownsTaskFolders(sessionRef),
+      closeTask: async (sessionRef) => {
+        await this.closingTurns.run(sessionRef);
+        // The archive goes on without a report.
+        await this.writeTaskReport(sessionRef).catch((error: unknown) =>
+          console.warn("[app-store] the task report was not written", error),
+        );
+      },
+      beginClosingTurn: (sessionRef) => this.closingTurns.begin(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       runSlowStep: (lane, work) => this.runSlowStep(lane, work),
       beginArchiving: (sessionRef) =>
@@ -1368,6 +1410,7 @@ export class DesktopAppStore {
         }
       },
       waitForStartingPrompt: (sessionRef) => this.waitForStartingPrompt(sessionRef),
+      recordPick: (sessionRef, picker, value) => this.recordPick(sessionRef, picker, value),
       startThreadPromptGate: () => this.startThreadPromptHold?.promise ?? Promise.resolve(),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
@@ -1457,7 +1500,7 @@ export class DesktopAppStore {
       isArchiving: (ref) => this.archivingThreads.has(sessionKey(ref)),
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
       isPaused: (ref) => this.threadPauses.isPaused(ref),
-      archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref),
+      archiveLead: (ref, options) => this.workspaceOwner.archiveFinishedLead(ref, options),
       threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
       publishWorkflows: () => {
         this.state = { ...this.state, workflows: this.workflowOwner.views() };
@@ -2600,7 +2643,11 @@ export class DesktopAppStore {
 
   async createChildThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly prompt: string; readonly toolCallId: string },
+    input: {
+      readonly prompt: string;
+      readonly toolCallId: string;
+      readonly settings?: HelperSettings;
+    },
   ) {
     await this.initialize();
     return this.orchestrationOwner.createChildThreadToolResult(parentRef, input);
@@ -4763,6 +4810,9 @@ export class DesktopAppStore {
 
     try {
       await this.worktreeTracker.load();
+      await this.taskReports
+        .load()
+        .catch((error: unknown) => console.warn("[app-store] task reports were not read", error));
       this.state = { ...this.state, worktreeTotals: this.worktreeTracker.getTotals() };
     } catch (error) {
       console.error(
@@ -6870,6 +6920,7 @@ export class DesktopAppStore {
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
+          this.closingTurns.noteStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -6888,6 +6939,7 @@ export class DesktopAppStore {
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
+          this.closingTurns.noteStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -8098,7 +8150,65 @@ export class DesktopAppStore {
   /** A change of a worktree's task state file is a state change, so readers of the intent refresh. */
   bumpTaskStateRevision(workspaceId: string): void {
     this.taskStateRevisions.set(workspaceId, (this.taskStateRevisions.get(workspaceId) ?? 0) + 1);
+    this.noteTaskStage(workspaceId);
     this.emit();
+  }
+
+  /** Records the stage of the task in a folder, for the report of its time per stage. */
+  private noteTaskStage(workspaceId: string): void {
+    const path = this.state.workspaces.find((entry) => entry.id === workspaceId)?.path;
+    const stage = path ? readState(path)?.stage : undefined;
+    if (!path || !stage) return;
+    this.worktreeTracker
+      .noteStage(path, stage)
+      .catch((error: unknown) => console.warn("[app-store] a task stage was not recorded", error));
+  }
+
+  /**
+   * Writes the report of a task that closes, once: a note at the end of its thread and a saved
+   * record. Only the app's own measurements go in, and the thread's cleanup answer as it wrote it.
+   */
+  private async writeTaskReport(ref: SessionRef): Promise<void> {
+    const key = sessionKey(ref);
+    const owned = this.worktreeTracker.live().find((entry) => sessionKey(entry.owner) === key);
+    if (!owned || this.reportedTasks.has(key)) return;
+    this.reportedTasks.add(key);
+    const stage = readState(owned.path)?.stage;
+    if (stage) await this.worktreeTracker.noteStage(owned.path, stage);
+    const log = this.worktreeTracker.live().find((entry) => entry.path === owned.path)?.stages;
+    const closedAt = new Date().toISOString();
+    const threads = [ref, ...descendantThreads(this.state.childThreadLinks, ref)];
+    const models = new Set(
+      threads.flatMap((thread) => this.sessionFromState(thread)?.config?.modelId ?? []),
+    );
+    const scratch = scratchDirOf(owned.path);
+    const sizes = owned.totalsKept
+      ? await Promise.all(
+          [owned.path, ...(scratch ? [scratch] : [])].map((folder) => readFolderTotal(folder)),
+        )
+      : [];
+    const measured = sizes.filter((size): size is number => size !== undefined);
+    const replies = this.closingTurns.hadTurn(ref)
+      ? (this.sessionState.transcriptCache.get(key) ?? []).filter(
+          (item) => item.kind === "message" && item.role === "assistant",
+        )
+      : [];
+    const cleanup = replies.at(-1);
+    const report: TaskReport = {
+      workspaceId: ref.workspaceId,
+      sessionId: ref.sessionId,
+      title: this.sessionFromState(ref)?.title ?? "",
+      project: basename(owned.projectPath),
+      startedAt: owned.createdAt,
+      closedAt,
+      stages: recordedStages(log ?? [], owned.createdAt, closedAt),
+      models: [...models],
+      threads: threads.length,
+      ...(measured.length > 0 ? { bytes: measured.reduce((sum, size) => sum + size, 0) } : {}),
+      ...(cleanup?.kind === "message" && cleanup.text.trim() ? { cleanup: cleanup.text } : {}),
+    };
+    await this.appendStopNote(ref, taskReportText(report));
+    await this.taskReports.add(report);
   }
 
   private withTaskStateRevisions(input: DesktopAppState): DesktopAppState {

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T21:20:44Z'
-updated_date: '2026-12-31T22:19:58Z'
+updated_date: '2027-01-01T08:08:44Z'
 labels: []
 dependencies: []
 priority: low
@@ -42,6 +42,15 @@ created: 2026-12-31T22:19:58Z
 ---
 
 Seen again 2026-12-31 on PR #339 (change mcp-card-only-on-request, head 1930a3f48). The app reached will-quit but did not exit within 120 s, with 1-minute load from about 487 to 967. It hit both a new MCP test and the untouched session-row-selection test. In the failures that were traced or re-run, every assertion had passed before close. All helper processes had exited; only the Electron main process stayed, blocked in native code. It mostly hit the first app launch of a run. The cause was not found. It probably also failed the first gate into pr, but that gate kept no test result, so this is not proven.
+
+---
+
+author: Lead, answer-before-any-card
+created: 2027-01-01T08:08:44Z
+
+---
+
+Seen again 2027-01-01 on PR #346 (change answer-before-any-card, head ff88b790d), on the existing test "a lead asks the user against Lead decides, and the card shows its reason" in lead-decisions.spec.ts. Same error: the app reached will-quit but did not exit within 120 s. In alternating runs under the same load, the baseline without the change (7d4a78114) failed 3 of 5 and the branch 2 of 5. In the traces of 10 failed runs no test step had an error. 1-minute load was about 900 to 975 on 10 cores. At that time 28 iOS simulators were booted (some for 5 days), about 7400 of 8400 processes on the Mac. The gate's own failed run kept no test result, so for that run the cause is not proven.
 
 ---
 <!-- COMMENTS:END -->

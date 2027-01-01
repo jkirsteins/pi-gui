@@ -1,10 +1,10 @@
 ---
 id: TASK-567
 title: A finished pull request that conflicts with its base gets a merge card
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-31T13:45:51Z'
-updated_date: '2027-01-01T03:34:13Z'
+updated_date: '2027-01-01T05:28:21Z'
 labels:
   - lifecycle
   - merge-queue
@@ -59,9 +59,9 @@ Related tasks: TASK-568, TASK-547, TASK-85.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The merge card shows for an open, non-draft pull request that conflicts with its base and whose required checks did not run on its head, also for the lead of an epic subtask
-- [ ] #2 The card says that the pull request conflicts with its base and that the required checks have not passed on this commit
-- [ ] #3 No merge card shows for a conflicting pull request with a failed required check
+- [x] #1 The merge card shows for an open, non-draft pull request that conflicts with its base and whose required checks did not run on its head, also for the lead of an epic subtask
+- [x] #2 The card says that the pull request conflicts with its base and that the required checks have not passed on this commit
+- [x] #3 No merge card shows for a conflicting pull request with a failed required check
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -71,3 +71,9 @@ Closed as duplicates: TASK-569. Its context is merged into this description.
 
 OpenSpec change: merge-card-on-conflict. User decision 2027-01-01: show the merge card for the conflicting pull request and let the merge queue solve the conflict. Considered and not chosen: the babysitter merges the base in before the card shows. It asks the user later, often does the conflict work and CI twice, and reverses the 2026-12-27 decision that only the merge queue updates a branch with its base. The gap in the silence watch is TASK-573.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #345. The merge card now also shows for an open, non-draft pull request that conflicts with its base and has a pending required check and no failed one, also for epic subtask leads. The card says that the pull request conflicts and that its required checks have not passed on this commit. The merge queue is unchanged: it solves the conflict after the approval and merges only after the required checks pass. Known limits: places that show only the card's heading do not mention the conflict, and an open card keeps its sentence when the conflict goes away.
+<!-- SECTION:FINAL_SUMMARY:END -->

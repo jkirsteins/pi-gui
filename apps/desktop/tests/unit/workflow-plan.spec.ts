@@ -350,7 +350,7 @@ function changeSetup(decidesPlan: (caller: SessionRef) => boolean = () => false)
     isArchived: () => false,
     isArchiving: () => false,
     isRunning: () => false,
-    archiveLead: async () => undefined,
+    archiveLead: async () => true,
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
     openDialogThreads: () => [],

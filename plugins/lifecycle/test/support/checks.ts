@@ -49,12 +49,12 @@ export function graphqlAnswer(prViewJson: string, required?: readonly string[]):
 }
 
 /** Writes what a fake `gh` in `dir` answers: `gh pr view` and `gh api graphql`. */
-export function writeReplies(dir: string, prViewJson: string): void {
+export function writeReplies(dir: string, prViewJson: string, required?: readonly string[]): void {
   const pr = JSON.parse(prViewJson) as { number?: number };
   const number = pr.number ?? 1;
   const url = `https://github.com/acme/widgets/pull/${number}`;
   writeFileSync(join(dir, "reply.json"), JSON.stringify({ url, ...pr, number }));
-  writeFileSync(join(dir, "graphql.json"), graphqlAnswer(prViewJson));
+  writeFileSync(join(dir, "graphql.json"), graphqlAnswer(prViewJson, required));
 }
 
 /** The body of that fake `gh`. */
