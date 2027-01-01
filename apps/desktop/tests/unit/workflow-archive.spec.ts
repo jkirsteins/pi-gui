@@ -71,7 +71,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     settleQuickAnswer: () => undefined,
     retireOwnedWorktree: () => undefined,
     ownsTaskFolders: () => false,
-    runClosingTurn: async () => undefined,
+    closeTask: async () => undefined,
     beginClosingTurn: () => false,
     unpinSession: () => undefined,
     stopThreadRunIfBusy: async (target: SessionRef) => {
@@ -233,7 +233,7 @@ test("a lead whose start resolves while the workflow archive is in progress is a
     unpinSession: () => undefined,
     retireOwnedWorktree: () => undefined,
     ownsTaskFolders: () => false,
-    runClosingTurn: async () => undefined,
+    closeTask: async () => undefined,
     beginClosingTurn: () => false,
     stopThreadRunIfBusy: async (target: SessionRef) => {
       if (target.sessionId !== "worker-a") return;
@@ -352,7 +352,7 @@ test("a finished lead whose closing turn is still going is archived by a later p
       begun.push(target.sessionId);
       return closing;
     },
-    runClosingTurn: async () => undefined,
+    closeTask: async () => undefined,
     retireOwnedWorktree: () => undefined,
     deleteScheduledTasksOfThreads: async () => undefined,
     clearPendingAutoTitle: () => undefined,
@@ -424,7 +424,7 @@ for (const failing of ["alpha", undefined]) {
       unpinSession: () => undefined,
       retireOwnedWorktree: () => undefined,
       ownsTaskFolders: () => false,
-      runClosingTurn: async () => undefined,
+      closeTask: async () => undefined,
       beginClosingTurn: () => false,
       stopThreadRunIfBusy: async () => undefined,
       cancelPendingDialogsForSession: async () => undefined,

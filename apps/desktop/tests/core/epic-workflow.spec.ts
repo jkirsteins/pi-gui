@@ -27,7 +27,7 @@ import {
 } from "../helpers/electron-app";
 import { createChild } from "../helpers/stop-work-rig";
 import { answerCard } from "../helpers/question-cards";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readOptionalLog } from "../helpers/notification-events";
 import { setSessionVisibilityOverride } from "../helpers/session-event-test-helpers";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
@@ -2422,6 +2422,12 @@ test("a finished lead archived by the workflow loses its worktree", async () => 
       .toBeTruthy();
     await expect.poll(() => existsSync(path)).toBe(false);
     await expect.poll(() => branchExists(s.project, branch)).toBe(false);
+    // The lead's task report has the stage the app saw, from its start to its close.
+    const { reports } = JSON.parse(
+      readFileSync(join(s.fixture.userDataDir, "task-reports.json"), "utf8"),
+    ) as { reports: { sessionId: string; stages: { stage: string; ms: number }[] }[] };
+    const report = reports.find((entry) => entry.sessionId === lead.sessionId)!;
+    expect(report.stages.map((entry) => entry.stage)).toEqual(["discuss", "done"]);
   } finally {
     await s.harness.close();
     await s.server.close();

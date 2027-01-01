@@ -111,8 +111,11 @@ export interface WorkspaceOwnerHost {
   retireOwnedWorktree(sessionRef: SessionRef): void;
   /** Whether archiving the thread removes folders of its own: a worktree and its scratch folder. */
   ownsTaskFolders(sessionRef: SessionRef): boolean;
-  /** Gives the thread one turn to clean up after its task. Returns when it ends or its time is up. */
-  runClosingTurn(sessionRef: SessionRef): Promise<void>;
+  /**
+   * Closes the task of a thread that owns task folders: one turn to clean up, which ends by itself
+   * or when its time is up, then the task's report. Does nothing for any other thread.
+   */
+  closeTask(sessionRef: SessionRef): Promise<void>;
   /** Starts that turn behind the caller. True while it is going; false when there is none to wait for. */
   beginClosingTurn(sessionRef: SessionRef): boolean;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -516,7 +519,7 @@ async function closeTasks(
     await store.stopThreadRunIfBusy(sessionRef, { dropNotice: thread !== notified });
     await store.cancelPendingDialogsForSession(sessionRef, { questions: true });
   }
-  for (const owner of owners) await store.runClosingTurn(owner);
+  for (const owner of owners) await store.closeTask(owner);
 }
 
 // Nothing in an archived thread keeps going: its run stops, its queue is dropped and its
@@ -564,7 +567,7 @@ async function archiveIdleSession(
 ): Promise<DesktopAppState> {
   await store.initialize();
   // A busy thread gets no closing turn here: the guarded write below refuses its archive.
-  await store.runClosingTurn(sessionRef);
+  await store.closeTask(sessionRef);
   // The guarded write comes first: a refused archive leaves pins and titles alone.
   // An agent asked for this, so the user's selection stays where it is.
   await store.driver.archiveSessionIfIdle(sessionRef);

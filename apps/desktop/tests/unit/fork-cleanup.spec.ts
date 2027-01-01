@@ -96,7 +96,7 @@ async function fork(environment: "local" | "worktree", failAt: "transcript" | "p
     recordWorktree: (entry: Parameters<WorktreeTracker["record"]>[0]) => tracker.record(entry),
     retireOwnedWorktree: (ref: SessionRef) => tracker.retire(ref),
     ownsTaskFolders: () => false,
-    runClosingTurn: async () => undefined,
+    closeTask: async () => undefined,
     beginClosingTurn: () => false,
     noteSessionCreated: () => undefined,
     updateSessionConfig: () => undefined,

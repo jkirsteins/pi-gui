@@ -58,6 +58,11 @@ export class ClosingTurns {
     return this.host.taskFoldersOf(ref).length > 0;
   }
 
+  /** Whether the thread got its closing message and that turn is over. */
+  hadTurn(ref: SessionRef): boolean {
+    return this.turns.get(keyOf(ref)) === "over";
+  }
+
   /** A thread's run status changed. */
   noteStatus(ref: SessionRef, status: string): void {
     const waiter = this.waiting.get(keyOf(ref));
