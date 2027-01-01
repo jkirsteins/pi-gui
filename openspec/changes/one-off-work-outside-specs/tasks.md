@@ -1,34 +1,34 @@
 ## 0. Set up
 
-- [ ] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Commit this change folder with the first scenario that passes. Open a draft pull request with `--base jk` at the first push.
-- [ ] 0.2 Run `pnpm install` at the repository root if it has no `node_modules`.
+- [x] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Commit this change folder with the first scenario that passes. Open a draft pull request with `--base jk` at the first push.
+- [x] 0.2 Run `pnpm install` at the repository root if it has no `node_modules`.
 
 All paths below are under `plugins/lifecycle/`. Write the tests of each section first and see them fail. The test names are in `## Scenario checks`.
 
 ## 1. The marker and the script gates
 
-- [ ] 1.1 `test/gates.test.ts`: add the three tests. Each uses a change folder with no `specs/`, a `.openspec.yaml` that has `skip_specs: true`, a `proposal.md` with or without `## No specs`, and a review bar.
-- [ ] 1.2 `src/spec.ts`: add `skipsSpecs(changeDir)`. It is true when `.openspec.yaml` has the line `skip_specs: true` at the left margin, with or without a comment after it. Add `noSpecsReason(changeDir)`. It reads `## No specs` of `proposal.md` the way `reviewBar` reads its section.
-- [ ] 1.3 `src/gates.ts`, `designToBuild`: when `skipsSpecs` is true, fail only when there is no reason. The failure asks for a `## No specs` section in `proposal.md`. Otherwise keep the failure for no scenarios.
-- [ ] 1.4 `src/gates.ts`, `buildToPr`: return the failure for no scenarios only when `skipsSpecs` is false. Change nothing in `monitorEntry`.
+- [x] 1.1 `test/gates.test.ts`: add the three tests. Each uses a change folder with no `specs/`, a `.openspec.yaml` that has `skip_specs: true`, a `proposal.md` with or without `## No specs`, and a review bar.
+- [x] 1.2 `src/spec.ts`: add `skipsSpecs(changeDir)`. It is true when `.openspec.yaml` has the line `skip_specs: true` at the left margin, with or without a comment after it. Add `noSpecsReason(changeDir)`. It reads `## No specs` of `proposal.md` the way `reviewBar` reads its section.
+- [x] 1.3 `src/gates.ts`, `designToBuild`: when `skipsSpecs` is true, fail only when there is no reason. The failure asks for a `## No specs` section in `proposal.md`. Otherwise keep the failure for no scenarios.
+- [x] 1.4 `src/gates.ts`, `buildToPr`: return the failure for no scenarios only when `skipsSpecs` is false. Change nothing in `monitorEntry`.
 
 ## 2. The approval card and amendments
 
-- [ ] 2.1 `test/ask.test.ts` and `test/lifecycle-amend.test.ts`: add one test each. The second approves a change without specs through `set_stage`, asserts the reason on the card, edits the review bar in review and amends.
-- [ ] 2.2 `src/design-changes.ts`, `snapshotChange`: copy `.openspec.yaml` too. Change its comment to match.
-- [ ] 2.3 `src/ask.ts`, `costSection`: for a change without specs, return "**Checks:** none. This change has no specs." with no expensive checks.
-- [ ] 2.4 `src/ask.ts`, `designSummary`: for a change without specs, add "**No specs**", a blank line and the reason right after the checks line, and leave out the acceptance criteria.
+- [x] 2.1 `test/ask.test.ts` and `test/lifecycle-amend.test.ts`: add one test each. The second approves a change without specs through `set_stage`, asserts the reason on the card, edits the review bar in review and amends.
+- [x] 2.2 `src/design-changes.ts`, `snapshotChange`: copy `.openspec.yaml` too. Change its comment to match.
+- [x] 2.3 `src/ask.ts`, `costSection`: for a change without specs, return "**Checks:** none. This change has no specs." with no expensive checks.
+- [x] 2.4 `src/ask.ts`, `designSummary`: for a change without specs, add "**No specs**", a blank line and the reason right after the checks line, and leave out the acceptance criteria.
 
 ## 3. The checklists
 
-- [ ] 3.1 `test/gate-agent.test.ts`: add the two tests.
-- [ ] 3.2 `src/gate-agent.ts`, `contractItems`: add this text between the two that are there. `<scenarios>` is the argument. Do not change a word of 3.2 and 3.3: the eval tested these texts.
+- [x] 3.1 `test/gate-agent.test.ts`: add the two tests.
+- [x] 3.2 `src/gate-agent.ts`, `contractItems`: add this text between the two that are there. `<scenarios>` is the argument. Do not change a word of 3.2 and 3.3: the eval tested these texts.
 
   ```text
   None of <scenarios>, and none of their requirements, describes one-off work instead of lasting product behaviour. It fails this item when it describes something that is done once and is then over, such as publishing a release, deploying, editing documentation or getting a person's confirmation. A rule that the product follows every time passes, also when the product itself handles releases, deployments or documents. Name the scenario in the reason.
   ```
 
-- [ ] 3.3 `src/gate-agent.ts`, `design` list: replace "Everything the proposal says will change is covered by at least one scenario." with:
+- [x] 3.3 `src/gate-agent.ts`, `design` list: replace "Everything the proposal says will change is covered by at least one scenario." with:
 
   ```text
   Every change to product behaviour that the proposal, design.md or tasks.md describes is covered by at least one scenario. Product behaviour is what a user or another system can observe when the product runs. This holds also when the proposal says that the change has no specs: the stated reason does not excuse a behaviour change. Work that changes no product behaviour, such as a release, a deployment, a documentation edit, a refactor or a one-time confirmation, needs no scenario and passes this item.
@@ -36,39 +36,39 @@ All paths below are under `plugins/lifecycle/`. Write the tests of each section 
 
 ## 4. The instructions
 
-- [ ] 4.1 `test/prompts.test.ts`: add the test. It reads all five prompt files of this section.
-- [ ] 4.2 `prompts/always.md`, end of rule 1, add: "One-off work is done once and changes no product behaviour, for example a release or a documentation edit. It is a task in the change's `tasks.md`, never a requirement or a scenario."
-- [ ] 4.3 `prompts/designer.md`, after the line on a side remark of the user, add:
+- [x] 4.1 `test/prompts.test.ts`: add the test. It reads all five prompt files of this section.
+- [x] 4.2 `prompts/always.md`, end of rule 1, add: "One-off work is done once and changes no product behaviour, for example a release or a documentation edit. It is a task in the change's `tasks.md`, never a requirement or a scenario."
+- [x] 4.3 `prompts/designer.md`, after the line on a side remark of the user, add:
 
   ```text
   - One-off work becomes a task in `tasks.md` too. Name the command that proves it, when one exists. Every change to product behaviour still needs a scenario, also when it is small or a side effect of one-off work.
   - When the whole change is one-off work, write no delta specs. Put `skip_specs: true` in the change's `.openspec.yaml`, and say why there are no specs in a `## No specs` section of `proposal.md`. The user sees that reason on the approval card. The review bar then says that the change has no scenario checks.
   ```
 
-- [ ] 4.4 `prompts/implementer.md`, before the line that starts "- Keep working until every scenario", add:
+- [x] 4.4 `prompts/implementer.md`, before the line that starts "- Keep working until every scenario", add:
 
   ```text
   - Do the tasks in `tasks.md` that have no scenario too. When a task names a command that proves it, run that command. Report the result of each of these tasks to the lead. When the change has no specs, commit its folder with the first task.
   ```
 
-- [ ] 4.5 `prompts/lead.md`, Design section, after the line that starts "- Then tell the user in the thread what they are about to approve", add:
+- [x] 4.5 `prompts/lead.md`, Design section, after the line that starts "- Then tell the user in the thread what they are about to approve", add:
 
   ```text
   - When the change has no specs, tell the user so and give the reason before that call.
   ```
 
-- [ ] 4.6 `prompts/reviewer.md`, line 3: "Done" is "the scenarios, the tasks without a scenario and the baseline checks".
+- [x] 4.6 `prompts/reviewer.md`, line 3: "Done" is "the scenarios, the tasks without a scenario and the baseline checks".
 
 ## 5. The eval
 
 This section is one-off work with no scenario.
 
-- [ ] 5.1 Move `eval/spec-skip.live.mjs` and `eval/spec-skip/` of this change folder to `test/live/` with `git mv`. No `eval/` folder stays behind.
-- [ ] 5.2 When sections 1 to 4 are done, run `node plugins/lifecycle/test/live/spec-skip.live.mjs`. It takes about 3 minutes and exits 0 when every case meets the bar. Report the table to the lead. If a case misses the bar, report it and stop. Do not change the bar, the cases or the checklist.
+- [x] 5.1 Move `eval/spec-skip.live.mjs` and `eval/spec-skip/` of this change folder to `test/live/` with `git mv`. No `eval/` folder stays behind.
+- [x] 5.2 When sections 1 to 4 are done, run `node plugins/lifecycle/test/live/spec-skip.live.mjs`. It takes about 3 minutes and exits 0 when every case meets the bar. Report the table to the lead. If a case misses the bar, report it and stop. Do not change the bar, the cases or the checklist.
 
 ## 6. Finish
 
-- [ ] 6.1 Run `pnpm test` in `plugins/lifecycle`, then `pnpm check` at the repository root. Fix what this change broke.
+- [x] 6.1 Run `pnpm test` in `plugins/lifecycle`, then `pnpm check` at the repository root. Fix what this change broke.
 - [ ] 6.2 Only when the lead says so: run `openspec archive one-off-work-outside-specs -y`, commit and push.
 
 ## Scenario checks
