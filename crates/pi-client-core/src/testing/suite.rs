@@ -56,6 +56,43 @@ pub enum Shows {
     Queued,
 }
 
+/// A message of the host's queue. Steer, Edit and Delete are allowed unless it steers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HostQueued {
+    /// Its message id.
+    pub id: &'static str,
+    /// Its text.
+    pub text: &'static str,
+    /// How many attachments it has.
+    pub attachments: u32,
+    /// Whether it steers the running turn.
+    pub steering: bool,
+}
+
+/// A queued row the view shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueueRow {
+    /// Its text.
+    pub text: String,
+    /// How many attachments it shows.
+    pub attachments: u32,
+    /// Whether it is marked as steering.
+    pub steering: bool,
+    /// Why its last change failed.
+    pub error: Option<String>,
+    /// Whether it offers any action.
+    pub actions: bool,
+}
+
+/// The card the view shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardRow {
+    /// Its request id.
+    pub id: String,
+    /// The ticked option.
+    pub ticked: Option<u32>,
+}
+
 /// Where the host lists the message sent last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Listed {
@@ -63,6 +100,9 @@ pub enum Listed {
     Transcript,
     /// In its queue.
     Queue,
+    /// Taken out of its queue, and not in its transcript yet. A host that publishes both at once
+    /// publishes nothing here.
+    Taken,
     /// In neither.
     Nowhere,
 }
@@ -144,6 +184,27 @@ pub trait Surface {
     fn stop_offered(&self) -> bool;
     /// Moves the surface's clock on.
     fn pass(&mut self, ms: u64);
+    /// The host publishes these messages as the queue of the open thread.
+    fn host_queue(&mut self, queue: &[HostQueued]);
+    /// The queued rows the view shows, in order.
+    fn queue_rows(&mut self) -> Vec<QueueRow>;
+    /// The user presses Steer on the queued row with this text, which makes a `RequestKind::Steer` request.
+    fn press_steer(&mut self, text: &str);
+    /// The user presses Delete on the queued row with this text, which makes a `RequestKind::Delete` request.
+    fn press_delete(&mut self, text: &str);
+    /// The user presses Edit on the queued row with this text, and the host opens the edit at
+    /// once. The next `submit` makes a `RequestKind::QueuedEdit` request.
+    fn press_edit_queued(&mut self, text: &str);
+    /// The host publishes these cards of the open thread, each with the options "Yes" and "No".
+    fn host_cards(&mut self, cards: &[&str]);
+    /// The card the view shows.
+    fn shown_card(&mut self) -> Option<CardRow>;
+    /// The user ticks an option of the shown card. `submit` then sends a `RequestKind::CardAnswer` request.
+    fn tick(&mut self, option: u32);
+    /// The error the view shows for an answer.
+    fn answer_error(&mut self) -> Option<String>;
+    /// The host lists the text of the answer `request` in its transcript.
+    fn host_lists_answer(&mut self, request: &Request);
 }
 
 fn rows(of: &[&str]) -> Vec<String> {
@@ -240,6 +301,17 @@ fn sent_then_queued(surface: &mut impl Surface) {
     let id = host.held()[0];
     surface.reply(host.release(id).expect("held send"));
     assert_eq!(surface.shows("hello"), [Shows::Queued]);
+    surface.host_lists_sent(Listed::Taken);
+    assert!(
+        matches!(
+            surface.shows("hello").as_slice(),
+            [Shows::Queued | Shows::Transcript]
+        ),
+        "once while it is taken: {:?}",
+        surface.shows("hello")
+    );
+    surface.host_lists_sent(Listed::Transcript);
+    assert_eq!(surface.shows("hello"), [Shows::Transcript]);
 }
 
 fn sent_then_taken_out_and_refused(surface: &mut impl Surface) {
@@ -732,6 +804,24 @@ macro_rules! client_core_suite {
             $crate::testing::suite::stop_needs_a_running_thread_that_no_other_thread_leads(&mut $make());
         }
         #[test]
+        fn suite_a_queue_change_shows_at_once_and_comes_back_when_it_fails() {
+            $crate::testing::suite::a_queue_change_shows_at_once_and_comes_back_when_it_fails(
+                &mut $make(),
+            );
+        }
+        #[test]
+        fn suite_a_card_answer_closes_the_card_and_never_blocks_the_next_one() {
+            $crate::testing::suite::a_card_answer_closes_the_card_and_never_blocks_the_next_one(
+                &mut $make(),
+            );
+        }
+        #[test]
+        fn suite_a_failed_card_answer_brings_back_the_card_or_keeps_the_text() {
+            $crate::testing::suite::a_failed_card_answer_brings_back_the_card_or_keeps_the_text(
+                &mut $make(),
+            );
+        }
+        #[test]
         fn suite_a_stop_shows_until_its_run_ends() {
             $crate::testing::suite::a_stop_shows_until_its_run_ends(&mut $make());
         }
@@ -874,4 +964,249 @@ pub fn a_stop_shows_until_its_run_ends(surface: &mut impl Surface) {
     surface.pass(1);
     assert!(!surface.stopping(), "the hold ran out");
     assert!(surface.stop_offered());
+}
+
+const THREE: [HostQueued; 3] = [
+    HostQueued {
+        id: "m-one",
+        text: "one",
+        attachments: 0,
+        steering: false,
+    },
+    HostQueued {
+        id: "m-two",
+        text: "two",
+        attachments: 0,
+        steering: false,
+    },
+    HostQueued {
+        id: "m-three",
+        text: "three",
+        attachments: 1,
+        steering: false,
+    },
+];
+
+fn queued(text: &str, attachments: u32) -> QueueRow {
+    QueueRow {
+        text: text.to_owned(),
+        attachments,
+        steering: false,
+        error: None,
+        actions: true,
+    }
+}
+
+fn on_its_way(text: &str, attachments: u32, steering: bool) -> QueueRow {
+    QueueRow {
+        steering,
+        actions: false,
+        ..queued(text, attachments)
+    }
+}
+
+fn failed(text: &str, attachments: u32, error: &str) -> QueueRow {
+    QueueRow {
+        error: Some(error.to_owned()),
+        ..queued(text, attachments)
+    }
+}
+
+/// A thread that runs and has its rows.
+fn running(surface: &mut impl Surface) {
+    start(surface);
+    surface.set_running("t1", true);
+}
+
+/// Steers the first, deletes the second and sends a new text for the third, with the host holding
+/// all three; returns their request ids. `before` are the rows at the start.
+fn change_all_three(
+    surface: &mut impl Surface,
+    host: &mut FakeHost,
+    before: [QueueRow; 3],
+) -> [u64; 3] {
+    let [_, two, three] = before;
+    let mut ids = [0; 3];
+    let _ = surface.take_requests();
+    surface.press_steer("one");
+    assert_eq!(
+        surface.queue_rows(),
+        [on_its_way("one", 0, true), two, three.clone()]
+    );
+    surface.press_delete("two");
+    assert_eq!(surface.queue_rows(), [on_its_way("one", 0, true), three]);
+    surface.press_edit_queued("three");
+    assert_eq!(surface.composer_text(), "three");
+    surface.type_text("three, edited");
+    surface.submit();
+    assert_eq!(
+        surface.queue_rows(),
+        [
+            on_its_way("one", 0, true),
+            on_its_way("three, edited", 1, false)
+        ]
+    );
+    assert_eq!(surface.composer_text(), "draft");
+    let asked = surface.take_requests();
+    for (at, kind) in [
+        RequestKind::Steer,
+        RequestKind::Delete,
+        RequestKind::QueuedEdit,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let of_kind: Vec<_> = asked.iter().filter(|r| r.kind == kind).collect();
+        assert_eq!(of_kind.len(), 1, "one {kind:?} request: {asked:?}");
+        ids[at] = of_kind[0].id;
+        host.receive(of_kind[0].clone());
+    }
+    ids
+}
+
+/// Steer, Delete and Edit of queued messages show at once and come back when the host refuses.
+pub fn a_queue_change_shows_at_once_and_comes_back_when_it_fails(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    for kind in [
+        RequestKind::Steer,
+        RequestKind::Delete,
+        RequestKind::QueuedEdit,
+    ] {
+        host.plan(kind, Plan::Hold);
+    }
+    running(surface);
+    surface.host_queue(&THREE);
+    surface.type_text("draft");
+
+    let [steer, delete, edit] = change_all_three(
+        surface,
+        &mut host,
+        [queued("one", 0), queued("two", 0), queued("three", 1)],
+    );
+    surface.reply(host.refuse(steer, "no steer").expect("held steer"));
+    surface.reply(host.refuse(delete, "no delete").expect("held delete"));
+    surface.reply(host.refuse(edit, "no edit").expect("held edit"));
+    let back = [
+        failed("one", 0, "no steer"),
+        failed("two", 0, "no delete"),
+        failed("three", 1, "no edit"),
+    ];
+    assert_eq!(surface.queue_rows(), back);
+    assert_eq!(surface.composer_text(), "three, edited\n\ndraft");
+
+    surface.type_text("draft");
+    let ids = change_all_three(surface, &mut host, back);
+    for id in ids {
+        surface.reply(host.release(id).expect("held change"));
+    }
+    let seen = surface.queue_rows();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen[0].steering && seen[0].error.is_none(), "{seen:?}");
+    assert_eq!(
+        (seen[1].text.as_str(), seen[1].attachments),
+        ("three, edited", 1)
+    );
+    assert_eq!(surface.composer_text(), "draft");
+    surface.host_queue(&[
+        HostQueued {
+            steering: true,
+            ..THREE[0]
+        },
+        HostQueued {
+            text: "three, edited",
+            ..THREE[2]
+        },
+    ]);
+    let seen = surface.queue_rows();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen[0].steering && seen[0].error.is_none(), "{seen:?}");
+    assert_eq!(seen[1], queued("three, edited", 1));
+    assert_eq!(surface.composer_text(), "draft");
+}
+
+/// The answer request the surface made, handed to the host.
+fn answer_sent(surface: &mut impl Surface, host: &mut FakeHost) -> Request {
+    let mut asked = requests_of(surface, RequestKind::CardAnswer);
+    assert_eq!(asked.len(), 1, "one answer request");
+    host.receive(asked[0].clone());
+    asked.remove(0)
+}
+
+fn card(id: &str, ticked: Option<u32>) -> CardRow {
+    CardRow {
+        id: id.to_owned(),
+        ticked,
+    }
+}
+
+/// An answered card closes at once, and its answer blocks neither the next card nor its answer.
+pub fn a_card_answer_closes_the_card_and_never_blocks_the_next_one(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::CardAnswer, Plan::Hold);
+    running(surface);
+    surface.host_cards(&["c1"]);
+    let _ = surface.take_requests();
+    surface.tick(0);
+    surface.type_text("first");
+    surface.submit();
+    assert_eq!(surface.shown_card(), None);
+    assert_eq!(surface.composer_text(), "");
+    assert_eq!(surface.shows("first"), [Shows::Sending]);
+    let first = answer_sent(surface, &mut host);
+    assert_eq!(first.card.as_deref(), Some("c1"));
+
+    surface.host_cards(&["c1", "c2"]);
+    assert_eq!(surface.shown_card(), Some(card("c2", None)));
+    surface.type_text("second");
+    surface.submit();
+    assert_eq!(surface.shown_card(), None);
+    let second = answer_sent(surface, &mut host);
+    assert_eq!(second.card.as_deref(), Some("c2"));
+    assert_eq!(surface.shows("second"), [Shows::Sending]);
+
+    surface.host_cards(&["c2"]);
+    surface.host_lists_answer(&first);
+    surface.reply(host.release(first.id).expect("held answer"));
+    assert_eq!(surface.shows("first"), [Shows::Transcript]);
+    assert_eq!(surface.shows("second"), [Shows::Sending]);
+    assert_eq!(surface.shown_card(), None);
+}
+
+/// A failed answer brings back its card, or keeps its text when the card is gone.
+pub fn a_failed_card_answer_brings_back_the_card_or_keeps_the_text(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::CardAnswer, Plan::Hold);
+    running(surface);
+    surface.host_cards(&["c1"]);
+    let _ = surface.take_requests();
+    surface.tick(1);
+    surface.type_text("answer");
+    surface.submit();
+    let sent = answer_sent(surface, &mut host);
+    surface.type_text("typed");
+    surface.reply(
+        host.refuse(sent.id, "desktop refused")
+            .expect("held answer"),
+    );
+    assert_eq!(surface.shown_card(), Some(card("c1", Some(1))));
+    assert_eq!(surface.composer_text(), "answer\n\ntyped");
+    assert_eq!(surface.answer_error().as_deref(), Some("desktop refused"));
+    assert!(surface.shows("answer").is_empty());
+
+    surface.submit();
+    assert_eq!(surface.shown_card(), None);
+    let again = answer_sent(surface, &mut host);
+    assert_eq!(again.card.as_deref(), Some("c1"));
+    assert_eq!(again.text.as_deref(), Some("answer\n\ntyped"));
+    surface.host_cards(&[]);
+    surface.reply(
+        host.refuse(again.id, "Already answered")
+            .expect("held answer"),
+    );
+    assert_eq!(surface.shown_card(), None);
+    assert_eq!(
+        surface.shows("answer\n\ntyped"),
+        [Shows::Failed("Already answered".into())]
+    );
+    assert_eq!(surface.composer_text(), "");
 }

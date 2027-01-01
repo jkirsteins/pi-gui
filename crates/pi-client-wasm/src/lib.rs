@@ -13,7 +13,10 @@ mod thread_list;
 pub use thread_actions::{archive_asks, can_stop, change_of, edit, name_changes, question};
 pub use thread_list::{build_thread_list, folder_activity, mark_facts, thread_mark};
 
-pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Shown, patch_tokens};
+pub use client::{
+    DesktopClient, DesktopEffect, EditThread, Flush, Out, PayloadDecision, QueuedEditSnapshot,
+    Shown, patch_tokens,
+};
 
 use pi_client_core::card_answers::CardAnswer;
 use pi_client_core::image_paths::{ImageShow, NamedImages, PathText};

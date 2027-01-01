@@ -8,6 +8,7 @@ fn send(id: u64) -> Request {
         kind: RequestKind::Send,
         thread: "t1".into(),
         text: Some("hello".into()),
+        card: None,
     }
 }
 
