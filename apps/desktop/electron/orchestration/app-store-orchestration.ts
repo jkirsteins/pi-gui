@@ -383,6 +383,11 @@ async function createChildThreadRecord(
       undefined,
       prompt,
     );
+    // A saved billing type belongs to its model; another named model takes the normal billing rule.
+    const named = input.settings?.model;
+    const saved = createOptions?.initialModel;
+    const keepsBilling =
+      !named || (named.provider === saved?.provider && named.modelId === saved?.modelId);
     const parentFlags = parentFlag(input.parentSessionId, (name) =>
       store.isBuiltinExtensionEnabled(name),
     );
@@ -390,6 +395,7 @@ async function createChildThreadRecord(
       workspace,
       {
         ...createOptions,
+        ...(keepsBilling ? {} : { billing: undefined }),
         ...(input.settings?.model ? { initialModel: input.settings.model } : {}),
         ...(input.settings?.effort ? { initialThinkingLevel: input.settings.effort } : {}),
         ...(parentFlags ? { extensionFlagValues: parentFlags } : {}),
