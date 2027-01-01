@@ -130,6 +130,14 @@ impl Model {
         self.outgoing.waiting().iter().any(|w| w.thread == thread)
     }
 
+    /// Whether a message of `thread` with files waits for the desktop's answer.
+    pub(crate) fn files_on_the_way(&self, thread: &str) -> bool {
+        self.outgoing
+            .waiting()
+            .iter()
+            .any(|w| w.thread == thread && w.sending && self.attached.contains_key(&w.id))
+    }
+
     pub(crate) fn add_waiting(
         &mut self,
         id: &str,
@@ -551,9 +559,9 @@ impl Model {
                     });
                     continue;
                 }
-                RowState::Sending => "Sending",
                 RowState::Waiting { left: true } => "Not confirmed. Checks when connected",
-                RowState::Waiting { left: false } => "Sends when connected",
+                RowState::Waiting { left: false } if self.stale() => "Sends when connected",
+                RowState::Sending | RowState::Waiting { left: false } => "Sending",
             };
             waiting.push(WaitingMessageView {
                 id: row.id,

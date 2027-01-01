@@ -107,6 +107,15 @@ impl Uploads {
         })
     }
 
+    /// Whether the files of a message of `thread` upload now.
+    pub fn sends_for(&self, thread: &str) -> bool {
+        self.outgoing.as_ref().is_some_and(|out| match &out.target {
+            Target::Thread { thread: from, .. } => from == thread,
+            Target::Waiting { message } => message.thread == thread,
+            Target::Start { .. } => false,
+        })
+    }
+
     /// Whether another send is running and this composer has attachments.
     pub fn blocks_other_thread(&self) -> bool {
         self.outgoing.is_some() && !self.drafts.is_empty()

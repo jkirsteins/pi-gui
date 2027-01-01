@@ -165,7 +165,7 @@ fn messages_sent_while_reconnecting_go_out_in_order_once_each() {
     open(&mut shell, &mut desktop, "t");
     assert_eq!(
         waiting(&shell),
-        [row("one", "Sending", false), waits("two")]
+        [row("one", "Sending", false), row("two", "Sending", true)]
     );
     shell.send(Event::Queue {
         text: "five".into(),
@@ -239,7 +239,7 @@ fn an_unanswered_message_goes_out_again_with_its_id() {
         send(&mut shell, "two");
         reconnect(&mut shell, &mut desktop);
         shell.deliver(&mut desktop, &with_message_id(&a, in_queue));
-        assert_eq!(waiting(&shell), [waits("two")]);
+        assert_eq!(waiting(&shell), [row("two", "Sending", true)]);
         let again = sends(&shell, &mut desktop);
         assert_eq!(again, [(a.clone(), "t".into(), "one".into())]);
         answer(&mut shell, &mut desktop, &a, true, None);

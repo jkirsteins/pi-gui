@@ -250,7 +250,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
     let view = composer(&shell);
     assert!(view.attachments.is_empty());
     assert!(view.pending);
-    assert!(!view.can_send && !view.can_steer && !view.can_queue);
+    assert!(view.can_send);
     assert_eq!(
         view.upload,
         Some(UploadView {
@@ -349,9 +349,6 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
     let id = message_id_sent(&shell);
     shell.advance(100);
     shell.send(Event::OpenThread { thread: "u".into() });
-    attach_in(&mut shell, "u", AttachKind::File, "u.txt", vec![2; 5]);
-    assert!(!composer(&shell).can_send);
-    shell.send(Event::Send { text: "no".into() });
     let messages = drive(&mut shell, &mut desktop);
     let commands: Vec<_> = messages
         .iter()
@@ -369,6 +366,17 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
             attachments: vec![format!("{id}-0")]
         }
     );
+
+    let (mut shell, _desktop) = online(Some(VersionRange { min: 1, max: 3 }), ThreadStatus::Idle);
+    attach(&mut shell, AttachKind::File, "n.txt", vec![1; 20]);
+    shell.send(Event::Send { text: "hi".into() });
+    shell.advance(100);
+    let view = composer(&shell);
+    assert!(!view.can_send && !view.can_steer && !view.can_queue);
+    shell.send(Event::OpenThread { thread: "u".into() });
+    attach_in(&mut shell, "u", AttachKind::File, "u.txt", vec![2; 5]);
+    let view = composer(&shell);
+    assert!(!view.can_send && !view.can_steer && !view.can_queue);
 }
 
 fn limit(name: &str) -> f64 {
@@ -616,22 +624,19 @@ fn a_25_mb_upload_stays_under_the_relay_rate_limit_also_when_acknowledgements_st
 
 #[test]
 fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back() {
-    let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
+    // from version 16 such a message waits in the list, so this needs an older desktop
+    let (mut shell, mut desktop) =
+        online(Some(VersionRange { min: 1, max: 3 }), ThreadStatus::Idle);
     attach(&mut shell, AttachKind::Image, "a.png", pattern(100));
     attach(&mut shell, AttachKind::File, "b.txt", vec![1; 10]);
     shell.send(Event::Send {
         text: String::new(),
     });
-    let id = message_id_sent(&shell);
     shell.advance(100);
-    desktop.read(&shell);
+    let upload = started(&desktop.read(&shell));
     shell.deliver(
         &mut desktop,
-        &result(
-            &format!("{id}-0"),
-            false,
-            Some("a.png: Image is larger than 10 MB."),
-        ),
+        &result(&upload, false, Some("a.png: Image is larger than 10 MB.")),
     );
     let view = composer(&shell);
     assert_eq!(
@@ -643,7 +648,6 @@ fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back(
     shell.advance(1000);
     assert!(desktop.read(&shell).is_empty());
 
-    // from version 16 an interrupted message waits, so this part needs an older desktop
     let (mut shell, mut desktop) =
         online(Some(VersionRange { min: 1, max: 3 }), ThreadStatus::Idle);
     attach(&mut shell, AttachKind::Image, "a.png", pattern(100));
@@ -691,19 +695,16 @@ fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back(
         "{after:?}"
     );
 
-    let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
+    let (mut shell, mut desktop) =
+        online(Some(VersionRange { min: 1, max: 3 }), ThreadStatus::Idle);
     attach(&mut shell, AttachKind::File, "b.txt", vec![1; 10]);
     shell.send(Event::Send {
         text: String::new(),
     });
-    let id = message_id_sent(&shell);
     shell.advance(100);
     shell.send(Event::OpenThread { thread: "u".into() });
-    desktop.read(&shell);
-    shell.deliver(
-        &mut desktop,
-        &result(&format!("{id}-0"), false, Some("b.txt: Nope")),
-    );
+    let upload = started(&desktop.read(&shell));
+    shell.deliver(&mut desktop, &result(&upload, false, Some("b.txt: Nope")));
     let view = composer(&shell);
     assert!(view.error.is_none() && view.attachments.is_empty());
     shell.advance(1000);
@@ -713,6 +714,16 @@ fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back(
             .iter()
             .all(|m| !matches!(m, Message::Command { .. }))
     );
+}
+
+fn started(messages: &[Message]) -> String {
+    messages
+        .iter()
+        .find_map(|m| match m {
+            Message::UploadStart { upload, .. } => Some(upload.clone()),
+            _ => None,
+        })
+        .expect("a started upload")
 }
 
 fn two_threads() -> Message {
@@ -924,4 +935,125 @@ fn a_message_with_attachments_waits_and_uploads_again_after_a_loss() {
             "Not sent: the desktop does not list the thread."
         )]
     );
+}
+
+/// Takes every upload and answers every command, refusing the uploads of message `refused`.
+fn serve(shell: &mut Shell, desktop: &mut FakeDesktop, refused: Option<&str>) -> Vec<Message> {
+    let mut commands = Vec::new();
+    let mut sizes = std::collections::HashMap::new();
+    for _ in 0..200 {
+        shell.advance(50);
+        for message in desktop.read(shell) {
+            match message {
+                Message::UploadStart { upload, size, .. } => {
+                    sizes.insert(upload, size as usize);
+                }
+                Message::UploadChunk { upload, data, .. } => {
+                    let left = sizes.get_mut(&upload).expect("a started upload");
+                    *left -= decode(&data).len();
+                    if *left == 0 {
+                        let ok = !refused.is_some_and(|id| upload.starts_with(id));
+                        let error = (!ok).then_some("too big");
+                        shell.deliver(desktop, &result(&upload, ok, error));
+                    }
+                }
+                Message::Command { ref id, .. } => {
+                    let answer = Message::CommandResult {
+                        id: id.clone(),
+                        ok: true,
+                        error: None,
+                        run: None,
+                        thread: None,
+                    };
+                    commands.push(message);
+                    shell.deliver(desktop, &answer);
+                }
+                _ => {}
+            }
+        }
+    }
+    commands
+}
+
+fn sends(commands: &[Message]) -> Vec<(String, String, Vec<String>)> {
+    commands
+        .iter()
+        .map(|message| match message {
+            Message::Command {
+                thread,
+                action: ThreadAction::Send { text, attachments },
+                ..
+            } => (thread.clone(), text.clone(), attachments.clone()),
+            other => panic!("not a send: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn messages_sent_during_an_upload_go_out_after_it_with_their_own_files() {
+    for (other_thread, refuse) in [(false, false), (true, false), (false, true)] {
+        let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
+        attach(&mut shell, AttachKind::Image, "a.png", pattern(100_000));
+        shell.send(Event::Send { text: "one".into() });
+        let one = message_id_sent(&shell);
+        shell.advance(100);
+        let second = if other_thread { "u" } else { "t" };
+        if other_thread {
+            shell.send(Event::OpenThread { thread: "u".into() });
+        }
+        attach_in(&mut shell, second, AttachKind::File, "b.txt", vec![1; 10]);
+        shell.send(Event::Send { text: "two".into() });
+        let two = message_id_sent(&shell);
+        let mut expected = vec![("t".to_owned(), "one".to_owned(), vec![format!("{one}-0")])];
+        expected.push((
+            second.to_owned(),
+            "two".to_owned(),
+            vec![format!("{two}-0")],
+        ));
+        if !other_thread {
+            shell.send(Event::Send {
+                text: "three".into(),
+            });
+            expected.push(("t".to_owned(), "three".to_owned(), vec![]));
+            let rows = shell.view().thread.expect("T is open").waiting;
+            let shown: Vec<_> = rows
+                .into_iter()
+                .map(|w| (w.text, w.attachments, w.label))
+                .collect();
+            let sending = |text: &str, files: &[&str]| {
+                let files = files.iter().map(|&f| f.to_owned()).collect::<Vec<_>>();
+                (text.to_owned(), files, "Sending".to_owned())
+            };
+            assert_eq!(
+                shown,
+                [
+                    sending("one", &["a.png"]),
+                    sending("two", &["b.txt"]),
+                    sending("three", &[]),
+                ]
+            );
+            assert!(composer(&shell).attachments.is_empty());
+        }
+
+        let commands = serve(&mut shell, &mut desktop, refuse.then_some(one.as_str()));
+        if refuse {
+            expected.remove(0);
+        }
+        assert_eq!(sends(&commands), expected);
+        if refuse {
+            let failed = shell.view().thread.expect("T is open").failed;
+            let shown: Vec<_> = failed
+                .into_iter()
+                .map(|m| (m.text, m.attachments, m.reason))
+                .collect();
+            assert_eq!(
+                shown,
+                [(
+                    "one".to_owned(),
+                    vec!["a.png".to_owned()],
+                    "too big".to_owned()
+                )]
+            );
+        }
+    }
 }
