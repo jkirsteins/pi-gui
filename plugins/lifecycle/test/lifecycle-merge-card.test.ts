@@ -585,7 +585,7 @@ test("without a known conflict, or with a failed check, the card waits", async (
   for (const [label, reply] of Object.entries(cases)) {
     const t = await setUp();
     try {
-      t.setReply(reply, ["ci"]);
+      t.setReply(reply, label === "failed" ? ["ci", "lint"] : ["ci"]);
       await t.fire("agent_settled");
       assert.equal(t.selects.length, 0, label);
       t.setReply(conflicting(), ["ci"]);

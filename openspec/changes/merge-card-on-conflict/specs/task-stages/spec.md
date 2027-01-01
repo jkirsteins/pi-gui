@@ -16,6 +16,6 @@ The plugin SHALL offer the merge card of a ready pull request also for one that 
 
 #### Scenario: Without a known conflict, or with a failed check, the card waits
 
-- **WHEN** a lead in the monitor stage with a UI settles once for each of these answers of the fake `gh` about PR #21, which is open, not a draft and CONFLICTING with one required check not reported unless said otherwise: that check failed; a draft; the required checks cannot be read; MERGEABLE; UNKNOWN
+- **WHEN** a lead in the monitor stage with a UI settles once for each of these answers of the fake `gh` about PR #21, which is open, not a draft and CONFLICTING with one required check not reported unless said otherwise: that check failed and a second required check is not reported; a draft; the required checks cannot be read; MERGEABLE; UNKNOWN
 - **AND** then `gh` prints it as CONFLICTING with that check not reported, and the `lifecycle-merge-check` command runs in the idle lead
 - **THEN** no card was shown before the command, and exactly one after it

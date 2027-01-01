@@ -35,3 +35,23 @@ Paths are under `plugins/lifecycle/`. Write the tests first and see them fail.
 
 - On Lead decides for merge an open pull request joins the merge queue before its checks pass: `node --test --test-reporter=tap --test-name-pattern="^on Lead decides for merge an open pull request joins the merge queue before its checks pass$" plugins/lifecycle/test/lead-decisions.test.ts | grep -Ec "^ok [0-9]+ - on Lead decides for merge an open pull request joins the merge queue before its checks pass$"`
   (about 5 s)
+
+## Review fix round 1
+
+The finding is accepted. Paths are under `plugins/lifecycle/`. No product code and no check command changes. One scenario gets new words.
+
+- [x] R1.1 Finding 1 (rule 3: the check misses a failure that the review bar covers). The failed case has one required check, and it failed. So no required check is pending, and the case gives no card even when the code ignores failures. The case needs a second required check that is still pending.
+  - In `test/lifecycle-merge-card.test.ts`, in the test `without a known conflict, or with a failed check, the card waits`, replace the line `t.setReply(reply, ["ci"]);` with:
+
+    ```ts
+    t.setReply(reply, label === "failed" ? ["ci", "lint"] : ["ci"]);
+    ```
+
+    `lint` is then required and not reported. Change nothing else in the test.
+  - Prove the test. It passes on the current code, because the code is correct. In `src/merge-ready.ts`, temporarily replace the return line of `isConflictPending` with the line below. Run the check command of this scenario. It must print `0` and exit 1, and the test must fail with the message `failed` and `1 !== 0`. Then restore the line and run the command again. It must print `1` and exit 0.
+
+    ```ts
+    return pr?.state === "OPEN" && pr.outcome.unfinished.length > 0 && pr.mergeable === "CONFLICTING" && !pr.isDraft;
+    ```
+
+  - Commit the test together with the edits under `openspec/changes/merge-card-on-conflict/` (`tasks.md` and `specs/task-stages/spec.md`), and push. Do not commit the temporary line.
