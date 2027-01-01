@@ -114,6 +114,8 @@ export type TimelineTranscriptItem = Exclude<TranscriptMessage, SessionTranscrip
 export type TimelineOutgoingMessage = Extract<TranscriptMessage, { kind: "message" }> & {
   readonly sendStatus: readonly MessageSendStatus[];
   readonly attachmentIds: readonly string[];
+  /** The option a card answer picked. */
+  readonly answerOption: string | null;
 };
 
 export interface TimelineTurnMarker {

@@ -136,7 +136,7 @@ struct SendStatus {
 
 #[derive(Serialize)]
 struct SendAction {
-    /// "retry", "edit", "steer" or "delete".
+    /// "retry", "edit", "edit-queued", "steer" or "delete".
     kind: &'static str,
     label: &'static str,
 }
@@ -144,16 +144,23 @@ struct SendAction {
 impl From<Row> for MessageRow {
     fn from(row: Row) -> Self {
         let line = match row.state {
-            RowState::Failed(reason) => Some(("failed", "Failed to send", Some(reason))),
+            RowState::Failed(ref reason) => {
+                Some(("failed", "Failed to send", Some(reason.clone())))
+            }
             RowState::Sending | RowState::Waiting { .. } => Some(("sending", "Sending", None)),
-            RowState::Queued => Some(("queued", "Queued", row.error)),
-            RowState::Steering => Some(("steering", "Steering", row.error)),
+            RowState::Queued => Some(("queued", "Queued", row.error.clone())),
+            RowState::Steering => Some(("steering", "Steering", row.error.clone())),
             RowState::Started => None,
+        };
+        // Edit of a queued message and of a failed one go different ways.
+        let edit = match row.state {
+            RowState::Queued | RowState::Steering => "edit-queued",
+            _ => "edit",
         };
         let actions: Vec<SendAction> = [
             (row.can_steer, "steer", "Steer"),
             (row.can_retry, "retry", "Retry"),
-            (row.can_edit, "edit", "Edit"),
+            (row.can_edit, edit, "Edit"),
             (row.can_delete, "delete", "Delete"),
         ]
         .into_iter()
@@ -795,6 +802,13 @@ impl ClientCore {
         self.client.card_answered(workspace_id, session_id, card)
     }
 
+    /// Whether an answer from the composer of this thread is on its way.
+    #[wasm_bindgen(js_name = cardAnswerPending)]
+    #[must_use]
+    pub fn card_answer_pending(&self, workspace_id: &str, session_id: &str) -> bool {
+        self.client.card_answer_pending(workspace_id, session_id)
+    }
+
     /// Why the last answer of a card failed, or undefined.
     #[wasm_bindgen(js_name = cardError)]
     #[must_use]
@@ -811,20 +825,19 @@ impl ClientCore {
     ///
     /// Fails when `random` is not 16 bytes, or `answer` does not have its form.
     #[wasm_bindgen(js_name = cardAnswerBegin)]
-    pub fn card_answer_begin(
-        &mut self,
-        answer: &str,
-        random: &[u8],
-    ) -> Result<Option<String>, JsError> {
+    pub fn card_answer_begin(&mut self, answer: &str, random: &[u8]) -> Result<String, JsError> {
         let random: [u8; 16] = random
             .try_into()
             .map_err(|_| JsError::new("an answer needs 16 random bytes"))?;
         let answer: AnswerInput =
             serde_json::from_str(answer).map_err(|error| JsError::new(&error.to_string()))?;
-        Ok(self
-            .client
-            .card_answer_begin(answer.into(), random)
-            .map(|(id, out)| json(&AnswerOut { id, out })))
+        // `null` while the card has an answer.
+        Ok(json(
+            &self
+                .client
+                .card_answer_begin(answer.into(), random)
+                .map(|(id, out)| AnswerOut { id, out }),
+        ))
     }
 
     /// The host answered a card answer; `error` is undefined when it took it.

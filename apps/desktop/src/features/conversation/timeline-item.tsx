@@ -52,10 +52,13 @@ import {
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 
 /** Whether the shown thread's run is being stopped; a context, so it reaches the memoised rows. */
-/** Retry and Edit of a message that was not sent. */
+/** The actions of a message after the transcript: queued, or not sent. */
 export interface MessageActions {
   readonly retry: (messageId: string, attachmentIds: readonly string[]) => void;
   readonly edit: (messageId: string) => void;
+  readonly "edit-queued": (messageId: string) => void;
+  readonly steer: (messageId: string) => void;
+  readonly delete: (messageId: string) => void;
 }
 
 export const MessageActionsContext = createContext<MessageActions | null>(null);
@@ -215,6 +218,17 @@ function TimelineCustomMessage({ item }: { readonly item: SessionTranscriptCusto
   );
 }
 
+/** A queued row keeps the test id it had in the list above the message box. */
+const ROW_TEST_IDS: Partial<Record<string, string>> = {
+  queued: "queued-composer-message",
+  steering: "queued-composer-message",
+};
+/** A refused queue change is an alert of its row. */
+const REASON_ROLES: Partial<Record<string, "alert">> = { queued: "alert", steering: "alert" };
+const ACTION_NAMES: Partial<Record<string, (text: string) => string>> = {
+  delete: (text) => `Delete queued message ${text}`,
+};
+
 function SendStatus({ item }: { readonly item: TimelineOutgoingMessage }) {
   const actions = useContext(MessageActionsContext);
   return item.sendStatus?.map((status) => (
@@ -225,7 +239,7 @@ function SendStatus({ item }: { readonly item: TimelineOutgoingMessage }) {
     >
       <span className="timeline-item__send-label">{status.label}</span>
       {status.reasons.map((reason) => (
-        <span key={reason} className="timeline-item__send-reason">
+        <span key={reason} className="timeline-item__send-reason" role={REASON_ROLES[status.state]}>
           {reason}
         </span>
       ))}
@@ -234,6 +248,7 @@ function SendStatus({ item }: { readonly item: TimelineOutgoingMessage }) {
           key={kind}
           type="button"
           className="timeline-item__send-action"
+          aria-label={ACTION_NAMES[kind]?.([item.text, item.id].find(Boolean) as string)}
           onClick={() => actions?.[kind](item.id, item.attachmentIds)}
         >
           {label}
@@ -279,8 +294,13 @@ function TimelineMessage({
 
   if (item.role === "user") {
     const body = annotated ? annotated.body : item.text;
+    const outgoing = item as TimelineOutgoingMessage;
     return (
-      <article className="timeline-item timeline-item--user" ref={articleRef}>
+      <article
+        className="timeline-item timeline-item--user"
+        ref={articleRef}
+        data-testid={ROW_TEST_IDS[String(outgoing.sendStatus?.[0]?.state)]}
+      >
         <div className="timeline-item__user-stack">
           {scheduledOrigin ? (
             <div className="timeline-item__scheduled-origin" data-testid="sent-by-scheduled-task">
@@ -291,6 +311,15 @@ function TimelineMessage({
               Sent from phone
             </div>
           ) : null}
+          {[outgoing.answerOption].filter(Boolean).map((option) => (
+            <div
+              className="timeline-item__scheduled-origin"
+              data-testid="answer-option"
+              key={option}
+            >
+              {option}
+            </div>
+          ))}
           <div className="timeline-item__bubble">
             {item.attachments?.length ? (
               <div className="timeline-item__attachments">
@@ -322,7 +351,7 @@ function TimelineMessage({
               <MessageMarkdown annotationRoot pathImages text={body} />
             )}
           </div>
-          <SendStatus item={item as TimelineOutgoingMessage} />
+          <SendStatus item={outgoing} />
         </div>
         {markers}
       </article>

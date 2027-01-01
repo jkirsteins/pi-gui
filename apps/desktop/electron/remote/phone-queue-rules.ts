@@ -1,6 +1,5 @@
-import { parseShellCommand } from "@pi-gui/session-driver";
-import { parseAnnotatedPrompt } from "../../contracts/annotation-prompt";
 import type { QueuedComposerMessage } from "../../contracts/desktop-state";
+import { queuedMessageActions } from "../../contracts/queued-message-actions";
 
 export const QUEUE_TEXT_MAX_BYTES = 2048;
 
@@ -15,11 +14,12 @@ export function phoneQueueFlags(message: QueuedComposerMessage): {
   readonly canEdit: boolean;
 } {
   const text = message.text;
+  const { canSteer, canEdit } = queuedMessageActions(message);
   return {
-    canSteer: message.mode !== "steer" && !parseShellCommand(text),
+    canSteer,
     canEdit:
+      canEdit &&
       message.mode === "followUp" &&
-      !parseAnnotatedPrompt(text) &&
       !/^[/!]/.test(text.trimStart()) &&
       queueTextFits(text),
   };

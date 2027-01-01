@@ -829,6 +829,8 @@ contextBridge.exposeInMainWorld("piApp", {
       target,
       sentDraft,
     ) as Promise<DesktopAppState>,
+  returnComposerDraft: (target: SessionRef, draft: string) =>
+    ipcRenderer.invoke(desktopIpc.returnComposerDraft, target, draft) as Promise<DesktopAppState>,
   onPendingComposerDraftFlush: (handler: () => Promise<void>) => {
     pendingDraftFlushHandlers.add(handler);
     return () => {

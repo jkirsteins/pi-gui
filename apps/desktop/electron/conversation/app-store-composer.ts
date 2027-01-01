@@ -221,6 +221,7 @@ type ComposerStore = ConversationOwnerHost;
 
 export interface ConversationOwner {
   clearAnsweredComposerDraft(sessionRef: SessionRef, sentDraft: string): Promise<DesktopAppState>;
+  returnComposerDraft(sessionRef: SessionRef, draft: string): Promise<DesktopAppState>;
   updateComposerDraft(
     sessionRef: SessionRef | undefined,
     composerDraft: string,
@@ -371,6 +372,7 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       updateComposerDraft(store, sessionRef, draft, editedMessageId),
     clearAnsweredComposerDraft: (sessionRef, sentDraft) =>
       clearAnsweredComposerDraft(store, sessionRef, sentDraft),
+    returnComposerDraft: (sessionRef, draft) => returnComposerDraft(store, sessionRef, draft),
     addComposerAttachments: (sessionRef, attachments) =>
       addComposerAttachments(store, sessionRef, attachments),
     removeComposerAttachment: (sessionRef, attachmentId) =>
@@ -464,6 +466,20 @@ async function clearAnsweredComposerDraft(
     return store.emit();
   }
   store.setComposerDraftForSession(sessionRef, "", "persist");
+  store.schedulePersistUiState();
+  return store.emit();
+}
+
+/** Puts the text of a failed card answer back above the draft of a thread no composer shows. */
+async function returnComposerDraft(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  draft: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  if (!store.sessionFromState(sessionRef)) return store.emit();
+  const now = store.conversationState.composerDraftsBySession.get(sessionKey(sessionRef)) ?? "";
+  store.setComposerDraftForSession(sessionRef, textAbove(draft, now), "persist");
   store.schedulePersistUiState();
   return store.emit();
 }

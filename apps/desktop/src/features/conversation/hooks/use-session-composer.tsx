@@ -10,7 +10,6 @@ import {
   useLayoutEffect,
   useReducer,
   useRef,
-  useState,
 } from "react";
 import {
   windowCore,
@@ -22,6 +21,7 @@ import { hostMessages } from "./use-timeline-rows";
 import { useStableProps } from "../../../lib/stable-props";
 import { earlyPatch } from "../../../app/actions/state-patches";
 import {
+  type ComposerAttachment,
   type ComposerImageAttachment,
   type DesktopAppState,
   type SessionRecord,
@@ -43,6 +43,7 @@ import {
 } from "../../../app/actions/action-keys";
 import {
   dismissAction,
+  type ActionOutcome,
   isActionPending,
   logUnexpectedActionError,
   useStateActionRunner,
@@ -59,7 +60,10 @@ import type { TranscriptAnnotations } from "../annotations/use-transcript-annota
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import type { ThreadCard } from "../../../../contracts/workflow-cards";
 import type { OpenQuestion } from "../../extensions/use-open-question";
-import type { CardAnswer } from "../../extensions/question-card";
+import type { CardAnswer, CardSettled } from "../../extensions/question-card";
+
+/** The files dropped or pasted that main does not have yet, drawn by the window. */
+const addingFiles = new Map<string, ComposerAttachment>();
 
 interface UseSessionComposerParams {
   readonly api: PiDesktopApi | undefined;
@@ -87,8 +91,11 @@ interface UseSessionComposerParams {
   readonly annotations: TranscriptAnnotations;
   /** The open question card the message box answers, with its ticked option. */
   readonly openQuestion?: OpenQuestion;
-  /** Answers a card; resolves true when the card closed. */
-  readonly answerCard: (card: ThreadCard, answer: CardAnswer) => Promise<boolean>;
+  /** Answers a card with what `compose` makes once the answer starts; undefined when it did not. */
+  readonly answerCard: (
+    card: ThreadCard,
+    compose: () => CardAnswer,
+  ) => Promise<CardSettled | undefined>;
   /** Brings the transcript view to the bottom. */
   readonly onJumpToLatest: () => void;
 }
@@ -127,9 +134,17 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   const [, renderAgain] = useReducer((count: number) => count + 1, 0);
   const hiddenAttachmentIds = windowCore.hiddenAttachmentIds();
   const snapshotAttachments = snapshot?.composerAttachments ?? [];
-  const composerAttachments = snapshotAttachments.filter(
-    (attachment) => !hiddenAttachmentIds.includes(attachment.id),
+  const filesOnTheWay = windowCore.attachmentsAdding(
+    String(workspaceId),
+    String(selectedSession?.id),
+    snapshotAttachments.map((attachment) => attachment.id),
   );
+  const composerAttachments = [
+    ...snapshotAttachments.filter((attachment) => !hiddenAttachmentIds.includes(attachment.id)),
+    ...filesOnTheWay.flatMap((id) => addingFiles.get(id) ?? []),
+  ];
+  // Send waits for a file main does not have yet.
+  const attachmentsPending = filesOnTheWay.length > 0;
 
   // The core gives no target while a selection waits for main, so every main-bound action waits too.
   const target = () => windowCore.actionTarget(workspaceId, selectedSession?.id);
@@ -144,10 +159,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (windowCore.composerSelect()) renderAgain();
   }, [workspaceId, selectedSessionId]);
 
-  // The sending thread's key -> the action key of its latest card answer.
-  const [answering, setAnswering] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const targetKey = (sessionTarget: WorkspaceSessionTarget) =>
-    `${sessionTarget.workspaceId}:${sessionTarget.sessionId}`;
   const showWindowError = (
     sessionTarget: WorkspaceSessionTarget | null | undefined,
     message: string,
@@ -237,6 +248,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     result: CoreResult,
     undoAnnotations?: () => void,
     clearActionError?: () => void,
+    tickCard?: () => void,
   ) => {
     const sendEffects: Partial<Record<DesktopEffect["kind"], (() => void) | undefined>> = {
       "undo-annotations": undoAnnotations,
@@ -244,6 +256,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       "hide-attachments": renderAgain,
       "show-attachments": renderAgain,
       "jump-to-latest": onJumpToLatest,
+      "tick-card": tickCard,
     };
     applyComposerDraftResult(result);
     for (const effect of result.effects) sendEffects[effect.kind]?.();
@@ -309,66 +322,114 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       .catch(logUnexpectedActionError);
   };
 
+  const answerOpenCard = (
+    api: PiDesktopApi,
+    thread: WorkspaceSessionTarget,
+    question: OpenQuestion,
+  ) => {
+    const { card, ticked } = question;
+    const sent = composerDraft;
+    const attachmentIds = composerAttachments.map((attachment) => attachment.id);
+    const options = card.dialog.kind === "select" ? card.dialog.options : [];
+    let taken: ReturnType<TranscriptAnnotations["take"]> | null = null;
+    let answerId = "";
+    // The host holds exactly what is sent, so that draft can be cleared once the answer is taken.
+    flushComposerDraft();
+    void answerCard(card, () => {
+      taken = annotations.list.length > 0 ? annotations.take() : null;
+      const text = taken ? formatAnnotatedPrompt(taken.taken, sent) : sent.trim();
+      const picked =
+        ticked === undefined
+          ? {}
+          : { option: [...options, ticked].indexOf(ticked), optionLabel: ticked };
+      const begun = windowCore.cardAnswerBegin({
+        card: card.dialog.requestId,
+        cardWorkspaceId: card.owner.workspaceId,
+        cardSessionId: card.owner.sessionId,
+        workspaceId: thread.workspaceId,
+        sessionId: thread.sessionId,
+        ...picked,
+        text,
+        draft: sent,
+        attachmentIds,
+      });
+      if (begun) {
+        answerId = begun.id;
+        runSendEffects(begun);
+      }
+      renderAgain();
+      return {
+        ...(ticked !== undefined ? { option: ticked } : {}),
+        ...(text ? { text } : {}),
+        ...(attachmentIds.length > 0 ? { withAttachments: true as const } : {}),
+        messageId: answerId,
+      };
+    })
+      .then((settled) => {
+        if (!settled) return;
+        if (settled.error === undefined && sent !== "") {
+          void runStateAction({
+            key: composerClearAnsweredDraftKey(thread.workspaceId, thread.sessionId),
+            label: "Clearing draft...",
+            replacePending: true,
+            run: () => api.clearAnsweredComposerDraft(thread, sent),
+          }).catch(logUnexpectedActionError);
+        }
+        const result = windowCore.cardAnswerSettled(
+          answerId,
+          settled.error,
+          settled.cardOpen,
+          settled.failedIds,
+        );
+        runSendEffects(
+          result,
+          () => taken?.undo(),
+          undefined,
+          () => question.tick(ticked),
+        );
+        // The answer came from a composer that does not show now; main puts its text back.
+        result.effects
+          .filter((effect) => effect.kind === "return-draft")
+          .forEach((effect) => {
+            void runStateAction({
+              key: composerClearAnsweredDraftKey(effect.workspaceId, effect.sessionId),
+              label: "Restoring draft...",
+              replacePending: true,
+              run: () => api.returnComposerDraft(effect, effect.draft),
+            }).catch(logUnexpectedActionError);
+          });
+        renderAgain();
+      })
+      .catch(logUnexpectedActionError);
+  };
+
   const submitComposerDraft = (options: { readonly deliverAs?: "steer" | "followUp" } = {}) => {
     const sessionTarget = target();
-    if (!api || !selectedSession || !sessionTarget) {
+    if (!api || !selectedSession || !sessionTarget || attachmentsPending) {
       return;
     }
-    const pendingAnswer = answering.get(targetKey(sessionTarget));
-    if (pendingAnswer !== undefined && isActionPending(pendingAnswer)) {
-      return;
-    }
+    // A second Enter right after an answer must not stop the turn the answer is on its way to.
+    const stopOnEmptySend = () => {
+      if (!windowCore.cardAnswerPending(sessionTarget.workspaceId, sessionTarget.sessionId)) {
+        stopCurrentRun();
+      }
+    };
 
     const hasComposerInput =
       composerDraft.trim().length > 0 ||
       composerAttachments.length > 0 ||
       annotations.list.length > 0;
     if (openQuestion) {
-      const ticked = openQuestion.ticked;
       if (isActionPending(openQuestion.key)) return;
-      if (ticked === undefined && !hasComposerInput) {
-        stopCurrentRun();
+      if (openQuestion.ticked === undefined && !hasComposerInput) {
+        stopOnEmptySend();
         return;
       }
-      const sendKey = targetKey(sessionTarget);
-      const sent = composerDraft;
-      const taken = annotations.list.length > 0 ? annotations.take() : null;
-      const text = taken ? formatAnnotatedPrompt(taken.taken, sent) : sent.trim();
-      setAnswering((current) => new Map(current).set(sendKey, openQuestion.key));
-      const answerEffects: Partial<Record<DesktopEffect["kind"], () => void>> = {
-        "jump-to-latest": onJumpToLatest,
-      };
-      for (const effect of windowCore.cardAnswerBegin().effects) answerEffects[effect.kind]?.();
-      void answerCard(openQuestion.card, {
-        ...(ticked !== undefined ? { option: ticked } : {}),
-        ...(text ? { text } : {}),
-        ...(composerAttachments.length > 0 ? { withAttachments: true as const } : {}),
-      })
-        .then((closed) => {
-          if (closed) {
-            if (sent === "") return;
-            if (latestTargetRef.current && targetKey(latestTargetRef.current) === sendKey) {
-              if (composerDraftRef.current === sent) setComposerDraft("");
-            } else {
-              void runStateAction({
-                key: composerClearAnsweredDraftKey(
-                  sessionTarget.workspaceId,
-                  sessionTarget.sessionId,
-                ),
-                label: "Clearing draft...",
-                replacePending: true,
-                run: () => api.clearAnsweredComposerDraft(sessionTarget, sent),
-              }).catch(logUnexpectedActionError);
-            }
-          } else {
-            taken?.undo();
-          }
-        })
-        .catch(logUnexpectedActionError);
+      answerOpenCard(api, sessionTarget, openQuestion);
       return;
     }
     if (selectedSession.status === "running" && !hasComposerInput) {
-      stopCurrentRun();
+      stopOnEmptySend();
       return;
     }
 
@@ -496,28 +557,45 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       void runStateAction({
         key: composerRemoveAttachmentKey(thread.workspaceId, thread.sessionId, attachmentId),
         label: "Removing attachment...",
-        run: () => api.removeComposerAttachment(attachmentId),
-      }).catch(logUnexpectedActionError);
+        run: () => {
+          windowCore.attachmentRemoveBegin(attachmentId);
+          renderAgain();
+          return api.removeComposerAttachment(attachmentId);
+        },
+      })
+        .then(() => {
+          windowCore.attachmentRemoveSettled(attachmentId);
+          renderAgain();
+        })
+        .catch(logUnexpectedActionError);
     });
   };
 
   const handleEditQueuedMessage = (messageId: string) => {
-    const sessionTarget = target();
-    if (!api || !sessionTarget) {
-      return;
-    }
-    flushComposerDraft();
-    void runStateAction({
-      key: queuedMessageEditKey(sessionTarget.workspaceId, sessionTarget.sessionId, messageId),
-      label: "Editing...",
-      run: () => api.editQueuedComposerMessage(messageId, composerDraft),
-    })
-      .then((outcome) => {
-        if (outcome.kind === "succeeded") {
-          composerRef.current?.focus();
-        }
+    withHost((api, { workspaceId, sessionId }) => {
+      const key = queuedMessageEditKey(workspaceId, sessionId, messageId);
+      if (isActionPending(key)) return;
+      flushComposerDraft();
+      // The composer takes the queued text at the click, not when main answers.
+      runSendEffects(windowCore.queuedEditBegin(workspaceId, sessionId, messageId));
+      renderAgain();
+      composerRef.current?.focus();
+      void runStateAction({
+        key,
+        label: "Editing...",
+        run: () => api.editQueuedComposerMessage(messageId, composerDraft),
       })
-      .catch(logUnexpectedActionError);
+        .then((outcome) => {
+          if (outcome.kind !== "failed") return;
+          runSendEffects(
+            windowCore.queuedEditRefused(workspaceId, sessionId, messageId, outcome.error),
+          );
+          // The row shows why.
+          dismissAction(key);
+          renderAgain();
+        })
+        .catch(logUnexpectedActionError);
+    });
   };
 
   const handleCancelQueuedEdit = () => {
@@ -539,29 +617,54 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       .catch(logUnexpectedActionError);
   };
 
+  /** Steer or Delete: the row changes at once, and a refusal puts it back with the error. */
+  const changeQueued = (
+    messageId: string,
+    remove: boolean,
+    actionKey: typeof queuedMessageDeleteKey,
+    start: (api: PiDesktopApi, key: string) => Promise<ActionOutcome>,
+  ) => {
+    withHost((api, thread) => {
+      const key = actionKey(thread.workspaceId, thread.sessionId, messageId);
+      const request = windowCore.queueChangeBegin(
+        thread.workspaceId,
+        thread.sessionId,
+        messageId,
+        remove,
+      );
+      if (request === undefined) return;
+      renderAgain();
+      void start(api, key)
+        .then((outcome) => {
+          const error = outcome.kind === "failed" ? outcome.error : undefined;
+          if (!windowCore.queueChangeSettled(request, error))
+            showWindowError(thread, String(error));
+          dismissAction(key);
+          renderAgain();
+        })
+        .catch(logUnexpectedActionError);
+    });
+  };
+
   const handleRemoveQueuedMessage = (messageId: string) => {
-    const sessionTarget = target();
-    if (!api || !sessionTarget) {
-      return;
-    }
     flushComposerDraft();
-    void runStateAction({
-      key: queuedMessageDeleteKey(sessionTarget.workspaceId, sessionTarget.sessionId, messageId),
-      label: "Deleting...",
-      run: () => api.removeQueuedComposerMessage(messageId),
-    }).catch(logUnexpectedActionError);
+    changeQueued(messageId, true, queuedMessageDeleteKey, (api, key) =>
+      runStateAction({
+        key,
+        label: "Deleting...",
+        run: () => api.removeQueuedComposerMessage(messageId),
+      }),
+    );
   };
 
   const handleSteerQueuedMessage = (messageId: string) => {
-    const sessionTarget = target();
-    if (!api || !sessionTarget) {
-      return;
-    }
-    void runStateAction({
-      key: queuedMessageSteerKey(sessionTarget.workspaceId, sessionTarget.sessionId, messageId),
-      label: "Steering...",
-      run: () => api.steerQueuedComposerMessage(messageId),
-    }).catch(logUnexpectedActionError);
+    changeQueued(messageId, false, queuedMessageSteerKey, (api, key) =>
+      runStateAction({
+        key,
+        label: "Steering...",
+        run: () => api.steerQueuedComposerMessage(messageId),
+      }),
+    );
   };
 
   // Two adds are two requests: a newer one replaces the older one's pending state, both run.
@@ -575,13 +678,22 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (!api || !sessionTarget) {
       return;
     }
+    const ids = attachments.map((attachment) => attachment.id);
     void runStateAction({
       key: composerAddAttachmentsKey(sessionTarget.workspaceId, sessionTarget.sessionId),
       label: "Adding attachments...",
       replacePending: true,
-      run: () => api.addComposerAttachments(attachments),
+      run: () => {
+        attachments.forEach((attachment) => addingFiles.set(attachment.id, attachment));
+        windowCore.attachmentAddBegin(sessionTarget.workspaceId, sessionTarget.sessionId, ids);
+        renderAgain();
+        return api.addComposerAttachments(attachments);
+      },
     })
       .then((outcome) => {
+        windowCore.attachmentAddSettled(ids);
+        ids.forEach((id) => addingFiles.delete(id));
+        renderAgain();
         if (outcome.kind === "succeeded") clearWindowError(sessionTarget);
       })
       .catch(logUnexpectedActionError);
@@ -615,10 +727,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (!api) {
       return;
     }
-    const valid = await readComposerAttachmentsFromFiles(
-      files,
-      snapshot?.composerAttachments ?? [],
-    );
+    const valid = await readComposerAttachmentsFromFiles(files, composerAttachments);
     if (valid.length === 0) {
       return;
     }
@@ -725,25 +834,29 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     submitComposerDraft();
   };
 
-  const answerKey =
-    workspaceId && selectedSessionId
-      ? answering.get(`${workspaceId}:${selectedSessionId}`)
-      : undefined;
+  const answerPending = windowCore.cardAnswerPending(
+    String(workspaceId),
+    String(selectedSessionId),
+  );
 
   // One object for the timeline, so it does not render again with each keystroke.
-  const messageActions = useStableProps({ retry: retryFailedMessage, edit: editFailedMessage });
+  const messageActions = useStableProps({
+    retry: retryFailedMessage,
+    edit: editFailedMessage,
+    "edit-queued": handleEditQueuedMessage,
+    steer: handleSteerQueuedMessage,
+    delete: handleRemoveQueuedMessage,
+  });
   return {
-    answerKey,
+    answerPending,
+    attachmentsPending,
     composerAttachments,
     windowComposerError,
     submitComposerDraft,
     stopCurrentRun,
     handlePickAttachments,
     handleRemoveAttachment,
-    handleEditQueuedMessage,
     handleCancelQueuedEdit,
-    handleRemoveQueuedMessage,
-    handleSteerQueuedMessage,
     handleComposerPaste,
     handleComposerDrop,
     handlePastedClipboardImage,

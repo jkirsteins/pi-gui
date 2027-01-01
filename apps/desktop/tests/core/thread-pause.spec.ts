@@ -1068,7 +1068,7 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     await expect(rig.window.getByTestId("paused-threads")).toContainText("1 paused thread");
     await select(rig, a);
     await expect(queuedRows(rig).filter({ hasText: "while waiting 4" })).toHaveCount(1);
-    await expect(queuedRows(rig).locator(".queued-composer-attachment--image")).toHaveCount(1);
+    await expect(queuedRows(rig).locator(".timeline-item__attachment--image")).toHaveCount(1);
     // The draft shown is the selected thread's; it can lag the row click for a moment.
     await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
     await expectNoQueuedRows(rig, c);

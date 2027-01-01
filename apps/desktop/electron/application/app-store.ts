@@ -2327,6 +2327,10 @@ export class DesktopAppStore {
     return this.conversationOwner.clearAnsweredComposerDraft(sessionRef, sentDraft);
   }
 
+  async returnComposerDraft(sessionRef: SessionRef, draft: string): Promise<DesktopAppState> {
+    return this.conversationOwner.returnComposerDraft(sessionRef, draft);
+  }
+
   async addComposerAttachments(
     sessionRef: SessionRef | undefined,
     attachments: readonly ComposerAttachment[],

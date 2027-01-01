@@ -81,7 +81,6 @@ interface ComposerPanelProps {
   readonly setComposerDraft: Dispatch<SetStateAction<string>>;
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
   readonly attachments: readonly ComposerAttachment[];
-  readonly queuedMessages: readonly QueuedComposerMessage[];
   readonly editingQueuedMessageId?: string;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
@@ -101,10 +100,7 @@ interface ComposerPanelProps {
   readonly onComposerDrop: (event: DragEvent<HTMLDivElement>) => void;
   readonly onPickAttachments: () => void;
   readonly onRemoveAttachment: (attachmentId: string) => void;
-  readonly onEditQueuedMessage: (messageId: string) => void;
   readonly onCancelQueuedEdit: () => void;
-  readonly onRemoveQueuedMessage: (messageId: string) => void;
-  readonly onSteerQueuedMessage: (messageId: string) => void;
   readonly onSelectSlashCommand: (command: ComposerSlashCommand) => void;
   readonly onSelectSlashOption: (option: ComposerSlashOption) => void;
   readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
@@ -128,8 +124,10 @@ interface ComposerPanelProps {
   readonly questionCard?: ReactNode;
   /** Set while a question card is open: its tick and the key of its pending answer. */
   readonly questionAnswer?: { readonly ticked: boolean; readonly actionKey: string };
-  /** The key of the answer this box last sent to a card; it keeps the box busy after the card is gone. */
-  readonly answerKey?: string;
+  /** An answer this box sent to a card is not confirmed yet, so an empty Send does not stop. */
+  readonly answerPending: boolean;
+  /** Files on their way that main does not have yet. */
+  readonly attachmentsPending: boolean;
   readonly extensionDock?: ExtensionDockModel;
   readonly extensionDockExpanded: boolean;
   readonly onToggleExtensionDock: () => void;
@@ -166,7 +164,6 @@ export function ComposerPanel({
   setComposerDraft,
   composerRef,
   attachments,
-  queuedMessages,
   editingQueuedMessageId,
   provider,
   modelId,
@@ -186,10 +183,7 @@ export function ComposerPanel({
   onComposerDrop,
   onPickAttachments,
   onRemoveAttachment,
-  onEditQueuedMessage,
   onCancelQueuedEdit,
-  onRemoveQueuedMessage,
-  onSteerQueuedMessage,
   onSelectSlashCommand,
   onSelectSlashOption,
   onSetModel,
@@ -209,7 +203,8 @@ export function ComposerPanel({
   pinnedCards,
   questionCard,
   questionAnswer,
-  answerKey,
+  answerPending,
+  attachmentsPending,
   extensionDock,
   extensionDockExpanded,
   onToggleExtensionDock,
@@ -257,7 +252,6 @@ export function ComposerPanel({
     pickKey,
     addKey,
     ...(questionAnswer ? [questionAnswer.actionKey] : []),
-    ...(answerKey ? [answerKey] : []),
   ]);
   const sendStopStatuses = useActionStatuses([sendKey, stopKey]);
   const attachStatuses = useActionStatuses([pickKey, addKey]);
@@ -278,11 +272,8 @@ export function ComposerPanel({
     thinkingKey,
     authKey,
     mentionKey,
-    ...(answerKey && answerKey !== questionAnswer?.actionKey ? [answerKey] : []),
   ]);
-  const cardPending =
-    (questionAnswer ? pendingKeys.has(questionAnswer.actionKey) : false) ||
-    (answerKey ? pendingKeys.has(answerKey) : false);
+  const cardPending = questionAnswer ? pendingKeys.has(questionAnswer.actionKey) : false;
   const sendPending = pendingKeys.has(sendKey);
   const stopPending = pendingKeys.has(stopKey);
   const attachBusy = pendingKeys.has(pickKey) || pendingKeys.has(addKey);
@@ -369,7 +360,6 @@ export function ComposerPanel({
             setComposerDraft={setComposerDraft}
             composerRef={composerRef}
             attachments={attachments}
-            queuedMessages={queuedMessages}
             editingQueuedMessageId={editingQueuedMessageId}
             slashSections={slashSections}
             slashOptions={slashOptions}
@@ -384,10 +374,7 @@ export function ComposerPanel({
             onComposerPaste={onComposerPaste}
             onComposerDrop={onComposerDrop}
             onRemoveAttachment={onRemoveAttachment}
-            onEditQueuedMessage={onEditQueuedMessage}
             onCancelQueuedEdit={onCancelQueuedEdit}
-            onRemoveQueuedMessage={onRemoveQueuedMessage}
-            onSteerQueuedMessage={onSteerQueuedMessage}
             onSelectSlashCommand={onSelectSlashCommand}
             onSelectSlashOption={onSelectSlashOption}
             showMentionMenu={showMentionMenu}
@@ -459,8 +446,9 @@ export function ComposerPanel({
                       type="button"
                       disabled={
                         cardPending ||
+                        attachmentsPending ||
                         (primaryActionIsStop
-                          ? stopping
+                          ? stopping || answerPending
                           : questionAnswer
                             ? !hasSendInput
                             : sendPending ||

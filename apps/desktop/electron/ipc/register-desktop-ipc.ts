@@ -157,6 +157,7 @@ type ConversationOwner = Pick<
   | "steerQueuedComposerMessage"
   | "updateComposerDraft"
   | "clearAnsweredComposerDraft"
+  | "returnComposerDraft"
   | "submitComposer"
   | "composerSubmitNeedsSenderView"
   | "runExtensionCommand"
@@ -1357,6 +1358,14 @@ export function registerDesktopIpc({
           expectSentDraft(rawSent),
         ),
       ),
+  );
+  ipcMain.handle(desktopIpc.returnComposerDraft, (event, rawTarget: unknown, rawDraft: unknown) =>
+    run(event, () =>
+      owners.conversation.returnComposerDraft(
+        expectSessionTarget(rawTarget),
+        expectSentDraft(rawDraft),
+      ),
+    ),
   );
   ipcMain.handle(
     desktopIpc.submitComposer,

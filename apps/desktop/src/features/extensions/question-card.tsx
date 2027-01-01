@@ -41,6 +41,16 @@ export interface CardAnswer {
   readonly option?: string;
   readonly text?: string;
   readonly withAttachments?: true;
+  /** The message id of the answer's text. */
+  readonly messageId?: string;
+}
+
+/** How main answered a card answer. */
+export interface CardSettled {
+  readonly error: string | undefined;
+  readonly cardOpen: boolean;
+  /** The ids of the failed messages main keeps. */
+  readonly failedIds: string[] | undefined;
 }
 
 /** The thread's oldest open question, as a card. Nothing when there is none. */

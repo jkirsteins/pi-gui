@@ -814,7 +814,7 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
     }
 
     /// The host refused to open the edit: the draft from before it comes back, with the error on
-    /// the row.
+    /// the row, or under the composer when the row is gone.
     pub fn queued_edit_refused(
         &mut self,
         workspace: &str,
@@ -824,7 +824,11 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
     ) -> Out {
         let thread = key(workspace, session);
         self.edit_row = None;
-        self.queue_changes.set_error(&thread, message_id, error);
+        if self.queued(&thread, message_id).is_some() {
+            self.queue_changes.set_error(&thread, message_id, error);
+        } else if !error.is_empty() {
+            self.composer.set_error(&thread, error);
+        }
         if self.drafts.selected_key() != thread {
             return Out::default();
         }
@@ -835,6 +839,13 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
     #[must_use]
     pub fn card_answered(&self, workspace: &str, session: &str, card: &str) -> bool {
         self.card_answers.hides(&key(workspace, session), card)
+    }
+
+    /// Whether an answer from the composer of this thread is on its way.
+    #[must_use]
+    pub fn card_answer_pending(&self, workspace: &str, session: &str) -> bool {
+        let thread = key(workspace, session);
+        self.card_answers.all().iter().any(|a| a.thread == thread)
     }
 
     /// Why the last answer of a card that shows again failed.
@@ -886,7 +897,8 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         };
         let shown = self.drafts.selected_key() == answer.thread;
         let mut out = Out::default();
-        match error {
+        // A card still open did not take the answer, also without an error.
+        match error.or_else(|| card_open.then_some("")) {
             None => {
                 self.card_answers.confirm(id);
                 self.drafts.answer_ended(&answer.thread, &answer.draft);
@@ -897,6 +909,7 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
                 match failure {
                     Some(CardFailure::CardBack(answer)) => {
                         out = self.give_back(&answer);
+                        out.effects.push(DesktopEffect::UndoAnnotations);
                         if let Some((option, _)) = answer.option {
                             out.effects.push(DesktopEffect::TickCard {
                                 card: answer.card,
@@ -904,21 +917,27 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
                             });
                         }
                     }
-                    Some(CardFailure::DraftBack(answer)) => out = self.give_back(&answer),
-                    // The host keeps it with its files; where it did not, the window does.
-                    Some(CardFailure::Keep(answer)) => {
-                        if !host_failed.contains(&answer.id) {
-                            self.outgoing.keep_failed(Failed {
-                                id: answer.id,
-                                thread: answer.thread,
-                                text: answer.text,
-                                reason: reason.to_owned(),
-                                attachments: answer.attachments,
-                                retryable: true,
-                            });
-                        }
+                    // No card and no row shows why, so the line under the composer does.
+                    Some(CardFailure::DraftBack(answer)) => {
+                        self.composer.set_error(&answer.thread, reason);
+                        out = self.give_back(&answer);
+                        out.effects.push(DesktopEffect::UndoAnnotations);
                     }
-                    Some(CardFailure::Nothing(_)) | None => {}
+                    // The host keeps it with its files; where it did not, the window does.
+                    Some(CardFailure::Keep(answer)) if !host_failed.contains(&answer.id) => {
+                        self.outgoing.keep_failed(Failed {
+                            id: answer.id,
+                            thread: answer.thread,
+                            text: answer.text,
+                            reason: reason.to_owned(),
+                            attachments: answer.attachments,
+                            retryable: true,
+                        });
+                    }
+                    Some(CardFailure::Nothing(answer)) => {
+                        self.composer.set_error(&answer.thread, reason);
+                    }
+                    Some(CardFailure::Keep(_)) | None => {}
                 }
             }
         }

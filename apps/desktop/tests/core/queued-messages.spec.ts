@@ -155,10 +155,8 @@ test("shows queued messages while running and preserves attachments through inli
     );
 
     const queuedCard = window.getByTestId("queued-composer-message").first();
-    await expect(queuedCard.locator(".queued-composer-message__mode")).toHaveCount(0);
-    await expect(
-      queuedCard.locator(".queued-composer-message__header .queued-composer-message__text"),
-    ).toContainText("Inspect the queued screenshot");
+    await expect(queuedCard.getByTestId("send-status")).toContainText("Queued");
+    await expect(queuedCard).toContainText("Inspect the queued screenshot");
     await queuedCard.getByRole("button", { name: "Edit" }).click();
     await expect(window.getByTestId("queued-composer-editing")).toContainText(
       "Editing queued message",
@@ -279,33 +277,27 @@ test("delineates queued follow-ups and submitted steers in the timeline", async 
     await expect(
       window.getByTestId("queued-composer-message").filter({ hasText: queuedFollowUp.text }),
     ).toHaveCount(1);
-    await expect(window.locator(".queued-composer-message__mode")).toHaveCount(0);
-    await expect(window.getByTestId("transcript")).not.toContainText(queuedSteer.text);
-    await expect(window.getByTestId("transcript")).not.toContainText(queuedFollowUp.text);
+    const queued = window.getByTestId("queued-composer-message");
+    const markOf = (text: string) =>
+      queued.filter({ hasText: text }).locator(".timeline-item__send-label");
+    await expect(markOf(queuedSteer.text)).toHaveText("Queued");
+    await expect(markOf(queuedFollowUp.text)).toHaveText("Queued");
 
     await window
       .getByTestId("queued-composer-message")
       .filter({ hasText: queuedSteer.text })
       .getByRole("button", { name: "Steer", exact: true })
       .click();
-    await expect(
-      window.getByTestId("queued-composer-message").filter({ hasText: queuedSteer.text }),
-    ).toHaveCount(0);
-    await expect(window.getByTestId("transcript")).toContainText(queuedSteer.text);
+    await expect(markOf(queuedSteer.text)).toHaveText("Steering");
 
     const composer = window.getByTestId("composer");
     await composer.fill("Steer the current run now");
     await composer.press(desktopShortcut("Enter"));
 
-    await expect(
-      window
-        .getByTestId("queued-composer-message")
-        .filter({ hasText: "Steer the current run now" }),
-    ).toHaveCount(0);
-    await expect(window.getByTestId("transcript")).toContainText("Steer the current run now");
+    await expect(markOf("Steer the current run now")).toHaveText("Steering");
 
     await emitQueuedMessageStarted(harness, window, queuedFollowUp, []);
-    await expect(window.getByTestId("queued-composer-messages")).toHaveCount(0);
+    await expect(queued.filter({ hasText: queuedFollowUp.text })).toHaveCount(0);
     await expect(window.getByTestId("transcript")).toContainText(queuedFollowUp.text);
 
     await emitTestSessionEvent(harness, {
@@ -319,8 +311,6 @@ test("delineates queued follow-ups and submitted steers in the timeline", async 
       .poll(async () => transcriptMessages(window))
       .toEqual([
         "user:Start a long reply",
-        `user:${queuedSteer.text}`,
-        "user:Steer the current run now",
         `user:${queuedFollowUp.text}`,
         "assistant:Answering the queued follow-up",
       ]);
@@ -528,61 +518,22 @@ test("keeps a queued message with a huge unbroken token wrapped and the composer
     // Wrapped, the token is far taller than the window, so the queue must cap its height and keep
     // the queued actions, the input and the run control on screen.
     for (const control of [
-      queuedCard.locator(".queued-composer-message__actions"),
+      queuedCard.getByTestId("send-status"),
       window.getByTestId("composer"),
       window.getByTestId("send"),
     ]) {
       await expect(control).toBeInViewport({ ratio: 1 });
     }
 
-    // The token itself must wrap: fitting the card alone would still let it paint over the actions.
-    const layout = await queuedCard.evaluate((card) => {
-      const text = card.querySelector<HTMLElement>(".queued-composer-message__text");
-      const actions = card.querySelector<HTMLElement>(".queued-composer-message__actions");
-      if (!text || !actions) throw new Error("Expected queued text and actions");
-      return {
-        textFitsItsBox: text.scrollWidth <= text.clientWidth + 1,
-        textClearsActions:
-          text.getBoundingClientRect().right <= actions.getBoundingClientRect().left + 1,
-      };
-    });
-    expect(layout).toEqual({ textFitsItsBox: true, textClearsActions: true });
+    // The token itself must wrap: a bubble that fits could still let it paint past its edge.
+    const fits = await queuedCard
+      .locator(".timeline-item__bubble")
+      .evaluate((bubble) => bubble.scrollWidth <= bubble.clientWidth + 1);
+    expect(fits).toBe(true);
   } finally {
     await harness.close();
   }
 });
-
-async function expectMainPaneFits(window: Parameters<typeof getDesktopState>[0]): Promise<void> {
-  const m = await window.evaluate(() => {
-    const q = (s: string) => {
-      const el = document.querySelector<HTMLElement>(s);
-      if (!el) throw new Error(`Missing ${s}`);
-      return el;
-    };
-    const main = q(".main");
-    const text = q(".queued-composer-message--thread .queued-composer-message__text");
-    return {
-      mainScroll: main.scrollWidth,
-      mainClient: main.clientWidth,
-      mainRight: main.getBoundingClientRect().right,
-      topbarRight: q(".topbar").getBoundingClientRect().right,
-      conversationRight: q(".conversation--composer").getBoundingClientRect().right,
-      surfaceRight: q(".composer__surface").getBoundingClientRect().right,
-      textScroll: text.scrollWidth,
-      textClient: text.clientWidth,
-      textRight: text.getBoundingClientRect().right,
-      actionsLeft: q(
-        ".queued-composer-message--thread .queued-composer-message__actions",
-      ).getBoundingClientRect().left,
-    };
-  });
-  expect(m.mainScroll).toBeLessThanOrEqual(m.mainClient);
-  expect(m.topbarRight).toBeLessThanOrEqual(m.mainRight + 0.5);
-  expect(m.conversationRight).toBeLessThanOrEqual(m.mainRight + 0.5);
-  expect(m.surfaceRight).toBeLessThanOrEqual(m.mainRight + 0.5);
-  expect(m.textScroll).toBeGreaterThan(m.textClient);
-  expect(m.textRight).toBeLessThanOrEqual(m.actionsLeft + 0.5);
-}
 
 test("text typed just before the delivery stays in the composer", async () => {
   test.setTimeout(120_000);

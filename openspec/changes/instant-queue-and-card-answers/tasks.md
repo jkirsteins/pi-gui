@@ -27,9 +27,9 @@
 ## 4. The window
 
 - [x] 4.1 `crates/pi-client-wasm`: give the rows, the cards to show, and the begin and end of queue changes, card answers and attachment changes.
-- [ ] 4.2 `use-session-composer.tsx`: call them. Remove the early return while a card answer is pending. The calls to main stay in the `run` of an action.
-- [ ] 4.3 `timeline-item.tsx` and `use-timeline-rows.ts`: the queued row with its mark, actions and error. Keep the test id `queued-composer-message`.
-- [ ] 4.4 `queued-composer-messages.tsx`: only the edit bar stays. Remove the list and its styles.
+- [x] 4.2 `use-session-composer.tsx`: call them. Remove the early return while a card answer is pending. The calls to main stay in the `run` of an action.
+- [x] 4.3 `timeline-item.tsx` and `use-timeline-rows.ts`: the queued row with its mark, actions and error. Keep the test id `queued-composer-message`.
+- [x] 4.4 `queued-composer-messages.tsx`: only the edit bar stays. Remove the list and its styles.
 
 ## 5. The phone
 
@@ -39,7 +39,7 @@
 
 ## 6. Tests that assert the old behaviour
 
-- [ ] 6.1 The separate list is gone. Change the lines that look for `queued-composer-messages` or its `__` classes: `core/runtime-process`, `core/queued-messages`, `core/same-project-thread-messages` and `live/queued-messages`. Tests that look for a `queued-composer-message` row or for `queued-composer-editing` stay.
+- [x] 6.1 The separate list is gone. Change the lines that look for `queued-composer-messages` or its `__` classes: `core/runtime-process`, `core/queued-messages`, `core/same-project-thread-messages` and `live/queued-messages`. Tests that look for a `queued-composer-message` row or for `queued-composer-editing` stay.
 - [ ] 6.2 A steer now shows as a "Steering" row until pi takes it: `core/queued-messages` "delineates queued follow-ups and submitted steers in the timeline", `core/remote-api` "phone commands drive a thread and invalid ones change nothing" (the window's queue now has "phone steer" too), and the lines on the early transcript row in `unit/composer-submit-recovery`.
 - [ ] 6.3 The pending label on a queued row, a removed attachment and an answered card is gone: the four tests of `composer-responsive-actions` and `remaining-responsive-actions` in the checks below.
 - [ ] 6.4 Phone core: the tests in `cards`, `queue`, `mirror` and `waiting` named below, and the number 19 in `versions` and `message_ids` of `pi-remote-protocol`.

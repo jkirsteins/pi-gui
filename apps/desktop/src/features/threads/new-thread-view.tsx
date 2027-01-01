@@ -262,7 +262,6 @@ export function NewThreadView({
                   )}
                 </div>
               }
-              queuedMessages={[]}
               composerDraft={prompt}
               setComposerDraft={onChangePrompt}
               composerRef={composerRef}
@@ -279,10 +278,7 @@ export function NewThreadView({
               onComposerKeyDown={onComposerKeyDown}
               onComposerPaste={onComposerPaste}
               onComposerDrop={onComposerDrop}
-              onEditQueuedMessage={() => undefined}
               onCancelQueuedEdit={() => undefined}
-              onRemoveQueuedMessage={() => undefined}
-              onSteerQueuedMessage={() => undefined}
               onRemoveAttachment={onRemoveAttachment}
               onSelectSlashCommand={onSelectSlashCommand}
               onSelectSlashOption={onSelectSlashOption}

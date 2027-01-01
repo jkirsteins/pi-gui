@@ -453,9 +453,8 @@ test("a message to a running sibling leaves its queued edit alone", async () => 
     await expect(rows).toHaveCount(1);
     await expect(window.getByTestId("queued-composer-editing")).toBeVisible();
     await expect(composer).toHaveValue("Queued note 2W edited");
-    await expect(
-      window.locator(".queued-composer-message--editing .queued-composer-message__text"),
-    ).toHaveText("Queued note 2W");
+    await expect(rows.first()).toContainText("Queued note 2W");
+    await expect(rows.first()).not.toContainText("Queued note 2W edited");
     await expect(rows.first()).not.toContainText("Hand-over 6R");
   } finally {
     await s.close();
@@ -755,7 +754,6 @@ test("a person's own message that starts with the origin line stays a bubble", a
     await composer.press("Enter");
     const row = s.window.getByTestId("queued-composer-message");
     await expect(row).toHaveCount(1);
-    await expect(row).not.toHaveClass(/queued-composer-message--thread/);
     await expect(row.getByRole("button", { name: "Edit" })).toBeVisible();
   } finally {
     await s.close();

@@ -193,6 +193,13 @@ export type DesktopEffect =
   | { readonly kind: "release-send"; readonly send: number }
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
   | { readonly kind: "show-attachments" }
+  | { readonly kind: "tick-card"; readonly card: string; readonly option: number }
+  | {
+      readonly kind: "return-draft";
+      readonly workspaceId: string;
+      readonly sessionId: string;
+      readonly draft: string;
+    }
   | { readonly kind: "error-on-row" }
   | { readonly kind: "undo-annotations" }
   | { readonly kind: "jump-to-latest" }
@@ -203,15 +210,42 @@ export interface MessageRow {
   readonly id: string;
   readonly text: string;
   readonly attachmentIds: readonly string[];
+  /** The option a card answer picked. */
+  readonly option: string | null;
   readonly status: readonly MessageSendStatus[];
 }
 
-/** The line under a message that is on its way or was not sent. */
+/** The line under a message that is on its way, waits in the queue or was not sent. */
 export interface MessageSendStatus {
-  readonly state: "sending" | "failed";
+  readonly state: "sending" | "queued" | "steering" | "failed";
   readonly label: string;
   readonly reasons: readonly string[];
-  readonly actions: readonly { readonly kind: "retry" | "edit"; readonly label: string }[];
+  readonly actions: readonly {
+    readonly kind: "retry" | "edit" | "edit-queued" | "steer" | "delete";
+    readonly label: string;
+  }[];
+}
+
+/** A card answer as the composer sends it. */
+export interface CardAnswerInput {
+  readonly card: string;
+  /** The thread that raised the card. */
+  readonly cardWorkspaceId: string;
+  readonly cardSessionId: string;
+  /** The thread whose composer the answer comes from. */
+  readonly workspaceId: string;
+  readonly sessionId: string;
+  /** The place of the picked option on the card. */
+  readonly option?: number;
+  readonly optionLabel?: string;
+  readonly text: string;
+  readonly draft: string;
+  readonly attachmentIds: readonly string[];
+}
+
+export interface CardAnswerBeginResult extends CoreResult {
+  /** The message id of the answer's text. */
+  readonly id: string;
 }
 
 /** What the jump-to-latest button shows. */
@@ -538,8 +572,81 @@ class WindowCore {
     return parse(this.core.editFailed(workspaceId, sessionId, messageId, host));
   }
 
-  cardAnswerBegin(): CoreResult {
-    return parse(this.core.cardAnswerBegin());
+  /** The id of the change to settle; undefined when it must not be sent. */
+  queueChangeBegin(
+    workspaceId: string,
+    sessionId: string,
+    messageId: string,
+    remove: boolean,
+  ): string | undefined {
+    return this.core.queueChangeBegin(workspaceId, sessionId, messageId, remove);
+  }
+
+  /** False when `error` is for the line under the composer. */
+  queueChangeSettled(request: string, error: string | undefined): boolean {
+    return this.core.queueChangeSettled(request, error);
+  }
+
+  queuedEditBegin(workspaceId: string, sessionId: string, messageId: string): CoreResult {
+    return parse(this.core.queuedEditBegin(workspaceId, sessionId, messageId));
+  }
+
+  queuedEditRefused(
+    workspaceId: string,
+    sessionId: string,
+    messageId: string,
+    error: string,
+  ): CoreResult {
+    return parse(this.core.queuedEditRefused(workspaceId, sessionId, messageId, error));
+  }
+
+  cardAnswered(workspaceId: string, sessionId: string, card: string): boolean {
+    return this.core.cardAnswered(workspaceId, sessionId, card);
+  }
+
+  cardAnswerPending(workspaceId: string, sessionId: string): boolean {
+    return this.core.cardAnswerPending(workspaceId, sessionId);
+  }
+
+  /** Null while the card has an answer. */
+  cardAnswerBegin(answer: CardAnswerInput): CardAnswerBeginResult | null {
+    return parse(
+      this.core.cardAnswerBegin(JSON.stringify(answer), crypto.getRandomValues(new Uint8Array(16))),
+    );
+  }
+
+  cardAnswerSettled(
+    id: string,
+    error: string | undefined,
+    cardOpen: boolean,
+    failedIds: string[] | undefined,
+  ): CoreResult {
+    return parse(this.core.cardAnswerSettled(id, error, cardOpen, failedIds));
+  }
+
+  attachmentAddBegin(workspaceId: string, sessionId: string, ids: readonly string[]): void {
+    this.core.attachmentAddBegin(workspaceId, sessionId, [...ids]);
+  }
+
+  attachmentAddSettled(ids: readonly string[]): void {
+    this.core.attachmentAddSettled([...ids]);
+  }
+
+  /** The ids of the files on their way that main's `listed` ones do not have. */
+  attachmentsAdding(
+    workspaceId: string,
+    sessionId: string,
+    listed: readonly string[],
+  ): readonly string[] {
+    return this.core.attachmentsAdding(workspaceId, sessionId, [...listed]);
+  }
+
+  attachmentRemoveBegin(attachmentId: string): void {
+    this.core.attachmentRemoveBegin(attachmentId);
+  }
+
+  attachmentRemoveSettled(attachmentId: string): void {
+    this.core.attachmentRemoveSettled(attachmentId);
   }
 
   viewportButton(
