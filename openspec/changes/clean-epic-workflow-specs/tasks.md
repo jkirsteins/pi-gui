@@ -1364,18 +1364,18 @@ Refuted, no change:
 
 ### R13. Prove the round
 
-- [ ] R13.1 All 16 files are valid and have no left-overs. This exits 0 and prints only "is valid" lines:
+- [x] R13.1 All 16 files are valid and have no left-overs. This exits 0 and prints only "is valid" lines:
 
   ```sh
   bash -c 'set -e; for s in epic-workflow merge-queue project-runs sub-thread-cards child-thread-control child-completion-notice child-restart-status child-thread-identity silence-watch same-project-threads start-thread-tool thread-messages base-branch-sync task-pull-requests worker-model-switch task-workers; do f="openspec/specs/$s/spec.md"; openspec validate "$s" --type spec --strict; if grep -nE "Verified by|^Why:|fake |scripted model|data-[a-z]+|\.spec\.ts|acme/|TASK-[0-9]|as before|as usual|one of these holds|follows the (section|part)" "$f"; then exit 1; fi; done'
   ```
 
-- [ ] R13.2 The five commands of 5.3 each print 1. The protected scenarios are unchanged: each of these prints 1:
+- [x] R13.2 The five commands of 5.3 each print 1. The protected scenarios are unchanged: each of these prints 1:
   - `grep -cFx "#### Scenario: Leads start in their own worktrees and nest under the workflow" openspec/specs/epic-workflow/spec.md`
   - `grep -cFx "#### Scenario: Dependents start after the merge, also after a restart" openspec/specs/epic-workflow/spec.md`
   - `grep -cFx "#### Scenario: A failed subtask wakes the workflow thread once" openspec/specs/epic-workflow/spec.md`
-- [ ] R13.3 `git diff --name-only $(git merge-base origin/jk HEAD)` shows only the 16 specs and this change folder.
-- [ ] R13.4 Push, and update the numbers of words, requirements and scenarios in the pull request text.
+- [x] R13.3 `git diff --name-only $(git merge-base origin/jk HEAD)` shows only the 16 specs and this change folder.
+- [x] R13.4 Push, and update the numbers of words, requirements and scenarios in the pull request text.
 
 ## Review fix round 2
 
