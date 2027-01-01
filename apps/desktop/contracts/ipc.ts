@@ -221,6 +221,16 @@ export type NewMcpServerInput = { readonly name: string; readonly description?: 
   { readonly command: string; readonly args: readonly string[] } | { readonly url: string }
 );
 
+export interface DesktopSubmitOptions {
+  readonly deliverAs?: "steer" | "followUp";
+  readonly messageId?: string;
+  readonly editedMessageId?: string;
+  /** Sends a failed message again: the composer keeps its text and attachments. */
+  readonly retry?: boolean;
+  /** The attachments of a retried message that main never took from the composer. */
+  readonly attachmentIds?: readonly string[];
+}
+
 export const desktopIpc = {
   extensionViewOpenFile: "pi-gui:extension-view-open-file",
   listExtensionViews: "pi-gui:list-extension-views",
@@ -392,6 +402,7 @@ export const desktopIpc = {
   flushPendingComposerDraft: "pi-gui:flush-pending-composer-draft",
   pendingComposerDraftFlushed: "pi-gui:pending-composer-draft-flushed",
   submitComposer: "pi-gui:submit-composer",
+  editFailedMessage: "pi-gui:edit-failed-message",
   getSessionTree: "pi-gui:get-session-tree",
   navigateSessionTree: "pi-gui:navigate-session-tree",
   toggleWindowMaximize: "pi-gui:toggle-window-maximize",
@@ -1209,14 +1220,9 @@ export interface PiDesktopApi {
    * once the debounced draft has been saved. Main waits a bounded time for it.
    */
   onPendingComposerDraftFlush(handler: () => Promise<void>): () => void;
-  submitComposer(
-    text: string,
-    options?: {
-      readonly deliverAs?: "steer" | "followUp";
-      readonly messageId?: string;
-      readonly editedMessageId?: string;
-    },
-  ): Promise<DesktopAppState>;
+  submitComposer(text: string, options?: DesktopSubmitOptions): Promise<DesktopAppState>;
+  /** Moves a failed message of the selected thread into the composer's attachments and drops it. */
+  editFailedMessage(messageId: string, draft: string): Promise<DesktopAppState>;
   getSessionTree(target: WorkspaceSessionTarget): Promise<SessionTreeSnapshot>;
   navigateSessionTree(
     target: WorkspaceSessionTarget,

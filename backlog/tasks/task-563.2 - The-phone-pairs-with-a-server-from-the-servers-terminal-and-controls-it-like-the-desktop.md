@@ -6,13 +6,14 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:13:03Z'
-updated_date: '2026-12-31T10:25:38Z'
+updated_date: '2026-12-31T14:59:06Z'
 labels:
   - server
   - remote
   - ios
 dependencies:
   - TASK-563.1
+  - TASK-563.13
 documentation:
   - docs/remote-architecture.md
 parent_task_id: TASK-563
@@ -28,9 +29,9 @@ Why: today the user pairs the phone by scanning a QR code in desktop Settings, a
 
 Today a desktop pairs with exactly one phone, and a phone holds one pairing (TASK-360 note, 2026-12-14). Pairing the phone with a server replaces its desktop pairing. One phone switching between several hosts is out of scope for TASK-563.
 
-Some code the phone relies on is macOS-only today, for example the large-image path in apps/desktop/electron/remote/phone-images.ts. Check every phone feature against a Linux server.
+TASK-563.13 makes the phone bridge itself run on Linux. Some other code the phone relies on is macOS-only today, for example the large-image path in apps/desktop/electron/remote/phone-images.ts. Check every phone feature against a Linux server.
 
-Needs TASK-563.1: the host must run on the server.
+Needs TASK-563.1 (the host on the server) and TASK-563.13 (the phone bridge on Linux).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

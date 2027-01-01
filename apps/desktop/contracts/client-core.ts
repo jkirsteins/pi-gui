@@ -189,13 +189,32 @@ export type DesktopEffect =
       readonly deliverAs?: "steer" | "followUp";
       readonly messageId: string;
       readonly editedMessageId?: string;
+      readonly retry?: boolean;
     }
+  | { readonly kind: "edit-failed"; readonly messageId: string; readonly draft: string }
   | { readonly kind: "release-send"; readonly send: number }
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
   | { readonly kind: "show-attachments" }
+  | { readonly kind: "error-on-row" }
   | { readonly kind: "undo-annotations" }
   | { readonly kind: "jump-to-latest" }
   | StopTimer;
+
+/** A message that shows after the transcript. */
+export interface MessageRow {
+  readonly id: string;
+  readonly text: string;
+  readonly attachmentIds: readonly string[];
+  readonly status: readonly MessageSendStatus[];
+}
+
+/** The line under a message that is on its way or was not sent. */
+export interface MessageSendStatus {
+  readonly state: "sending" | "failed";
+  readonly label: string;
+  readonly reasons: readonly string[];
+  readonly actions: readonly { readonly kind: "retry" | "edit"; readonly label: string }[];
+}
 
 /** What the jump-to-latest button shows. */
 export type JumpButton = "hidden" | "latest" | "new-activity";
@@ -466,6 +485,7 @@ class WindowCore {
     attachmentIds: readonly string[],
     startedRunning: boolean,
     deliverAs: "steer" | "followUp" | undefined,
+    command: boolean,
   ): SendBeginResult {
     return parse(
       this.core.sendBegin(
@@ -476,6 +496,7 @@ class WindowCore {
         [...attachmentIds],
         startedRunning,
         deliverAs,
+        command,
         crypto.getRandomValues(new Uint8Array(16)),
       ),
     );
@@ -487,8 +508,36 @@ class WindowCore {
     sendError: string | undefined,
     text: string,
     annotated: boolean,
+    failedIds: string[] | undefined,
+    rejected: string | undefined,
   ): CoreResult {
-    return parse(this.core.sendSettled(send, stateDraft, sendError, text, annotated));
+    return parse(
+      this.core.sendSettled(send, stateDraft, sendError, text, annotated, failedIds, rejected),
+    );
+  }
+
+  /** `host` is the JSON of what the host shows of the thread's messages. */
+  messageRows(
+    workspaceId: string | undefined,
+    sessionId: string | undefined,
+    host: string,
+  ): readonly MessageRow[] {
+    return parse(this.core.messageRows(workspaceId, sessionId, host));
+  }
+
+  /** Throws when the message cannot be sent now. */
+  retryFailed(
+    workspaceId: string,
+    sessionId: string,
+    messageId: string,
+    host: string,
+    startedRunning: boolean,
+  ): SendBeginResult {
+    return parse(this.core.retryFailed(workspaceId, sessionId, messageId, host, startedRunning));
+  }
+
+  editFailed(workspaceId: string, sessionId: string, messageId: string, host: string): CoreResult {
+    return parse(this.core.editFailed(workspaceId, sessionId, messageId, host));
   }
 
   cardAnswerBegin(): CoreResult {

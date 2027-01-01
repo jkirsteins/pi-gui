@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:24:38Z'
+updated_date: '2026-12-31T14:59:12Z'
 labels:
   - server
   - remote
@@ -15,6 +16,10 @@ dependencies:
   - TASK-563.2
   - TASK-563.3
   - TASK-470.7
+documentation:
+  - >-
+    backlog/docs/doc-5 -
+    Should-pi-gui-be-rewritten-in-Rust-Feasibility-report-TASK-442.1.md
 parent_task_id: TASK-563
 priority: medium
 type: feature
@@ -34,6 +39,7 @@ Context found on 2026-12-31:
 - pi's model sign-ins have headless methods (a copy-code sign-in for Claude plans, a device code for ChatGPT plans). TASK-563.3 makes the host use them on a server.
 - TASK-470.7 decides whether setup opens only once a project's providers are known, so a server with no project yet may never get it.
 - An API key typed on the phone travels to the server. TASK-563.7 covers this in the threat model.
+- Which Claude plan sign-in the server offers follows TASK-470.20, a decision for the user. The feasibility study lists how each Claude and ChatGPT plan signs in on a server (backlog doc-5, section 5), for example "claude auth login", which shows a link and asks for a code. None of it was tested from a phone.
 
 Read the confirmed decisions in epic TASK-563 before starting.
 

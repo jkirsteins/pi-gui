@@ -43,6 +43,7 @@ export function cardBody(
   waivedStage?: string,
   leftQueue?: boolean,
   leaves?: number,
+  conflictPending?: boolean,
 ): string {
   const pr =
     number === undefined
@@ -50,6 +51,9 @@ export function cardBody(
       : pullRequests.find((item) => item.number === number);
   return [
     pr ? `[#${pr.number}](${pr.url})` : "",
+    conflictPending
+      ? "This pull request conflicts with its base branch, and its required checks have not passed on this commit."
+      : "",
     summary?.trim() ?? "",
     leftQueue
       ? [
