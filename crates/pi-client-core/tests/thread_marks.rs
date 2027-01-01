@@ -3,7 +3,7 @@
 use pi_client_core::thread_list::{preview_len, preview_overflows};
 use pi_client_core::thread_marks::{
     Activity, Facts, Mark, RowMark, Worker, folder_activity, has_top_row, is_finished_stage,
-    rolled_up_workers, thread_mark,
+    rolled_up_workers, shown_stage, thread_mark,
 };
 
 fn own(bits: u32) -> RowMark {
@@ -87,6 +87,24 @@ fn the_finished_stages() {
         assert!(is_finished_stage(stage));
     }
     assert!(!is_finished_stage("Ready"));
+}
+
+#[test]
+fn a_row_shows_merged_before_queued_before_its_own_stage() {
+    assert_eq!(shown_stage("Ready", true, true, false), Some("Merged"));
+    assert_eq!(shown_stage("Ready", false, true, false), Some("Queued"));
+    assert_eq!(shown_stage("Ready", false, false, false), Some("Ready"));
+    assert_eq!(shown_stage("Closed", true, true, false), Some("Closed"));
+}
+
+#[test]
+fn a_workflow_row_shows_only_a_finished_stage() {
+    for stage in ["Done", "Merged", "Closed"] {
+        assert_eq!(shown_stage(stage, true, true, true), Some(stage));
+    }
+    for (merged, queued) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert_eq!(shown_stage("Discuss", merged, queued, true), None);
+    }
 }
 
 #[test]
