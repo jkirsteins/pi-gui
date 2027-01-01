@@ -833,6 +833,16 @@ Rule 2 of the shared rules SHALL show the cost line under each scenario check li
 - **AND** it has the line "- Prefer one cheap check per behaviour: a unit test over an end-to-end run, and one representative case over a matrix. Checks that share a slow setup, for example a simulator or app launch, share one run: map their scenarios to the same command."
 - **AND** it has the line "- Mark a check expensive when it runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite: write `expensive: <why>` after the duration in its cost line. The project can list more expensive checks under `expensiveChecks` in `openspec/lifecycle.json`. The approval card lists every expensive check first, and confirming the design approves them."
 
+### Requirement: The lead sets a helper's model or effort only when the user asks
+
+The lead's instructions SHALL say that `create_child_thread` takes `model` and `effort` for a helper, and that the lead gives them only when the user asks for them and leaves them out in every other case. They SHALL name `create_child_thread` among the tools that take `lead_decisions`.
+
+#### Scenario: The lead's instructions cover helper settings
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** one line names `create_child_thread`, `model`, `effort` and a helper, and says to give them only when the user asks and to leave them out otherwise
+- **AND** the line about "You decide" names `create_child_thread` as a tool that takes `lead_decisions`
+
 ### Requirement: The instructions make one-off work a task
 
 The agents' instructions SHALL treat one-off work as a task in `tasks.md`, never as a requirement or a scenario. They SHALL say how a change is marked as having no specs, and that every change to product behaviour still needs a scenario.

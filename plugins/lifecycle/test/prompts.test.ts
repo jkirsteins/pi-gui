@@ -1346,6 +1346,16 @@ test("the cost code and the designer prompt name no project, platform or suite",
     );
 });
 
+test("the lead's instructions cover helper settings", () => {
+  const lines = read("lead.md").split("\n");
+  const helper = lines.find((line) =>
+    ["`create_child_thread`", "`model`", "`effort`", "helper"].every((word) => line.includes(word)),
+  );
+  assert.match(helper ?? "", /only when the user asks.*[Ll]eave them out otherwise/);
+  const decides = lines.find((line) => line.includes('"You decide"'));
+  assert.ok(decides?.includes("`create_child_thread`"));
+});
+
 test("one-off work is a task and not a scenario in the prompts", () => {
   hasLines(read("always.md"), [
     "1. The contract is an OpenSpec change in `openspec/changes/<name>/`, and its scenarios are the acceptance criteria. Nothing is built that is not in an approved change. One-off work is done once and changes no product behaviour, for example a release or a documentation edit. It is a task in the change's `tasks.md`, never a requirement or a scenario.",
