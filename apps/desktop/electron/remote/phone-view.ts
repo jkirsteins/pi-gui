@@ -6,6 +6,7 @@ import type {
   TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/desktop-state";
+import type { TaskReport } from "../../contracts/task-report";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import type { IntentOfThread } from "../../contracts/thread-intent";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
@@ -30,6 +31,7 @@ import {
   projectMergeQueue,
   type PhoneMergeHost,
 } from "./phone-merge-queue";
+import { archiveListMessage } from "./phone-archive";
 import { projectDecisionsMessage, threadDecisionsMessage } from "./phone-decisions";
 import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import {
@@ -89,6 +91,8 @@ export interface PhoneViewHost {
   readonly projects: PhoneProjectHost;
   readonly runs: PhoneRunHost;
   readonly backlog: PhoneBacklogHost;
+  /** The reports of the tasks that closed, oldest first. */
+  taskReports(): readonly TaskReport[];
   readProjectIcon(
     workspaceId: string,
   ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>;
@@ -409,6 +413,9 @@ export class PhoneView {
         this.backlog
           .task(message.content)
           .catch((error: unknown) => console.error("[phone] backlog failed", error));
+        return;
+      case "archive_request":
+        this.host.send(archiveListMessage(this.host.snapshot(), this.host.taskReports()));
         return;
       case "thread_decisions_request": {
         const answer = threadDecisionsMessage(this.host.snapshot(), message.content);

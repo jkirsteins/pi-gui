@@ -8154,6 +8154,11 @@ export class DesktopAppStore {
     this.emit();
   }
 
+  /** The reports of the tasks that closed, oldest first. */
+  taskReportList(): readonly TaskReport[] {
+    return this.taskReports.list();
+  }
+
   /** Records the stage of the task in a folder, for the report of its time per stage. */
   private noteTaskStage(workspaceId: string): void {
     const path = this.state.workspaces.find((entry) => entry.id === workspaceId)?.path;

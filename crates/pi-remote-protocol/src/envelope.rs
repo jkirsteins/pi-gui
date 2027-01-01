@@ -480,6 +480,32 @@ pub struct DecisionEntry {
     pub impact: String,
 }
 
+/// One archived task or thread of the archive list. Needs protocol version 20.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedTask {
+    /// The thread id.
+    pub thread: String,
+    /// The thread's title.
+    pub title: String,
+    /// The name of the project the thread belongs to.
+    pub project: String,
+    /// The epic the task was a subtask of, when it was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic: Option<String>,
+    /// When the thread was archived, as an ISO 8601 time.
+    pub archived_at: String,
+    /// The task's length and disk space in a few words, for its row, when it has a report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// The lines of the task's closing report, its length first. Empty for a thread without one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub report: Vec<String>,
+    /// The thread's own account of what it cleaned up, word for word, when it gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleanup: Option<String>,
+}
+
 /// One decision type of a thread or a project with its setting. Needs protocol version 13.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -1558,6 +1584,14 @@ pub enum Message {
         id: String,
         /// The lane id, `<repository>:<base>`.
         lane: String,
+    },
+    /// Asks for the archived tasks and threads. Needs protocol version 20.
+    ArchiveRequest,
+    /// The archived tasks and threads the user started, newest first. Needs protocol version 20.
+    ArchiveList {
+        /// The tasks; the desktop sends the newest 100 at most.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tasks: Vec<ArchivedTask>,
     },
     /// Asks for a thread's decision settings. Needs protocol version 13.
     ThreadDecisionsRequest {
