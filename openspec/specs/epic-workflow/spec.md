@@ -281,7 +281,7 @@ While the pointer is over a row or a row has keyboard focus, the board SHALL mar
 
 ### Requirement: The workflow thread is told when a subtask ends without a merge
 
-When the runner saves a subtask as failed, or as merged because its lead ended with outcome completed, it SHALL send the workflow thread one message: the subtask, how it ended, why, and the subtasks waiting on it. For a failed one it says they stay blocked, names `update_epic_plan`, and says to ask the user with `ask_user` first or, when the thread decides its plan changes, to decide with `lead_decisions.design`. Messages SHALL go once, also across restarts, one at a time, none waiting for a run to end.
+When the runner saves a subtask as failed, or as merged because its lead ended with outcome completed, it SHALL send the workflow thread one message: the subtask, how it ended, why, and the subtasks waiting on it. For a failed one it says they stay blocked, names `update_epic_plan`, and says to ask with `ask_user` first or, when the thread decides its plan changes, to decide with `lead_decisions.design`. Messages SHALL go once, also across restarts, one at a time, none waiting for a run to end.
 
 #### Scenario: A failed subtask wakes the workflow thread once
 
@@ -408,60 +408,67 @@ Merged and running subtasks SHALL keep their state.
 
 ### Requirement: A lead's question goes to the workflow thread
 
-A subtask lead's `ask_user` question SHALL go to the workflow thread's agent as one message with the question, subtask, context, options and question id, and the user SHALL see no copy of it. The message SHALL say who decides, by the setting of the question's type in the workflow thread. The answer the workflow thread gives, or the answer of the option the user picks on the workflow lead's own card, SHALL become the result of the lead's `ask_user`. A self-made answer SHALL need a reason, a cost and an impact and show as a decision entry; an answer of the user as a `workflow-answer`. The call an entry names SHALL NOT show too. The lead's thread SHALL get a note of who decided.
+A subtask lead's `ask_user` question SHALL go to the workflow thread's agent as one message with the question, subtask, context, options and question id, which says who decides, and the user SHALL see no copy of it. The answer the workflow thread gives, or that of the option the user picks on its card, SHALL become the result of the lead's `ask_user`.
 
-#### Scenario: A lead's question is answered through the workflow thread
+#### Scenario: The workflow thread decides
 
-- **WHEN** in the desktop app the project's default for `understanding` ("Intent and scope") is "lead", the workflow of TASK-1 runs, the scripted model of TASK-1.2's lead, in the discuss stage, calls `ask_user` with the question "Which database?", the context "Both work." and the options "Postgres" and "SQLite", and the scripted model of the workflow thread, once the test lets it, answers the message it got by calling `answer_subtask_question` with the question id from that message, the answer "Postgres", `decided_by` "workflow", the reason "The epic names Postgres.", the cost "None." and the impact "TASK-1.2 uses Postgres."; then the lead calls `ask_user` with the question "Which region?" and the options "eu" and "us", and the workflow thread's model answers it with "eu", `decided_by` "user" and the reason "The user picked eu."
-- **THEN** while the first question is open, the TASK-1.2 lead thread, when selected, shows no `[data-question-card]` and no dialog, its sidebar row does not have `data-sidebar-indicator` "waiting", and the board row of TASK-1.2 reads "Running"
-- **AND** the workflow thread's transcript has exactly one `thread-message-row` element for the first question, its `message-project-origin` element reads "From epic workflow TASK-1, subtask TASK-1.2", its `thread-message-preview` element reads "Question: Which database?", no `.timeline-item__bubble` element contains "Which database?", the view has no `queued-composer-message` row, and the transcript item's text contains "TASK-1.2", "Second", "Which database?", "Both work.", "Postgres", "SQLite", "Question id:" and "answer_subtask_question"
-- **AND** after the user expands that row and clicks its `thread-message-open` button, the selected thread is TASK-1.2's lead thread
-- **AND** the workflow thread's transcript then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that, after a click on its header, contains "Decided by the workflow lead", "TASK-1.2", "Which database?", "Postgres", "The epic names Postgres.", "None." and "TASK-1.2 uses Postgres.", and one `workflow-answer` message that, after a click on its header, contains "TASK-1.2", "Which region?", "eu", "the user" and "The user picked eu." and is not a `timeline-decision` element, and these two are its only `[data-event-kind="decision"]` elements, and no `.timeline-tool` element names `answer_subtask_question`
-- **AND** TASK-1.2's lead thread then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that contains "Decided by the workflow lead" and "Postgres", and one `workflow-answer` message that, after a click on its header, contains "Decided by the user" and "eu"
-- **AND** the next model request of TASK-1.2's lead holds a tool result that contains `The workflow thread answered "Which database?" with: Postgres` and "counts as the user's answer"
+- **WHEN** it answers the question with `decided_by` "workflow"
+- **THEN** the lead's tool result is that answer
 
-#### Scenario: A lead's question shows to the user in the workflow thread by default
+#### Scenario: The user decides
 
-- **WHEN** in the desktop app the workflow of TASK-1 runs with the default settings, the scripted model of TASK-1.2's lead calls `ask_user` with the question "Which database?", the context "Both work." and the options "Postgres" and "SQLite", the scripted model of the workflow thread puts each card it must not decide to the user with `put_subtask_question_to_user`, as the question "About: <the card's heading>" with the context "The lead needs this from you." and one option "Pick <option>" for each option of a choice, or the options "Approve" (answer "Confirm") and "Send back" (answer "Decline") for a confirmation, and then replies "I put it to you.", and the user picks "Pick Postgres" on the card in the workflow thread
-- **THEN** before the answer the workflow thread shows one `[data-question-card]` whose `question-card-subtask` element reads "TASK-1.2 Second" and that contains "About: Which database?", "The lead needs this from you.", `Asked for subtask TASK-1.2 (Second) of the epic workflow for TASK-1. Its own question: "Which database?"` and `Pick Postgres: "Postgres"`
-- **AND** the model requests hold exactly one user message with "Question id:", and it contains "Question: Which database?", "Both work.", "Options: Postgres | SQLite" and "Intent and scope is set to Ask me for this thread, so the user decides and you do not. Put it to the user with put_subtask_question_to_user and this question id."
-- **AND** while the card is open the workflow thread's last reply reads "I put it to you."
-- **AND** after the answer a model request of TASK-1.2's lead holds a tool result that contains `The workflow thread answered "Which database?" with: Postgres`, and the workflow thread shows no `[data-question-card]`, no `[data-testid="timeline-decision"]` element, one `[data-event-kind="decision"]` element that contains "TASK-1.2", "Which database?", "Postgres" and "the user", and a question record "About: Which database?" with the outcome "Pick Postgres" and the subtask label "TASK-1.2 Second"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's question reaches the user as the workflow lead's own card by default"`
+- **WHEN** the user picks on the workflow thread's card
+- **THEN** the lead's tool result is the answer of that option
+
+### Requirement: An answered lead question is recorded in both threads
+
+A self-made answer SHALL show in the workflow thread as a decision entry, with subtask, question, answer, reason, cost and impact, and an answer of the user as a `workflow-answer`. The tool call an entry names SHALL NOT show too. The lead's thread SHALL get a note of who decided.
+
+#### Scenario: A question is answered
+
+- **WHEN** both threads are read
+- **THEN** each shows who decided, and the workflow thread shows no tool row for the answer
 
 ### Requirement: The workflow agent answers only its own leads' questions
 
-pi-gui SHALL offer threads the tool `answer_subtask_question` (question id, answer, who decided, reason, and a cost and an impact for a self-made answer). It SHALL answer only an open choice or confirmation that goes to the caller's agent: a lead card of the caller's workflow, or a sub-thread card whose entry point is the caller. A choice takes the given text, a confirmation "Confirm" or "Decline". It SHALL refuse every other card and answer nothing. Each such card SHALL be sent once.
+pi-gui SHALL offer threads the tool `answer_subtask_question` (question id, answer, who decided, reason, and a cost and an impact for a self-made answer). It SHALL answer only an open choice or confirmation that goes to the caller's agent: a lead card of the caller's workflow, or a sub-thread card whose entry point is the caller. It SHALL refuse every other card and answer nothing. Each such card SHALL be sent once.
 
-#### Scenario: Only the workflow's own lead questions are relayed and answered, once each
+#### Scenario: A card of another workflow or of no workflow
 
-- **WHEN** the workflow owner runs over a fake host where every workflow thread's `question` setting is "lead" and every other type is at its default, workflow W1 has leads L1 of TASK-1.2 and L2 of TASK-1.3 and workflow W2 has lead L3; L1 has an open `select` card marked `askUser` (id q1) and an open confirm card "Approve design: A" with `decisionType` `design` (id d1); L2 has an open `select` card "PR #7 is ready. Merge it?" without the mark and with `decisionType` `merge` (id m1); L3 has an open `select` card marked `askUser` (id q3); and a thread in no workflow has an open `select` card marked `askUser` (id q9); and the relay runs twice
-- **THEN** W1's thread got exactly three messages: the one for q1 contains "TASK-1.2" and "Other questions is set to Lead decides for this thread, so you decide.", the one for d1 contains "Design and plan approval is set to Ask me for this thread, so the user decides and you do not. Put it to the user with put_subtask_question_to_user and this question id. Do not copy the card:", and the one for m1 contains "TASK-1.3" and "Merge is set to Ask me for this thread"; W2's thread got exactly one message, and it contains q3; no message contains q9
-- **AND** answering from W1's thread with the ids d1, m1, q3 and q9 each returns a refusal and answers no card, and the refusal for d1 contains "Design and plan approval is set to Ask me for this thread, so the user decides. Put the question to the user with put_subtask_question_to_user first."; answering q1 with "Postgres" answers exactly L1's card q1 with the value "Postgres"
-- **AND** when L1's runtime rejects the answer, answering q1 returns a refusal that contains the runtime's error, and q1 stays open
-- **AND** when two answers to q1, "Postgres" and "SQLite", are started at the same time, exactly one is accepted, the other returns a refusal, L1's card q1 is answered once, and that answer is the accepted one
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "every card of the workflow's own leads is relayed, once each, and answered as its type allows"`
+- **WHEN** the agent answers it
+- **THEN** it is refused and stays open
 
 ### Requirement: A lead thread asks the user nothing
 
-A workflow lead's thread SHALL show no question card and SHALL have the waiting mark only while its own run waits for an MCP server. The workflow thread's row SHALL have the waiting mark while the workflow thread has a card of its own for the user or a lead has a text prompt. A lead's choice or confirmation SHALL send no notification. The card the workflow lead wrote about it, and a lead's text prompt, SHALL each send one that names and opens the workflow thread. Other threads SHALL keep their own cards, mark and notifications. Opening or leaving a lead thread SHALL NOT close its cards.
+A workflow lead's thread SHALL show no question card and SHALL have the waiting mark only while its own run waits for an MCP server. Opening or leaving it SHALL NOT close its cards. Other threads SHALL keep their own cards, mark and notifications.
 
-#### Scenario: A lead thread shows no card and no waiting mark
+#### Scenario: The user opens a lead with open cards
 
-- **WHEN** in the desktop app with notifications logged the workflow of TASK-1 runs and TASK-1.2 has its lead, the scripted model of the workflow thread puts each card it must not decide to the user with `put_subtask_question_to_user`, as the question "About: <the card's heading>" with the context "The lead needs this from you." and one option "Pick <option>" for each option of a choice, or the options "Approve" (answer "Confirm") and "Send back" (answer "Decline") for a confirmation, and then replies "I put it to you.", the user selects another thread, TASK-1.2's lead gets an open confirm card "Approve design: A" and an open text prompt "Which region?", then the user selects the TASK-1.2 lead thread and selects the workflow thread again
-- **THEN** the notification log has one entry that contains "About: Approve design: A", no other entry that contains "Approve design: A", and one entry that contains "Which region?"; the `sessionRef` of each is the workflow thread and its title is the workflow thread's title; and no entry has the lead as its `sessionRef`
-- **AND** while the lead thread is selected it shows no `[data-question-card]` and no dialog, the lead's sidebar row does not have `data-sidebar-indicator` "waiting", and the workflow thread's row has `data-sidebar-indicator` "waiting"
-- **AND** after the lead thread is left, both cards are still open in the lead's pending cards
-- **AND** after the user ticks "Approve" on the workflow thread's card "About: Approve design: A", which is labelled "TASK-1.2 Second", and answers the text prompt in the workflow thread, the lead has no pending card and the workflow thread's row no longer has `data-sidebar-indicator` "waiting"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead thread shows no card and no waiting mark"`
+- **WHEN** the user opens and leaves it
+- **THEN** it shows none, and the cards stay open
 
-#### Scenario: A thread outside a workflow keeps its own cards and waiting mark
+#### Scenario: A thread outside a workflow has cards
 
-- **WHEN** an app state has a thread T that is in no workflow, with an open `select` card marked `askUser` and an open confirm card, and a workflow thread W whose lead L of TASK-1.2 has an open confirm card, an open `select` card marked `askUser` and an open text prompt
-- **THEN** the cards shown in T are exactly T's two cards, each owned by T and with no subtask label, T's sidebar entry is waiting, and the notification target of each of T's cards is T
-- **AND** with the default settings the cards shown in L are none and L's sidebar entry is not waiting; the cards shown in W are exactly L's text prompt, owned by L and labelled TASK-1.2, and W's sidebar entry is waiting; L's confirm card and L's `askUser` card have no notification target, and the notification target of L's text prompt is W
-- **AND** with the project's default for `question` at "lead", W still shows only L's text prompt, and neither L's confirm card nor a confirm card of L with `decisionType` `design` has a notification target
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-cards.spec.ts -g "a thread outside a workflow keeps its own cards and waiting mark"`
+- **WHEN** they are open
+- **THEN** it shows them, is marked waiting and is the notification target
+
+### Requirement: The workflow thread waits for the user for its leads
+
+The workflow thread's row SHALL have the waiting mark while it has a card of its own for the user or a lead has a text prompt.
+
+#### Scenario: A lead has a text prompt
+
+- **WHEN** it is open
+- **THEN** the workflow thread is marked waiting and the lead is not
+
+### Requirement: Notifications for a lead's cards name the workflow thread
+
+A lead's choice or confirmation SHALL send no notification. The card the workflow lead wrote about it, and a lead's text prompt, SHALL each send one that names and opens the workflow thread.
+
+#### Scenario: A confirmation and a text prompt open
+
+- **WHEN** the workflow lead puts the confirmation to the user
+- **THEN** one notification is for that card and one for the prompt, and none opens the lead
 
 ### Requirement: A workflow lead follows the workflow's rules
 
@@ -602,17 +609,17 @@ An open step with both merged rows and rows that are not merged SHALL fold its m
 
 ### Requirement: Workflow messages show as rows from the epic workflow
 
-A lead's brief SHALL show in the lead thread as a thread-message row from the epic workflow, with the workflow thread behind it. A lead's question and a subtask-ended notice SHALL show in the workflow thread as a row from the epic workflow and the subtask, with the subtask's lead thread behind it when the subtask has a lead. None of them SHALL show as a user bubble or in the queued message list.
+A lead's brief SHALL show in the lead thread as a thread-message row from the epic workflow, with the workflow thread behind it. A lead's question and a subtask-ended notice SHALL show in the workflow thread as a row from the epic workflow and the subtask, with the subtask's lead thread behind it when there is one. None of them SHALL show as a user bubble or in the queued message list, because the user never wrote them.
 
-Why: the user never wrote these messages, and must not see or edit them as their own.
+#### Scenario: A lead's brief
 
-#### Scenario: Workflow messages show as rows from the epic workflow
+- **WHEN** the user opens the lead and then the row's thread
+- **THEN** the row reads "From epic workflow <ID>" and opens the workflow thread
 
-- **WHEN** in the desktop app the workflow of TASK-1 starts TASK-1.2's lead, the user opens that lead thread, and then TASK-1.2's lead ends with outcome closed and the runner runs
-- **THEN** the lead's transcript has exactly one `thread-message-row` element, its `message-project-origin` element reads "From epic workflow TASK-1", its `thread-message-preview` element starts with "Work on backlog task TASK-1.2", and no `.timeline-item__bubble` element contains "Work on backlog task"
-- **AND** after the user expands that row and clicks its `thread-message-open` button, the selected thread is the workflow thread
-- **AND** the workflow thread's transcript then has a `thread-message-row` element whose `message-project-origin` element reads "From epic workflow TASK-1, subtask TASK-1.2" and whose `thread-message-preview` element contains "ended without a merge", no `.timeline-item__bubble` element contains "ended without a merge", and the view has no `queued-composer-message` row
-- **AND** after the user expands that row and clicks its `thread-message-open` button, the selected thread is TASK-1.2's lead thread
+#### Scenario: A question or an end notice
+
+- **WHEN** the user opens it from the workflow thread
+- **THEN** the row names the subtask and opens its lead
 
 ### Requirement: A lead started by a thread message leads its task
 
@@ -678,28 +685,38 @@ The result of `propose_epic_plan` SHALL carry `details.workflowApproved` set to 
 - **WHEN** the plan is declined, invalid, or another call stored a workflow first
 - **THEN** the result has no `workflowApproved`
 
-### Requirement: The read-only rule lives in one shared function
+### Requirement: Threads under a task or a workflow are read-only
 
-`readOnlyEntryOf` in `apps/desktop/contracts/task-threads.ts` SHALL say whether a thread is read-only and which thread the user chats with instead. It SHALL return the workflow thread (kind "workflow") when the thread's top thread leads a node of a workflow, whatever its status. Else it SHALL return the task lead (kind "lead") for a task thread other than its lead. Else it SHALL return undefined. The composer SHALL take its task and workflow read-only decisions from it.
+A thread whose top thread is the lead of a workflow subtask, of any status, SHALL be read-only, and the user SHALL chat with the workflow thread instead. Else a task thread other than its lead SHALL be read-only, with the task lead to chat with. Other threads SHALL NOT be read-only.
 
-#### Scenario: Each kind of thread gets its read-only entry
+#### Scenario: A subtask lead and the threads under it
 
-- **WHEN** `readOnlyEntryOf` gets a state with a workflow thread W in a primary workspace; a workflow node with status "merged" whose lead L lives in a workspace with `kind: "worktree"` and `usesOpenSpec: true`; in L's workspace an implementer I (link from L with `role: "implementer"`), a helper H (link from L with no `role`) and a helper HH of I (link from I with no `role`); a task lead T in a second workspace with `kind: "worktree"` and `usesOpenSpec: true`, in no workflow, with an implementer TI (link from T with `role: "implementer"`); and a plain thread P in the primary workspace with a child PC (link from P with no `role`)
-- **THEN** for L, I, H and HH it returns `{ kind: "workflow", thread: W }`
-- **AND** for TI it returns `{ kind: "lead", thread: T }`
-- **AND** for W, T, P and PC it returns undefined
+- **WHEN** the user opens the lead, a worker, a helper or a helper's helper, also after the subtask merged
+- **THEN** it is read-only toward the workflow thread
+
+#### Scenario: A worker of a task outside a workflow
+
+- **WHEN** the user opens it
+- **THEN** it is read-only toward its lead
+
+#### Scenario: The user's own threads
+
+- **WHEN** the user opens a workflow thread, a task lead outside a workflow, or a plain thread or its child
+- **THEN** it is not read-only
 
 ### Requirement: Workflow subtasks are read-only
 
-When a workflow subtask lead, or one of its workers or helpers, is selected, the app SHALL show the read-only box instead of the message box. The box SHALL show the workflow notice, the disabled model chip, the context meter and a "Chat with Workflow" button that selects the workflow thread. It SHALL have no "Chat with Lead" button and no control that could send or unlock. This overrides Chat with Lead from `task-thread-pills` for these threads.
+A selected read-only thread of a workflow SHALL show, in place of the message box, the notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.", the disabled model chip, the context meter and a "Chat with Workflow" button that selects the workflow thread. It SHALL have no "Chat with Lead" button and no control that could send or unlock.
 
-#### Scenario: A subtask lead and its worker are read-only, and Chat with Workflow returns
+#### Scenario: The user opens a worker of a subtask
 
-- **WHEN** in the desktop app the workflow of TASK-1 runs and TASK-1.2 has its lead, the lead starts a child thread with the prompt "Role: implementer | Effort: low | Task: Second", the user expands the workflow in the sidebar and clicks the lead's row, then clicks "Chat with Workflow", then clicks the lead's row again, then clicks the "Implementer" tab, then clicks "Chat with Workflow"
-- **THEN** while the lead is shown, and again while the implementer is shown, `[data-testid="composer-read-only"]` holds exactly one `.composer__read-only-notice` element, whose whole text is "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.", and it holds at least one `.model-selector__badge` with every `.model-selector__badge` disabled, a `.context-meter` element and a button named "Chat with Workflow"
-- **AND** in those two states the "Task threads" tablist holds the tabs "Lead" and "Implementer", the page has no button named "Chat with Lead", no `[data-testid="composer"]` and no `[data-testid="send"]`, the `footer.composer` element has no `textarea`, no `input` and no element with a `contenteditable` attribute whose value is not "false", and the page has no button named "Attach files", "Send message" or "Stop run"
-- **AND** in those two states every enabled `button` inside `[data-testid="composer-read-only"]` is either the "Chat with Workflow" button or a `.context-meter__ring`
-- **AND** after each of the two clicks on "Chat with Workflow", `window.piApp.getState().selectedSessionId` is the workflow thread's session id, `[data-testid="composer-read-only"]` is gone, and `[data-testid="composer"]` is visible and editable
+- **WHEN** it is selected
+- **THEN** the box has those parts, and the task thread tabs still show
+
+#### Scenario: The user clicks "Chat with Workflow"
+
+- **WHEN** it is clicked
+- **THEN** the workflow thread opens with an editable message box
 
 ### Requirement: Finished leads of every outcome are archived with their workers
 
@@ -853,57 +870,90 @@ The message about a failed subtask and the workflow agent's instructions SHALL n
 
 ### Requirement: A card shown again after a launch is sent and recorded once
 
-A card of a lead, a worker or a helper that is shown again after a launch SHALL be sent to its entry point's agent only once every card that was open is shown again, and only when the entry point shows no card of its own about it. A card the entry point's agent wrote for the user that is shown again SHALL keep the card it is about and the answer of each option, SHALL NOT be closed as stale, and its pick SHALL go on to that card with no message to the agent. `answer_subtask_question` SHALL answer a card shown again as before.
+A card of a lead, a worker or a helper shown again after a launch SHALL be sent to its entry point's agent only once every open card is shown again, and only when the entry point shows no card of its own about it. `answer_subtask_question` SHALL answer it as before.
 
-#### Scenario: A lead's card shown again after a launch is not sent or recorded again
+#### Scenario: The entry point had its own card about it
 
-- **WHEN** the workflow owner runs over a fake host where workflow W1's `question` setting is "lead" and its lead L1 has an open `select` card marked `askUser` and `restored` (id q1) and an open confirmation "Approve design: A" with `decisionType` "design", marked `restored` (id d1); W1's thread shows a `restored` choice card of its own that passes its pick on to d1, with the options "Approve (recommended)" (answer "Confirm") and "Send it back" (answer "Decline"); and the relay runs twice
-- **THEN** W1's thread got no message
-- **AND** after the owner is told that the cards are shown again, and the relay runs once more, W1's thread got exactly one message, for q1, and a check for stale cards closes nothing
-- **AND** answering q1 from W1's thread with "Postgres" answers exactly L1's card q1 with the value "Postgres"
-- **AND** after the pick "Approve (recommended)" on W1's own card is settled, L1's card d1 is answered with confirmed true, and W1's thread still got one message only
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "a lead's card shown again after a launch is sent only when its entry point shows no card about it"`
+- **WHEN** both are shown again
+- **THEN** its agent gets no message
 
-#### Scenario: A card that passes its pick on is shown again with its link
+#### Scenario: The entry point had none
 
-- **WHEN** an extension opens a choice card with the options "Keep Postgres" and "Move to SQLite" that names the thread it is about and passes its pick on to the card "q1" with the answers "Postgres" and "SQLite", the session is closed while the card is open, and a new driver shows the card again
-- **THEN** the card shown again has the same title, options, `askUser`, `decisionType`, thread and answers to pass on, and is marked `restored`
-- **AND** after the option "Move to SQLite" is picked, the card's record has that outcome, the catalog marks no question open for the thread, the thread's queue is empty, and no model request was made
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node --test --test-name-pattern "a card that passes its pick on is shown again with its link, and its pick sends its thread no message" packages/pi-sdk-driver/test/restored-questions.test.mts'`
+- **WHEN** all cards are back
+- **THEN** its agent gets the card once
+
+### Requirement: The agent's own card keeps its link after a launch
+
+A card the agent wrote for the user, shown again, SHALL keep the card it is about, the answer of each option and its decision type. It SHALL NOT be closed as stale, and its pick SHALL go on with no message to the agent.
+
+#### Scenario: The user picks on a restored card
+
+- **WHEN** the pick is made
+- **THEN** the card it is about gets that answer and no run starts for the asking card
 
 ### Requirement: Every choice and confirmation of a lead goes to the workflow lead
 
-pi-gui SHALL send every open choice and confirmation of a subtask lead to the workflow lead, as one message, once, and SHALL NOT show it to the user. The setting of the card's type in the workflow thread SHALL say who decides. A card's type is the one the `lead-decisions` capability gives every card: its `decisionType`, else `question`. On "lead" the workflow lead answers the card. On "ask" pi-gui SHALL refuse the workflow lead's own answer, and SHALL refuse an answer passed on as the user's until the workflow lead put the card to the user and that card closed with no pick. The board SHALL still count a card the user decides as waiting for the user. A text prompt SHALL go to no agent.
+pi-gui SHALL send every open choice and confirmation of a subtask lead to the workflow lead, as one message, once, and SHALL NOT show it to the user. A text prompt SHALL go to no agent. The message SHALL say whether the lead asks with `ask_user` or shows a card, and that it waits.
 
-#### Scenario: Every choice and confirmation of a lead goes to the workflow lead, which decides only the types set to Lead decides
+#### Scenario: A lead opens several cards
 
-- **WHEN** the workflow owner runs over a fake host where workflow W1 of EPIC-W1 has the settings `design` "lead", `backlog` "lead" and `question` "ask", its lead L1 of TASK-1.2 has an open confirm card "Approve design: A" with `decisionType` `design` (id d1), an open `select` card "Which database?" marked `askUser` with `decisionType` `question` (id q1), an open `select` card marked `askUser` with `decisionType` `backlog` (id o1), an open `select` card "Mark done" with `decisionType` `done` (id m1), an open confirm card "Approve design: B" with no `decisionType` (id x1), an open `select` card marked `askUser` with no `decisionType` (id n1), an open `select` card "Allow a forced git command?" with the options "Allow once" and "Refuse" and no `decisionType` (id g1) and an open text prompt (id i1), and the relay runs twice
-- **THEN** W1's thread got exactly seven messages, one for each card but i1; the messages for d1 and o1 say that the type is set to Lead decides and that the agent decides, and end with "Only when the answer is the user's own to give, put it to them with put_subtask_question_to_user and ask_reason."; the messages for q1, m1, x1, n1 and g1 contain "so the user decides and you do not." and do not contain "decided_by workflow"; the message for q1 contains "asks this with ask_user", and the one for g1 "shows this card. Its lead waits for the answer."
-- **AND** the cards of L1 that the board counts as waiting for the user are exactly q1, m1, x1, n1, g1 and i1
-- **AND** answering q1, m1, x1, n1, g1 or i1 from W1's thread returns a refusal and answers no card, with no decision, with `decided_by` "workflow" and with `decided_by` "user"; the refusal of the workflow lead's own answer to q1 reads "Other questions is set to Ask me for this thread, so the user decides. Put the question to the user with put_subtask_question_to_user first. Nothing was answered."; and answering d1 with `decided_by` "workflow" and an empty cost returns a refusal and answers no card
-- **AND** answering d1 with "Confirm", `decided_by` "workflow", a reason, a cost and an impact answers L1's card d1 with confirmed true and notes L1's thread with a decision entry that contains "Decided by the workflow lead"
-- **AND** putting a card to the user is refused, with "Nothing was shown.", for an unknown id, for i1, with one option, with an option that has no answer, with two labels that differ only in case, with an empty context, for the confirmation x1 with an answer that is not "Confirm" or "Decline", and for o1 with no `ask_reason`
-- **AND** putting q1 to the user with the question "Which database do we keep?", the context "Postgres is what the epic names." and the options "Keep Postgres (recommended)" (answer "Postgres") and "Move to SQLite" (answer "SQLite. Remove the Postgres code.") gives the card title: that question; that context; "---"; `Asked for subtask TASK-1.2 (Title TASK-1.2) of the epic workflow for EPIC-W1. Its own question: "Which database?"`; and "Your pick sends this answer there:" with one line per option; with the decision type `question`, the subtask of TASK-1.2, L1 as the thread it is about, and the card q1 with the two answers to pass on
-- **AND** while that card is open, putting q1 again is refused and so is answering q1 with `decided_by` "user"; settling the pick "Move to SQLite" answers L1's card q1 with the value "SQLite. Remove the Postgres code." notes L1's thread with "Decided by the user, passed on by the workflow thread: SQLite. Remove the Postgres code.", and notes W1's thread with "Answered a question from TASK-1.2 (Title TASK-1.2): Which database?", that answer, "Decided by: the user" and "Reason: The user picked it on your card."
-- **AND** after n1 is put to the user and its card is settled with no pick, W1's thread gets one more message, which contains "The user closed your card about question n1 without a pick."; answering n1 with `decided_by` "workflow" is still refused; and answering n1 with "MySQL" and `decided_by` "user" answers L1's card n1
-- **AND** x1 put to the user with the options "Approve (recommended)" (answer "Confirm") and "Send it back" (answer "Decline"), and settled with "Send it back", answers L1's card x1 with confirmed false; and o1 put to the user with an `ask_reason` gives a card whose context starts with "**Why you are asked:**", the reason on one line and "(Backlog and out-of-scope findings is set to Lead decides.)"
-- **AND** after g1 is put to the user and W1's thread shows that card, a check for stale cards closes nothing while L1's card g1 is open, and it leaves a card of W1 marked `restored` whose own card is not open; once g1 is answered elsewhere, the check closes W1's card about g1, as cancelled, and W1's thread gets no message
-- **AND** after W1's `design` setting changes to "ask", a new confirm card of L1 with `decisionType` `design` is sent once, with "Design and plan approval is set to Ask me", and is among the cards the board counts
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "every choice and confirmation of a lead goes to the workflow lead, which decides only the types set to Lead decides"`
+- **WHEN** they include a text prompt
+- **THEN** each choice and confirmation is sent once and the prompt is not
+
+### Requirement: The workflow thread's settings decide who answers a lead's card
+
+The setting of the card's type in the workflow thread SHALL say who decides, and the message SHALL say it. A card's type is the one the `lead-decisions` capability gives every card: its `decisionType`, else `question`. The other rules of answering and of putting a card to the user are those of `sub-thread-cards`.
+
+#### Scenario: The type is "Lead decides"
+
+- **WHEN** the message arrives
+- **THEN** it says the agent decides
+
+#### Scenario: The type is "Ask me"
+
+- **WHEN** the message arrives
+- **THEN** it says the user decides and to put the card to them without copying it
+
+#### Scenario: The setting changes
+
+- **WHEN** a type changes to "Ask me" and a lead opens a card of it
+- **THEN** the card is the user's
+
+### Requirement: The board counts the user's lead cards
+
+The board SHALL count as waiting for the user a lead's card that the user decides, and a text prompt.
+
+#### Scenario: The card is sent to the workflow lead
+
+- **WHEN** its type is "Ask me"
+- **THEN** the board still counts it
 
 ### Requirement: A lead's cards reach the user through the workflow lead
 
-A workflow lead's choice or confirmation SHALL reach the user only as a card the workflow thread's agent wrote about it, labelled with the subtask's ID and title. Several such cards MAY be open at once; the workflow thread SHALL show them one at a time. A lead's text prompt SHALL show in the workflow thread as it is, after the thread's own cards, labelled with the subtask. The user's answers there SHALL reach the lead's cards. The lead SHALL keep the record of its own card, with its tabs; the workflow thread SHALL hold the record of the card its agent wrote.
+A lead's choice or confirmation SHALL reach the user only as a card the workflow thread's agent wrote about it, labelled with the subtask's ID and title. Several MAY be open at once; the workflow thread SHALL show them one at a time. The user's answers there SHALL reach the leads' cards.
 
-#### Scenario: A lead's cards reach the user through the workflow lead, and its text prompt shows as it is
+#### Scenario: Two leads have cards
 
-- **WHEN** in the desktop app the workflow of TASK-1 runs with no edges and a project extension that makes TASK-1.2's lead open a confirm card "Approve design: A" with the tabs "Proposal" and "Design", TASK-1.3's lead open a pick card "Which store?" with the options "Disk" and "Memory", and TASK-1.4's lead open a text prompt "Which region?"; the scripted model of the workflow thread puts each card it must not decide to the user with `put_subtask_question_to_user`, as the question "About: <the card's heading>" with the context "The lead needs this from you." and one option "Pick <option>" for each option of a choice, or the options "Approve" (answer "Confirm") and "Send back" (answer "Decline") for a confirmation, and then replies "I put it to you."; and the user selects the workflow thread once all three are open
-- **THEN** the workflow thread's transcript has, both open at the same time, a question record "About: Approve design: A" whose `[data-testid="question-record-subtask"]` reads "TASK-1.2 Second" and a question record "About: Which store?" labelled "TASK-1.3 Third", and no question record "Which region?"
-- **AND** the workflow thread shows one `[data-question-card]` at a time and no dialog; the card "About: Approve design: A" is labelled "TASK-1.2 Second" and the card "About: Which store?" is labelled "TASK-1.3 Third"; the user ticks "Approve" on the first and "Pick Disk" on the second, each followed by the send button, in the order the cards show
-- **AND** then the workflow thread shows no question card and one dialog "Which region?" labelled "TASK-1.4 Fourth"; after the user types "eu" and submits, the extension's log shows that TASK-1.2's lead got confirmed, TASK-1.3's lead got "Disk" and TASK-1.4's lead got "eu"
-- **AND** the workflow thread's transcript then has exactly two question records with a subtask label, with the outcomes "Approve" and "Pick Disk", and no question record there shows a tab
-- **AND** after the user selects TASK-1.2's lead thread, its transcript has one question record, "Approve design: A", with the outcome "Confirm" and no subtask label, which expanded shows the tabs "Proposal" and "Design"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's cards reach the user through the workflow lead, and its text prompt shows as it is"`
+- **WHEN** the agent puts both to the user
+- **THEN** they show one after the other, and each pick reaches its lead
+
+### Requirement: A lead's text prompt shows in the workflow thread
+
+A lead's text prompt SHALL show in the workflow thread as it is, after the thread's own cards, labelled with the subtask, and the answer SHALL reach the lead.
+
+#### Scenario: A lead asks for text
+
+- **WHEN** the user submits it in the workflow thread
+- **THEN** the lead gets the text
+
+### Requirement: Each thread records its own card
+
+The lead SHALL keep the record of its own card, with its tabs; the workflow thread SHALL hold the record of the card its agent wrote.
+
+#### Scenario: A card with tabs is answered
+
+- **WHEN** the lead thread is opened
+- **THEN** its record has the tabs and no subtask label
 
 ### Requirement: A workflow thread's system prompt says how the agent stands between the user and the leads
 
@@ -926,38 +976,62 @@ pi-gui SHALL add a "workflow agent" section to the system prompt of every run of
 
 ### Requirement: A subtask lead asks the workflow thread before it merges
 
-A subtask lead at monitor with a ready pull request SHALL offer the same merge card as any other task lead. The card SHALL go to the workflow thread like every other card of a lead. The "Merge" setting of the workflow thread SHALL say who decides: the user on "Ask me", the workflow lead on "Lead decides". Before a Merge answer the task SHALL NOT join the merge queue.
+A subtask lead at monitor with a ready pull request SHALL offer the same merge card as any other task lead, and it SHALL go to the workflow thread like every card of a lead. The "Merge" setting of the workflow thread SHALL say who decides. Before a Merge answer the task SHALL NOT join the merge queue.
 
-#### Scenario: A subtask lead's merge card goes through the workflow thread, and the answer comes back
+#### Scenario: "Merge" is "Ask me"
 
-- **WHEN** in the desktop app the lead of TASK-1.2 is idle at monitor with a ready PR #21, and "Merge" is "Ask me" for the workflow thread
-- **THEN** the workflow lead gets the card as a message, and the workflow thread shows the workflow lead's own card about "PR #21 is ready. Merge it?"; until the user answers, TASK-1.2 has no merge approval and is not in the merge queue
-- **AND** after the user picks the option whose answer is "Merge, keep open", TASK-1.2's task state records the merge approval `{ pr: 21, archive: false }` and TASK-1.2 is in the merge queue
-- **AND** in a second run with "Merge" on "Lead decides", the user gets no card, the workflow thread shows one decision entry decided by the workflow lead, TASK-1.2's task state records `{ pr: 21, archive: false, by: "agent" }`, and TASK-1.2 is in the merge queue
+- **WHEN** the user picks a Merge answer on the workflow thread's card
+- **THEN** the approval is recorded and the task joins the queue
 
-#### Scenario: The workflow thread's instructions treat a merge card like any other card
+#### Scenario: "Merge" is "Lead decides"
 
-- **WHEN** the workflow agent's instructions are built with every decision type on "Ask me", and again with "Merge" on "Lead decides"
-- **THEN** both contain "A lead's merge card follows the Merge setting, like any other card." and "A merge approval puts the pull request in the merge queue, which merges it once every required check passed on a commit that holds the latest base."
-- **AND** both contain "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words."
-- **AND** neither contains "You never approve a merge" or "merges a lead's pull request by itself"
+- **WHEN** the workflow lead approves
+- **THEN** the user gets no card, a decision entry shows and the task joins with an agent's approval
+
+### Requirement: The workflow agent treats a merge card like any other card
+
+The workflow agent's instructions SHALL say that a lead's merge card follows the Merge setting like any other card, and that a merge approval puts the pull request in the merge queue, which merges it once every required check passed on a commit that holds the latest base. They SHALL NOT say that the agent never approves a merge or that the thread merges a lead's pull request by itself.
+
+#### Scenario: The instructions are built
+
+- **WHEN** "Merge" is either setting
+- **THEN** they say this
+
+### Requirement: The user's words are given as the card takes them
+
+The instructions, and the message about a card the user closed without a pick, SHALL say: when the user's reply means one of the answers the card takes, give that answer exactly as the card writes it, otherwise give their words.
+
+#### Scenario: The user types "go ahead" for a merge card
+
+- **WHEN** it means a Merge answer
+- **THEN** the agent is told to give that answer as written
 
 ### Requirement: A merge approval says when an agent gave it
 
-A Merge answer that an agent decided SHALL be recorded as an agent's approval, on a live card and on a card shown again after a restart. An answer SHALL count as the user's only when the user picked it on the agent's card about it, or closed that card with no pick and the agent then passes it on as the user's. An answer that is not one of the card's options SHALL approve nothing, and SHALL reach the lead as a message that starts its turn.
+A Merge answer that an agent decided SHALL be recorded as an agent's approval, on a live card and on a card shown again after a restart. The lead's message SHALL say who approved, the workflow lead or the user.
 
-#### Scenario: The merge card records an agent's answer, and other text reaches the lead
+#### Scenario: An agent approves
 
-- **WHEN** the lifecycle plugin runs a lead at monitor with a ready PR #21, and the merge card is answered "Merge, keep open" by an agent; in fresh worktrees the same answer comes from the user, the same answer by an agent comes as the restored answer of a card shown again, and the card is answered "Wait for TASK-1.3 first."
-- **THEN** the first and third record `{ pr: 21, archive: false, by: "agent" }`, emit one join each and send one `merge-queued` message each that contains "The workflow lead approved merging PR #21"
-- **AND** the second records `{ pr: 21, archive: false }`, and its message contains "The user approved merging PR #21"
-- **AND** the fourth records no approval and emits no join, and the lead gets one displayed message that starts a turn and contains "Wait for TASK-1.3 first." and "the merge is not approved"
+- **WHEN** the card gets its Merge answer from an agent
+- **THEN** the approval is marked as by an agent and the task joins the queue
 
-#### Scenario: An answer counts as the user's only after the user answered or closed a card about it
+### Requirement: An answer is the user's only when the user gave it
 
-- **WHEN** "Merge" is "Lead decides" for a workflow thread, and its agent answers three merge cards of its leads with "Merge, keep open" and `decided_by` "user": the first with no card put to the user, the second after the user closed the agent's card about it with no pick, and the third is answered by the user's pick on the agent's card
-- **THEN** the first lead's card gets the answer with `byAgent: true`, and the second and the third get it with no `byAgent`
-- **AND** the message that tells the agent about the closed card contains "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words."
+An answer SHALL count as the user's only when the user picked it on the agent's card about it, or closed that card with no pick and the agent then passes it on as the user's.
+
+#### Scenario: The agent claims the user's answer without a card
+
+- **WHEN** it decides a "Lead decides" merge card with `decided_by` "user" and put no card to the user
+- **THEN** the approval is an agent's
+
+### Requirement: Other text on the merge card approves nothing
+
+An answer that is not one of the card's options SHALL approve nothing, and SHALL reach the lead as a message that says the merge is not approved and starts its turn.
+
+#### Scenario: The answer is "Wait for TASK-1.3 first."
+
+- **WHEN** it arrives
+- **THEN** the task does not join the queue and the lead reads those words
 
 ### Requirement: The workflow thread is told when no subtask is left to run
 

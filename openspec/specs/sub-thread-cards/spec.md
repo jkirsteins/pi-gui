@@ -85,6 +85,20 @@ pi-gui SHALL refuse an answer from a thread that is not the entry point, a self-
 - **WHEN** the agent answers an "ask" card by its own decision, or passes an answer on before putting it to the user
 - **THEN** it is refused
 
+### Requirement: One card takes one answer
+
+A choice SHALL take the given text, a confirmation "Confirm" or "Decline". When the asking thread rejects the answer, the refusal SHALL give its error and the card SHALL stay open. Of two answers sent at once, exactly one SHALL be accepted.
+
+#### Scenario: The asking thread's runtime rejects the answer
+
+- **WHEN** the entry point answers
+- **THEN** it is refused with the error and the card stays open
+
+#### Scenario: Two answers at once
+
+- **WHEN** both are sent
+- **THEN** the card is answered once and the other is refused
+
 ### Requirement: The agent puts a card to the user in its own words
 
 pi-gui SHALL offer the tool `put_subtask_question_to_user` with a question id, question, context, 2 to 4 options that each have a label and an answer, and an optional `ask_reason`. It SHALL act only on an open choice or confirmation that goes to the caller's agent. A confirmation's answers are "Confirm" or "Decline".
@@ -103,6 +117,15 @@ pi-gui SHALL offer the tool `put_subtask_question_to_user` with a question id, q
 
 - **WHEN** the card cannot be acted on
 - **THEN** the tool returns why and opens no card
+
+### Requirement: A bad card is not put to the user
+
+The put tool SHALL show nothing for one option, an option without an answer, labels that differ only in case, an empty context, confirmation answers other than "Confirm" or "Decline", or a card already put to the user and still open. While that card is open, an answer passed on as the user's SHALL be refused too.
+
+#### Scenario: The card is already open
+
+- **WHEN** the agent puts the same card again
+- **THEN** it is refused
 
 ### Requirement: The put tool does not wait for the user
 
@@ -133,7 +156,7 @@ When the user picks an option, pi-gui SHALL send that option's answer to the car
 
 ### Requirement: An "Ask me" exception needs a reason
 
-When the card's type is "lead" for the caller, the put tool SHALL act only with an `ask_reason`, and the card SHALL start with it.
+When the card's type is "lead" for the caller, the put tool SHALL act only with an `ask_reason`, and the card SHALL start with it, as why the user is asked, with the type that is set to Lead decides.
 
 #### Scenario: The agent asks the user anyway
 
