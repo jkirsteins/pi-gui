@@ -133,6 +133,7 @@ struct Desktop {
     open: Option<String>,
     transcript: Vec<TranscriptEntry>,
     refused: bool,
+    held: Option<String>,
     paused: bool,
     /// The project of the thread the phone started.
     started: Option<String>,
@@ -156,6 +157,7 @@ impl Desktop {
             open: None,
             transcript,
             refused: false,
+            held: None,
             paused: false,
             started: None,
             removed: Vec::new(),
@@ -266,9 +268,22 @@ impl Desktop {
                 run: None,
             }];
         }
+        if text == "hold for the next" {
+            self.held = Some(id);
+            return Vec::new();
+        }
+        if let Some(held) = self.held.take() {
+            let mut out = self.accept(held, "hold for the next");
+            out.extend(self.accept(id, text));
+            return out;
+        }
         if text == "hold me" {
             std::thread::sleep(std::time::Duration::from_secs(3));
         }
+        self.accept(id, text)
+    }
+
+    fn accept(&mut self, id: String, text: &str) -> Vec<Message> {
         let index = u32::try_from(self.transcript.len()).expect("a short transcript");
         // The phone shows its message as waiting until an entry carries the command's id.
         self.transcript

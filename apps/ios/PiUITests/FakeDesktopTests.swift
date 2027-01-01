@@ -199,6 +199,29 @@ final class FakeDesktopTests: XCTestCase {
         XCTAssertTrue(left.isEmpty || left == field.placeholderValue, "the composer is empty, not \"\(left)\"")
     }
 
+    func testTheNextMessageIsSentWhileOneIsPending() throws {
+        let app = try launchOnline()
+        app.element("thread-idle-1").tap()
+        let field = app.element("composer-field")
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.element("message-5").waitForExistence(timeout: 10))
+
+        // The fake desktop answers this only after the next message arrived.
+        send("hold for the next", app)
+        send("next", app)
+        let next = app.staticTexts.matching(NSPredicate(format: "label == %@", "next"))
+        XCTAssertTrue(next.firstMatch.waitForExistence(timeout: 10), "the next message shows")
+        assertComposer(field, holds: "")
+
+        let second = app.element("message-7")
+        XCTAssertTrue(second.waitForExistence(timeout: 30), "both are in the transcript")
+        XCTAssertTrue(app.element("message-6").staticTexts["hold for the next"].exists)
+        XCTAssertTrue(second.staticTexts["next"].exists)
+        XCTAssertTrue(app.staticTexts["waiting-label"].waitForNonExistence(timeout: 10), "no row says Sending")
+        XCTAssertEqual(next.count, 1)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "hold for the next")).count, 1)
+    }
+
     func testSentAndFailedMessagesShowInTheTranscript() throws {
         let app = try launchOnline()
         app.element("thread-idle-1").tap()

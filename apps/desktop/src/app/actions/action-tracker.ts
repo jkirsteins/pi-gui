@@ -33,6 +33,8 @@ export interface ActionTracker {
     label: string,
     options?: {
       readonly replacePending?: boolean;
+      /** Starts beside a pending ticket: the newest one shows as pending, and a failure of any shows. */
+      readonly beside?: boolean;
       readonly origin?: string;
       /** The result shows at the click, so the indicator never becomes visible. */
       readonly quiet?: boolean;
@@ -68,9 +70,10 @@ export function createActionTracker(
     set: (callback, ms) => setTimeout(callback, ms),
     clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   };
-  const statuses = new Map<string, ActionStatus>();
+  const statuses = new Map<string, Exclude<ActionStatus, { phase: "idle" }>>();
   const tickets = new Map<string, { id: number; timer: unknown }>();
   const released = new Set<number>();
+  const failures = new Map<string, string>();
   const listeners = new Set<() => void>();
   let nextId = 1;
 
@@ -84,7 +87,8 @@ export function createActionTracker(
     begin(key, label, beginOptions) {
       const pending = tickets.get(key);
       if (pending) {
-        if (!beginOptions?.replacePending) {
+        if (beginOptions?.beside) released.add(pending.id);
+        else if (!beginOptions?.replacePending) {
           return null;
         }
         timers.clear(pending.timer);
@@ -121,34 +125,31 @@ export function createActionTracker(
       notify();
     },
     settle(ticket, result) {
-      if (released.delete(ticket.id)) {
-        if (!result.ok && !tickets.has(ticket.key)) {
-          statuses.set(ticket.key, {
-            phase: "failed",
-            key: ticket.key,
-            error: describeActionError(result.error),
-          });
-          notify();
-        }
+      const { key } = ticket;
+      const wasReleased = released.delete(ticket.id);
+      const entry = tickets.get(key);
+      const current = entry?.id === ticket.id;
+      if (current) {
+        timers.clear(entry.timer);
+        tickets.delete(key);
+      } else if (!wasReleased) {
         return;
       }
-      const entry = tickets.get(ticket.key);
-      if (!entry || entry.id !== ticket.id) {
-        return;
-      }
-      timers.clear(entry.timer);
-      tickets.delete(ticket.key);
-      const pendingStatus = statuses.get(ticket.key);
-      const origin = pendingStatus?.phase === "pending" ? pendingStatus.origin : undefined;
-      if (result.ok) {
-        statuses.delete(ticket.key);
-      } else {
-        statuses.set(ticket.key, {
+      if (!result.ok) failures.set(key, describeActionError(result.error));
+      // A newer ticket is pending: a failure shows once that one ends.
+      if (tickets.has(key)) return;
+      const error = failures.get(key);
+      failures.delete(key);
+      const origin = statuses.get(key)?.origin;
+      if (error !== undefined) {
+        statuses.set(key, {
           phase: "failed",
-          key: ticket.key,
-          error: describeActionError(result.error),
+          key,
+          error,
           ...(origin === undefined ? {} : { origin }),
         });
+      } else if (current) {
+        statuses.delete(key);
       }
       notify();
     },

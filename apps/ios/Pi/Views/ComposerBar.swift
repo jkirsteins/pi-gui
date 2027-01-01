@@ -91,7 +91,7 @@ struct ComposerBar: View {
                     .minTouchTarget()
                     .accessibilityIdentifier("queue")
             }
-            primaryButton(action, composer: composer)
+            primaryButton(action, composer: composer, hasInput: hasInput)
         }
     }
 
@@ -157,7 +157,13 @@ struct ComposerBar: View {
         .accessibilityIdentifier("composer-running")
     }
 
-    private func primaryButton(_ action: PrimaryAction, composer: ComposerView) -> some View {
+    /// Whether the send button shows the pending mark. Stop never does.
+    private func isBusy(_ action: PrimaryAction, composer: ComposerView, hasInput: Bool) -> Bool {
+        if case .stop = action { return false }
+        return composer.pending && !hasInput
+    }
+
+    private func primaryButton(_ action: PrimaryAction, composer: ComposerView, hasInput: Bool) -> some View {
         let icon: String
         if case .stop = action { icon = "stop.fill" } else { icon = "arrow.up" }
         let title: String
@@ -169,7 +175,8 @@ struct ComposerBar: View {
         case .send(let canSend): (title, id, enabled) = ("Send", "send", canSend)
         case .queue(let canQueue): (title, id, enabled) = ("Queue", "queue", canQueue)
         }
-        let active = enabled && !composer.pending
+        let busy = isBusy(action, composer: composer, hasInput: hasInput)
+        let active = enabled && !busy
         return ZStack {
             Button {
                 switch action {
@@ -182,7 +189,7 @@ struct ComposerBar: View {
                 Image(systemName: icon)
                     .font(.footnote.weight(.bold))
                     .foregroundStyle(.white)
-                    .opacity(composer.pending ? 0 : 1)
+                    .opacity(busy ? 0 : 1)
                     .frame(width: 32, height: 32)
                     .background(
                         RoundedRectangle(cornerRadius: Theme.Radius.md)
@@ -193,7 +200,7 @@ struct ComposerBar: View {
             .disabled(!active)
             .accessibilityLabel(title)
             .accessibilityIdentifier(id)
-            if composer.pending {
+            if busy {
                 ProgressView()
                     .controlSize(.small)
                     .tint(.white)

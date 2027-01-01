@@ -35,7 +35,7 @@ fn saving() -> (DraftSync, u32) {
 fn sent() -> DraftSync {
     let (mut sync, id) = saving();
     sync.save_done(id, Some("sent text"), Some("ws:a"));
-    sync.clear_for_submit();
+    sync.clear_for_submit(Vec::new());
     sync
 }
 
@@ -47,7 +47,7 @@ fn a_draft_save_from_before_a_send_does_not_bring_the_sent_text_back() {
             if reply_first {
                 sync.save_done(id, Some("sent text"), Some("ws:a"));
             }
-            sync.clear_for_submit();
+            sync.clear_for_submit(Vec::new());
             let late = sync.host_snapshot("sent text", 2, Some(source));
             if !reply_first {
                 sync.save_done(id, Some("sent text"), Some("ws:a"));
@@ -108,4 +108,16 @@ fn an_echo_of_the_sent_text_still_ends_an_open_of_the_sending_thread() {
             .iter()
             .any(|effect| matches!(effect, DraftEffect::Save(_)))
     );
+}
+
+#[test]
+fn a_late_draft_of_any_pending_send_does_not_come_back() {
+    let (mut sync, id) = saving();
+    sync.clear_for_submit(Vec::new());
+    sync.edit("second");
+    sync.clear_for_submit(vec!["sent text".into()]);
+    sync.save_done(id, Some("sent text"), Some("ws:a"));
+    let late = sync.host_snapshot("sent text", 7, Some("persist"));
+    assert_ne!(late.show.as_deref(), Some("sent text"));
+    assert_eq!(sync.text(), "");
 }

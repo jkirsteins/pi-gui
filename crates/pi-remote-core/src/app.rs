@@ -300,7 +300,9 @@ impl Model {
             can_queue,
             can_stop,
             stopping: self.stopping(summary),
-            pending: self.command_pending(open) || self.uploads.sending_from(Some(open)),
+            pending: self.command_pending(open)
+                || self.uploads.sends_for(open)
+                || self.files_on_the_way(open),
             error: self.composer.error(open).map(str::to_owned),
             model: self.picked_or(open, PickKind::Model, summary.model.as_ref()),
             thinking_level: self.picked_or(
@@ -314,7 +316,7 @@ impl Model {
             attachments: self.uploads.view(),
             upload: self
                 .uploads
-                .sending_from(Some(open))
+                .sends_for(open)
                 .then(|| self.uploads.upload_view())
                 .flatten(),
             models: self
@@ -1018,7 +1020,8 @@ impl Model {
         let [send, steer, queue, stop] = self.thread_allows();
         let busy = self.waiting_send.is_some()
             || self.uploads.sending_from(self.mirror.open())
-            || self.uploads.blocks_other_thread();
+            || (self.peer_version < Some(MESSAGE_ID_SINCE_VERSION)
+                && self.uploads.blocks_other_thread());
         if busy {
             [false, false, false, stop]
         } else {
@@ -1592,7 +1595,10 @@ impl Model {
             return Command::done();
         };
         let id = message_id(random);
-        if self.must_wait(&thread) {
+        // A message with files waits in the list while they upload, and the next one behind it.
+        if self.must_wait(&thread)
+            || (!drafts.is_empty() && self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION))
+        {
             self.add_waiting(&id, &thread, action, drafts);
             return Command::done();
         }

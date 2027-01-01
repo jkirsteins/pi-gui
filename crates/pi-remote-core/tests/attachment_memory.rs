@@ -228,16 +228,17 @@ fn no_copy_of_an_attachment_stays_after_its_message_ended() {
     {
         let (mut shell, mut desktop) = sent_with_file();
         refuse(&mut shell, &mut desktop);
-        assert_eq!(live(), 1, "the composer has it back");
-        let id = shell.view().thread.expect("T is open").composer.attachments[0].id;
-        shell.send(Event::RemoveAttachment { id });
-        left.push(("refused, T open", (live(), None)));
+        let held = live();
+        let after = after_edit(&mut shell, "refused, T open");
+        left.push(("refused, T open", (held, Some(after))));
     }
     {
         let (mut shell, mut desktop) = sent_with_file();
         open_u(&mut shell);
         refuse(&mut shell, &mut desktop);
-        left.push(("refused, U open", (live(), None)));
+        let held = live();
+        let after = after_edit(&mut shell, "refused, U open");
+        left.push(("refused, U open", (held, Some(after))));
     }
     left.push(("answered ok", after_answer(true)));
     left.push(("answered not ok", after_answer(false)));
@@ -247,8 +248,8 @@ fn no_copy_of_an_attachment_stays_after_its_message_ended() {
     assert_eq!(
         left,
         [
-            ("refused, T open", (0, None)),
-            ("refused, U open", (0, None)),
+            ("refused, T open", (1, Some(0))),
+            ("refused, U open", (1, Some(0))),
             ("answered ok", (0, None)),
             ("answered not ok", (1, Some(0))),
             ("cancel", (0, None)),

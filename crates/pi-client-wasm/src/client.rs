@@ -540,7 +540,8 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
 
     /// Empties the composer for a send.
     pub fn draft_clear_for_submit(&mut self) -> Out {
-        self.drafts.clear_for_submit().into()
+        let pending = self.outgoing.pending_texts(&self.drafts.selected_key());
+        self.drafts.clear_for_submit(pending).into()
     }
 
     /// The first step of an explicit flush.

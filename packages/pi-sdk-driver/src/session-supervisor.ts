@@ -2062,6 +2062,8 @@ export class SessionSupervisor {
       >;
       // Before any extension hook can see the command.
       if (refusedWhileArchived(record, input)) throw refusal;
+      // The command counts as started here, while the thread already shows as running.
+      Promise.resolve(input.onAccepted?.()).catch(() => undefined);
       try {
         handled = await session.extensionRunner?.emitUserBash({
           type: "user_bash",
@@ -2300,6 +2302,7 @@ export class SessionSupervisor {
       // Over the runtime process the callback returns a promise, which rejects when main is gone.
       const reportAccepted = (): void => {
         accepted = true;
+        // The command counts as started here, while the thread already shows as running.
         Promise.resolve(input.onAccepted?.()).catch(() => undefined);
       };
       let promptSave: PromptSave | undefined;

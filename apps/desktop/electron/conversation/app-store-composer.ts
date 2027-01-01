@@ -255,6 +255,7 @@ export interface ConversationOwner {
     sessionRef: SessionRef | undefined,
     textInput: string,
     options?: DesktopSubmitOptions,
+    dispatch?: SendDispatch,
   ): Promise<DesktopAppState>;
   editFailedMessage(
     sessionRef: SessionRef | undefined,
@@ -379,7 +380,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
     overtakeEdit: (sessionRef, messageId) => overtakeEdit(store, sessionRef, messageId),
     replaceQueuedMessageText: (sessionRef, messageId, text) =>
       replaceQueuedMessageText(store, sessionRef, messageId, text),
-    submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
+    submitComposer: (sessionRef, text, options, dispatch) =>
+      submitInOrder(store, sessionRef, text, options, dispatch),
     editFailedMessage: (sessionRef, messageId, draft) =>
       editFailedMessage(store, sessionRef, messageId, draft),
     hasMessage: (sessionRef, messageId) => hasMessage(store, sessionRef, messageId),
@@ -776,17 +778,146 @@ async function replaceQueuedMessageText(
   return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
 }
 
+interface SendArrival {
+  /** The queued message's edit that was open when the send arrived. */
+  readonly edit: QueuedComposerEditState | undefined;
+  /** Lets the next send of the thread start. */
+  readonly release?: () => void;
+}
+
+type SendDispatch = (send: () => Promise<DesktopAppState>) => Promise<DesktopAppState>;
+
+const sendLanes = new WeakMap<ComposerStore, Map<string, Promise<void>>>();
+
+/** The window's sends of a thread go to pi one after the other: each starts once the outcome of the one before is known. */
+function submitInOrder(
+  store: ComposerStore,
+  sessionRef: SessionRef | undefined,
+  textInput: string,
+  options: DesktopSubmitOptions = {},
+  dispatch: SendDispatch = (send) => send(),
+): Promise<DesktopAppState> {
+  // Read before any wait: an edit opened later is not the one this send answers.
+  const edit = sessionRef ? store.getQueuedComposerEditState(sessionRef) : undefined;
+  // An edit changes a message that is queued already, so it has no place in the order.
+  if (!sessionRef || edit || options.editedMessageId !== undefined) {
+    return dispatch(() => submitComposer(store, sessionRef, textInput, options, { edit }));
+  }
+  const key = sessionKey(sessionRef);
+  const waits = sendLanes.get(store)?.has(key) === true;
+  const claimed =
+    !waits || options.retry ? options : claimMessage(store, sessionRef, textInput, options);
+  if (waits) {
+    store
+      .saveUnsentBeforeSend(key, true)
+      .catch((error) => console.error("[composer] saving the waiting message failed", error));
+  }
+  return inOrder(store, sessionRef, (release) =>
+    dispatch(() => submitComposer(store, sessionRef, textInput, claimed, { edit, release })),
+  );
+}
+
+/** Runs the sends of a thread one after the other; `release` lets the next one start before this one ends. */
+function inOrder<T>(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  send: (release: () => void) => Promise<T>,
+): Promise<T> {
+  let lanes = sendLanes.get(store);
+  if (!lanes) sendLanes.set(store, (lanes = new Map<string, Promise<void>>()));
+  const key = sessionKey(sessionRef);
+  const before = lanes.get(key);
+  let release!: () => void;
+  const lane = new Promise<void>((resolve) => (release = resolve));
+  lanes.set(key, lane);
+  const forget = () => {
+    if (lanes.get(key) === lane) lanes.delete(key);
+  };
+  void lane.then(forget, forget);
+  const run = () => send(release).finally(release);
+  return before ? before.then(run) : run();
+}
+
+/** Takes a message and its own files out of the composer at once; commands stay there until they run. */
+function claimMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  textInput: string,
+  options: DesktopSubmitOptions,
+): DesktopSubmitOptions {
+  const text = textInput.trim();
+  const { messageId } = options;
+  const key = sessionKey(sessionRef);
+  const { composerAttachmentsBySession, composerDraftsBySession, unsentMessagesBySession } =
+    store.conversationState;
+  const attachments = ownAttachments(
+    composerAttachmentsBySession.get(key) ?? [],
+    options.attachmentIds,
+  );
+  if (!messageId || !store.sessionFromState(sessionRef)) return options;
+  if (text.startsWith("/") || shellDraftMode(text) !== undefined) return options;
+  if (!text && attachments.length === 0) return options;
+  putUnsent(unsentMessagesBySession, key, {
+    id: messageId,
+    text,
+    attachments: cloneComposerAttachments(attachments),
+  });
+  if (composerDraftsBySession.get(key)?.trim() === text) composerDraftsBySession.delete(key);
+  if (attachments.length > 0) {
+    takeFromComposer(store, key, attachments);
+    store.publishComposerAttachments(sessionRef, composerAttachmentsBySession.get(key) ?? []);
+  }
+  return { ...options, retry: true };
+}
+
+/** Gives a message's files back, before those added since. */
+function putBackInComposer(
+  store: ComposerStore,
+  key: string,
+  sent: readonly ComposerAttachment[],
+): ComposerAttachment[] {
+  const map = store.conversationState.composerAttachmentsBySession;
+  const ids = new Set(sent.map((attachment) => attachment.id));
+  const added = (map.get(key) ?? []).filter((attachment) => !ids.has(attachment.id));
+  const back = [...cloneComposerAttachments(sent), ...added];
+  map.set(key, back);
+  return back;
+}
+
+function ownAttachments(
+  composer: readonly ComposerAttachment[],
+  ids: readonly string[] | undefined,
+): readonly ComposerAttachment[] {
+  return ids ? composer.filter((attachment) => ids.includes(attachment.id)) : composer;
+}
+
+function takeFromComposer(
+  store: ComposerStore,
+  key: string,
+  sent: readonly ComposerAttachment[],
+): void {
+  const map = store.conversationState.composerAttachmentsBySession;
+  const ids = new Set(sent.map((attachment) => attachment.id));
+  const left = (map.get(key) ?? []).filter((attachment) => !ids.has(attachment.id));
+  if (left.length > 0) map.set(key, left);
+  else map.delete(key);
+}
+
 async function submitComposer(
   store: ComposerStore,
   sessionRef: SessionRef | undefined,
   textInput: string,
   options: DesktopSubmitOptions = {},
+  arrival: SendArrival,
 ): Promise<DesktopAppState> {
   await store.initialize();
-  if (options.retry) return retryFailedMessage(store, sessionRef, textInput, options);
+  if (options.retry) return retryFailedMessage(store, sessionRef, textInput, options, arrival);
   const text = textInput.trim();
   const attachments = sessionRef
-    ? (store.conversationState.composerAttachmentsBySession.get(sessionKey(sessionRef)) ?? [])
+    ? ownAttachments(
+        store.conversationState.composerAttachmentsBySession.get(sessionKey(sessionRef)) ?? [],
+        options.attachmentIds,
+      )
     : [];
   if (!text && attachments.length === 0) {
     return store.emit();
@@ -809,7 +940,7 @@ async function submitComposer(
     return store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
   }
 
-  return submitFromWindow(store, sessionRef, textInput, attachments, options);
+  return submitFromWindow(store, sessionRef, textInput, attachments, options, arrival);
 }
 
 /** The person's send from the window: the answer says why when the message was not taken. */
@@ -819,13 +950,18 @@ async function submitFromWindow(
   textInput: string,
   attachments: readonly ComposerAttachment[],
   options: SubmitOptions,
+  arrival: SendArrival,
 ): Promise<DesktopAppState> {
+  const { release } = arrival;
   let sendError: string | undefined;
   const state = await submitComposerToSession(store, sessionRef, textInput, attachments, {
     ...options,
     userSubmit: true,
     keepsFailed: true,
+    onRuns: release,
+    editAtStart: arrival,
     onOutcome: (error) => {
+      release?.();
       sendError = error;
     },
   });
@@ -838,6 +974,7 @@ async function retryFailedMessage(
   sessionRef: SessionRef | undefined,
   textInput: string,
   options: DesktopSubmitOptions,
+  arrival: SendArrival,
 ): Promise<DesktopAppState> {
   const { messageId } = options;
   if (!sessionRef || !messageId || !store.sessionFromState(sessionRef)) return store.emit();
@@ -870,12 +1007,19 @@ async function retryFailedMessage(
       );
     }
   }
-  return submitFromWindow(store, sessionRef, failed?.text ?? textInput, attachments, {
-    deliverAs: options.deliverAs,
-    messageId,
-    retry: true,
-    allowCommands: false,
-  });
+  return submitFromWindow(
+    store,
+    sessionRef,
+    failed?.text ?? textInput,
+    attachments,
+    {
+      deliverAs: options.deliverAs,
+      messageId,
+      retry: true,
+      allowCommands: false,
+    },
+    arrival,
+  );
 }
 
 /** The core gives the draft with the text in it; main puts the attachments before those there. */
@@ -1001,6 +1145,9 @@ interface SubmitOptions {
   readonly retry?: boolean;
   /** Told once whether the message was taken, without waiting for the reply to end. */
   readonly onOutcome?: SendOutcomeListener;
+  /** Told once a shell command runs; its outcome comes at its end. */
+  readonly onRuns?: () => void;
+  readonly editAtStart?: Pick<SendArrival, "edit">;
 }
 
 /** Resolves once the phone's message is taken, and rejects with the reason when it is not. */
@@ -1013,10 +1160,16 @@ function submitPhoneMessage(
   messageId?: string,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    submitComposerToSession(store, sessionRef, text, attachments, {
-      ...phoneSubmitOptions(deliverAs, messageId),
-      onOutcome: (error) => (error === undefined ? resolve() : reject(new Error(error))),
-    }).catch((error: unknown) => {
+    inOrder(store, sessionRef, (release) =>
+      submitComposerToSession(store, sessionRef, text, attachments, {
+        ...phoneSubmitOptions(deliverAs, messageId),
+        onOutcome: (error) => {
+          release();
+          if (error === undefined) resolve();
+          else reject(new Error(error));
+        },
+      }),
+    ).catch((error: unknown) => {
       console.error("[main] phone message failed", error);
     });
   });
@@ -1052,6 +1205,17 @@ async function sendComposerSubmit(
   const sentFrom = options.sentFrom;
   const retry = options.retry === true;
   const keepsComposer = cardText !== undefined || sentFrom !== undefined || retry;
+  const editAtStart = keepsComposer
+    ? undefined
+    : options.editAtStart
+      ? options.editAtStart.edit
+      : store.getQueuedComposerEditState(sessionRef);
+  const openEdit = () => {
+    const open = store.getQueuedComposerEditState(sessionRef);
+    return editAtStart !== undefined && open?.messageId === editAtStart.messageId
+      ? open
+      : undefined;
+  };
   const restoresArchived = options.userSubmit === true && sentFrom === undefined;
   const key = sessionKey(sessionRef);
   // The user's submit reopens a thread whose process was lost. Only a slash command also waits
@@ -1108,10 +1272,7 @@ async function sendComposerSubmit(
       await store.ensureSessionReady(sessionRef, { refreshCommands: text.startsWith("/") });
     } catch (error) {
       const message =
-        retry ||
-        (!text.startsWith("/") &&
-          shellDraftMode(text) === undefined &&
-          !store.getQueuedComposerEditState(sessionRef));
+        retry || (!text.startsWith("/") && shellDraftMode(text) === undefined && !openEdit());
       if (failedId === undefined || !message) throw error;
       return failMessage(failedId, error);
     }
@@ -1215,10 +1376,11 @@ async function sendComposerSubmit(
     if (passedTurnGate) store.releaseTurn(sessionRef);
     return handBack(lateAfterWaits);
   }
-  const editingState = keepsComposer ? undefined : store.getQueuedComposerEditState(sessionRef);
+  const editingState = openEdit();
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
   let sentAsPrompt = false;
   let taken = false;
+  let shellRuns = false;
   const markTaken = () => {
     taken = true;
     attempt.taken();
@@ -1238,7 +1400,7 @@ async function sendComposerSubmit(
       text,
       attachments: cloneComposerAttachments(attachments),
     });
-    store.conversationState.composerAttachmentsBySession.delete(key);
+    takeFromComposer(store, key, attachments);
     return store.saveUnsentBeforeSend(key, attachments.length > 0);
   };
   try {
@@ -1248,15 +1410,17 @@ async function sendComposerSubmit(
         resolvedRuntimeSlashCommand,
       );
       if (learnedCompatibility?.status === "terminal-only") {
+        let back = [...(store.conversationState.composerAttachmentsBySession.get(key) ?? [])];
         if (attachments.length > 0) {
-          store.conversationState.composerAttachmentsBySession.set(
-            key,
-            cloneComposerAttachments(attachments),
-          );
-          await store.persistComposerAttachments(key, attachments);
+          back = putBackInComposer(store, key, attachments);
+          await store.persistComposerAttachments(key, back);
         }
-        store.setComposerDraftForSession(sessionRef, textInput, "command");
-        store.publishComposerAttachments(sessionRef, attachments);
+        store.setComposerDraftForSession(
+          sessionRef,
+          textAfterDraft(store, key, textInput),
+          "command",
+        );
+        store.publishComposerAttachments(sessionRef, back);
         attempt.failed(learnedCompatibility.message);
         return store.withSessionError(sessionRef, learnedCompatibility.message);
       }
@@ -1281,10 +1445,10 @@ async function sendComposerSubmit(
       await serializeQueueWrite(store, sessionRef, async () => {
         // After a busy refusal the draft went with the send, and the composer has the next one.
         if (!keepsComposer && !editingState && !draftCleared) {
-          store.conversationState.composerDraftsBySession.delete(key);
+          forgetSentDraft(store, key, textInput);
           draftCleared = true;
           const saved = holdUnsent();
-          if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+          if (!shell) takeFromComposer(store, key, attachments);
           // Before the queue is read: it can change during the wait.
           await saved;
         }
@@ -1322,9 +1486,9 @@ async function sendComposerSubmit(
 
         if (editingState) {
           if (!draftCleared) {
-            store.conversationState.composerDraftsBySession.delete(key);
+            forgetSentDraft(store, key, textInput);
             draftCleared = true;
-            if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+            if (!shell) takeFromComposer(store, key, attachments);
           }
           store.setQueuedComposerEditState(sessionRef, undefined);
         }
@@ -1383,7 +1547,8 @@ async function sendComposerSubmit(
     if (resolvedRuntimeSlashCommand?.source === "extension") {
       // pi runs an extension command and ignores attachments, so it is not a message: only the
       // typed text is used up.
-      store.setComposerDraftForSession(sessionRef, "", "command");
+      clearSentDraft(store, sessionRef, textInput);
+      options.onRuns?.();
       await sendExtensionCommand(store, sessionRef, text);
     } else {
       try {
@@ -1398,7 +1563,12 @@ async function sendComposerSubmit(
           literal: cardText !== undefined,
           ...(sentFrom ? { sentFrom } : {}),
           ...(options.messageId ? { messageId: options.messageId } : {}),
-          onAccepted: markTaken,
+          onAccepted: shell
+            ? () => {
+                shellRuns = true;
+                options.onRuns?.();
+              }
+            : markTaken,
         });
         markTaken();
       } catch (error) {
@@ -1438,7 +1608,7 @@ async function sendComposerSubmit(
     }
     // The message was taken and its run was cut off with the process. The crash handler already
     // moved the queue into the composer, so handing the sent text back would replace that draft.
-    // A shell command reports no accept. Card text still throws, so its card stays open.
+    // A shell command reports only its start, which does not set `taken`. Card text still throws, so its card stays open.
     const interrupted = sentAsPrompt && store.consumeInterruptedRun(sessionRef);
     if (interrupted && (taken || shell) && !cardText) return store.emit();
     if (editingState && error instanceof Error && error.message === QUEUED_MESSAGE_GONE_ERROR) {
@@ -1455,23 +1625,20 @@ async function sendComposerSubmit(
       // The composer was never touched, so there is nothing to hand back.
     } else if (resolvedRuntimeSlashCommand?.source === "extension") {
       // The command path cleared the shown draft before sending, so hand the text back there too.
-      store.setComposerDraftForSession(sessionRef, textInput, "command");
+      store.setComposerDraftForSession(
+        sessionRef,
+        textAfterDraft(store, key, textInput),
+        "command",
+      );
     } else if (textInput) {
-      // The draft can already hold queued messages that a lost process handed back.
-      const current = draftCleared
-        ? (store.conversationState.composerDraftsBySession.get(key) ?? "")
-        : "";
       store.conversationState.composerDraftsBySession.set(
         key,
-        current.trim() === "" ? textInput : `${current}\n\n${textInput}`,
+        textAfterDraft(store, key, textInput),
       );
     }
-    if (!keepsComposer && attachments.length > 0) {
-      store.conversationState.composerAttachmentsBySession.set(
-        key,
-        cloneComposerAttachments(attachments),
-      );
-      await store.persistComposerAttachments(key, attachments);
+    if (!keepsComposer && !shellRuns && attachments.length > 0) {
+      const back = putBackInComposer(store, key, attachments);
+      await store.persistComposerAttachments(key, back);
     }
     if (editingState) {
       store.setQueuedComposerEditState(sessionRef, editingState);
@@ -2171,6 +2338,26 @@ async function deliverBackgroundInstruction(
   return optimisticMessageId;
 }
 
+/**
+ * The sent text handed back, after what the draft holds now: text typed since, or queued messages
+ * a lost process handed back.
+ */
+function textAfterDraft(store: ComposerStore, key: string, sent: string): string {
+  const current = store.conversationState.composerDraftsBySession.get(key) ?? "";
+  return current.trim() === "" || current.trim() === sent.trim() ? sent : `${current}\n\n${sent}`;
+}
+
+function forgetSentDraft(store: ComposerStore, key: string, sent: string): void {
+  const drafts = store.conversationState.composerDraftsBySession;
+  if (drafts.get(key)?.trim() === sent.trim()) drafts.delete(key);
+}
+
+/** Empties the draft a command was sent from, and leaves text typed since. */
+function clearSentDraft(store: ComposerStore, sessionRef: SessionRef, sent: string): void {
+  const draft = store.conversationState.composerDraftsBySession.get(sessionKey(sessionRef)) ?? "";
+  if (draft.trim() === sent.trim()) store.setComposerDraftForSession(sessionRef, "", "command");
+}
+
 async function sendMessageToSession(
   store: ComposerStore,
   sessionRef: SessionRef,
@@ -2221,14 +2408,18 @@ async function sendMessageToSession(
   store.conversationState.sessionErrorsBySession.delete(key);
   let saved: Promise<void> | undefined;
   if (options.keepsComposer !== true) {
-    store.conversationState.composerDraftsBySession.delete(key);
+    forgetSentDraft(store, key, text);
     saved = options.onDraftCleared?.();
   }
   if (options.keepsComposer === true) {
     // The composer's attachments stay where they are.
   } else if (!shell) {
-    store.conversationState.composerAttachmentsBySession.delete(key);
-    await (saved ?? store.persistComposerAttachments(key, []));
+    takeFromComposer(store, key, attachments);
+    await (saved ??
+      store.persistComposerAttachments(
+        key,
+        store.conversationState.composerAttachmentsBySession.get(key) ?? [],
+      ));
   } else if (
     attachments.length > 0 &&
     !store.conversationState.composerAttachmentsBySession.get(key)?.length
@@ -2349,7 +2540,14 @@ async function runComposerCommand(
       { provider: parsed.provider, modelId: parsed.modelId },
       undefined,
     );
-    return finishComposerCommand(store, sessionRef, key, editedMessageId, `Model set to ${label}`);
+    return finishComposerCommand(
+      store,
+      sessionRef,
+      key,
+      editedMessageId,
+      draftText,
+      `Model set to ${label}`,
+    );
   }
 
   if (parsed.type === "thinking") {
@@ -2359,6 +2557,7 @@ async function runComposerCommand(
       sessionRef,
       key,
       editedMessageId,
+      draftText,
       `Thinking set to ${parsed.thinkingLevel}`,
     );
   }
@@ -2369,6 +2568,7 @@ async function runComposerCommand(
       sessionRef,
       key,
       editedMessageId,
+      draftText,
       formatSessionConfigStatus(
         store.conversationState.sessionConfigBySession.get(key),
         store.runtimeForWorkspace(sessionRef.workspaceId),
@@ -2384,7 +2584,14 @@ async function runComposerCommand(
       session ? `Workspace ${session.workspaceName}` : undefined,
       session ? `Status ${session.status}` : undefined,
     ].filter(Boolean);
-    return finishComposerCommand(store, sessionRef, key, editedMessageId, parts.join(" · "));
+    return finishComposerCommand(
+      store,
+      sessionRef,
+      key,
+      editedMessageId,
+      draftText,
+      parts.join(" · "),
+    );
   }
 
   if (parsed.type === "name") {
@@ -2395,6 +2602,7 @@ async function runComposerCommand(
       sessionRef,
       key,
       editedMessageId,
+      draftText,
       `Session renamed to ${parsed.title}`,
       {
         sessionTitle: parsed.title,
@@ -2410,6 +2618,7 @@ async function runComposerCommand(
       sessionRef,
       key,
       editedMessageId,
+      draftText,
       "Compacted session context",
     );
   }
@@ -2423,6 +2632,7 @@ async function runComposerCommand(
       sessionRef,
       key,
       editedMessageId,
+      draftText,
       "Reloaded session resources",
     );
   }
@@ -2449,17 +2659,15 @@ function finishComposerCommand(
   sessionRef: SessionRef,
   key: string,
   editedMessageId: string | undefined,
+  draftText: string,
   label: string,
   options: { readonly sessionTitle?: string } = {},
 ): DesktopAppState {
   // The edited message was delivered while the command ran: only the draft from before it is left.
   const ended =
     editedMessageId === undefined ? undefined : endedEditOf(store, sessionRef, editedMessageId);
-  store.setComposerDraftForSession(
-    sessionRef,
-    ended?.overtaken ? ended.restoreDraft : "",
-    "command",
-  );
+  if (ended?.overtaken) store.setComposerDraftForSession(sessionRef, ended.restoreDraft, "command");
+  else clearSentDraft(store, sessionRef, draftText);
   return finishSessionChange(store, sessionRef, key, label, options);
 }
 

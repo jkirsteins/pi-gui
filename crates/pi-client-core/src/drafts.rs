@@ -214,7 +214,7 @@ pub struct DraftSync {
     overtaken: Option<Overtaken>,
     /// The thread key and text of the last send, until the composer text changes: a host draft update
     /// from before the send must not bring that text back.
-    sent: Option<(String, String)>,
+    sent: Option<(String, Vec<String>)>,
 }
 
 /// A selection the host has not answered yet: what the composer held when it opened.
@@ -490,10 +490,9 @@ impl DraftSync {
             }
             let local_edit_pending = self.edits > self.acknowledged;
             let sent_before = matches!(source, Some("persist" | "state" | "command"))
-                && self
-                    .sent
-                    .as_ref()
-                    .is_some_and(|(key, text)| *key == self.selected_key() && text == host_draft);
+                && self.sent.as_ref().is_some_and(|(key, text)| {
+                    *key == self.selected_key() && text.iter().any(|t| t == host_draft)
+                });
             // Text saved before the send counts as the empty draft the send left.
             let host_draft = if sent_before { "" } else { host_draft };
             if let Some(awaiting) = self.awaiting.take() {
@@ -717,14 +716,16 @@ impl DraftSync {
     }
 
     /// Empties the composer for a send without saving the empty draft.
-    pub fn clear_for_submit(&mut self) -> DraftOutcome {
+    pub fn clear_for_submit(&mut self, pending: Vec<String>) -> DraftOutcome {
         let mut effects = Vec::new();
         if self.timer.take().is_some() {
             effects.push(DraftEffect::CancelTimer);
         }
         self.pending = None;
         self.sending = self.edited.take();
-        self.sent = Some((self.selected_key(), std::mem::take(&mut self.text)));
+        let mut sent = pending;
+        sent.push(std::mem::take(&mut self.text));
+        self.sent = Some((self.selected_key(), sent));
         self.edits += 1;
         self.acknowledged = self.edits;
         effects.extend(self.reconcile());
@@ -850,7 +851,7 @@ mod tests {
         let mut sync = editing();
         sync.edit("queued more");
         assert_eq!(saved_edit(sync.timer_fired()), Some("one".into()));
-        sync.clear_for_submit();
+        sync.clear_for_submit(Vec::new());
         assert_eq!(sync.take_sending_edit(KEY), Some("one".into()));
         assert_eq!(sync.take_sending_edit(KEY), None);
     }
@@ -894,7 +895,7 @@ mod tests {
         assert_eq!(saved_edit(change.effects), Some("one".into()));
         sync.edit("other");
         assert_eq!(saved_edit(sync.timer_fired()), None);
-        sync.clear_for_submit();
+        sync.clear_for_submit(Vec::new());
         assert_eq!(sync.take_sending_edit("ws:b"), None);
     }
 
@@ -903,7 +904,7 @@ mod tests {
         let mut sync = editing();
         sync.follow_queued_edit(KEY, None, None);
         sync.host_snapshot("earlier", 2, Some("queued-message-edit"));
-        sync.clear_for_submit();
+        sync.clear_for_submit(Vec::new());
         assert_eq!(sync.take_sending_edit(KEY), None);
     }
 
