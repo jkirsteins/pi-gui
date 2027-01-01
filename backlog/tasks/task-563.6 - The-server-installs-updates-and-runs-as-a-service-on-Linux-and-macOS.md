@@ -4,7 +4,7 @@ title: The server installs, updates and runs as a service on Linux and macOS
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:13:29Z'
-updated_date: '2026-12-31T14:59:10Z'
+updated_date: '2027-01-01T18:17:36Z'
 labels:
   - server
   - linux
@@ -42,3 +42,9 @@ Needs TASK-563.1: the host must run on the server.
 - [ ] #5 After the service stops, crashes or is killed, no process the host started is still running, on Linux and on macOS
 - [ ] #6 The server docs describe install, update, logs and uninstall, and uninstall leaves the user's projects in place
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2027-01-01, from the design discussion in backlog doc-6 (sections 7 and 10): TASK-584.4 proposes a server that is stopped, moved to a larger or smaller machine and started again. Not confirmed by the user. It needs the host's keys, paired devices, sign-ins and threads to live in the data folder and not to be tied to one machine.
+<!-- SECTION:NOTES:END -->

@@ -4,7 +4,7 @@ title: 'Self-hosting proof: a full task runs on a server, driven from the phone 
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:13:33Z'
-updated_date: '2026-12-31T14:59:11Z'
+updated_date: '2027-01-01T19:19:13Z'
 labels:
   - server
   - remote
@@ -41,3 +41,9 @@ Needs every other subtask of TASK-563.
 - [ ] #3 After a reboot of each server, the host came back by itself and the phone reconnected without pairing again
 - [ ] #4 Every gap found during the proof is fixed or filed as a backlog task
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2027-01-01, the user's words in the design discussion behind epic TASK-584 (backlog doc-6, section 17): "I think I'd love to be able to work on pi-gui itself from the phone, directly on the server, so the first step could be just a regular server-is-host shape." So this proof is milestone 1 of that path, and pi-gui itself is the project to prove it on. These pi-gui checks run on Linux today, in fork CI: pnpm check, the lifecycle tests, the spec validation, the Rust checks and the iOS lint. iOS builds and UI tests need a Mac, and the desktop's Electron tests were not checked on a Linux server. Pick a task for the proof whose checks run on Linux.
+<!-- SECTION:NOTES:END -->

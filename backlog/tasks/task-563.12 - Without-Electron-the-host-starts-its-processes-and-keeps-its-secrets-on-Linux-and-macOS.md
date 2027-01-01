@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T14:58:07Z'
+updated_date: '2027-01-01T18:17:38Z'
 labels:
   - server
   - architecture
@@ -43,3 +44,9 @@ Needs TASK-563.10.
 - [ ] #3 Without Electron, the host finds its data folder, reads the image sizes it needs (attachments, phone uploads, project icons), and does not try to open a browser
 - [ ] #4 Focused tests cover each of these on Linux and on macOS, and the docs say where the host keeps its data and its secrets
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2027-01-01, from the design discussion in backlog doc-6 (sections 7 and 10): TASK-584.4 proposes a server that moves to a larger or smaller machine with the same data disk. Not confirmed by the user. Secrets that are sealed to one machine would not survive that move. Weigh this when the user decides how the server keeps secrets.
+<!-- SECTION:NOTES:END -->

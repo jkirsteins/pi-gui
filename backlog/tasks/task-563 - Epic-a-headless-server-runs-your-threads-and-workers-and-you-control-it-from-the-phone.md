@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:12:13Z'
-updated_date: '2026-12-31T14:59:03Z'
+updated_date: '2027-01-01T20:30:00Z'
 labels:
   - server
   - remote
@@ -72,8 +72,8 @@ An epic workflow waits only on subtasks of its own epic. TASK-566 and TASK-470.7
 The user's rule (2026-12-23, in the TASK-360 notes): "I want all branding to be swappable later that is user facing. And things like non user facing I want to be generic so I don't need to touch them when I change names." Service, binary, folder and crate names for the server are generic and carry no brand.
 
 ## Out of scope (possible later tasks, filed only if the user asks)
-- One phone switching between several hosts, for example the Mac and the server. Today a phone holds one pairing, so pairing it with the server replaces its desktop pairing.
-- The desktop app showing or controlling the server's threads.
+- One phone switching between several hosts, for example the Mac and the server. Today a phone holds one pairing, so pairing it with the server replaces its desktop pairing. Filed on 2027-01-01 as TASK-584.1, a proposal.
+- The desktop app showing or controlling the server's threads. Filed on 2027-01-01 as TASK-584.2, a proposal.
 - Adding a project on the server by cloning a git URL, from the terminal or the phone. Until then, an existing repository reaches the server through the terminal.
 - Signing in to MCP servers in the server's terminal. The phone's MCP sign-in is in scope through TASK-563.2.
 - Android or web clients, several users on one server, Windows servers.
@@ -85,9 +85,12 @@ The user's rule (2026-12-23, in the TASK-360 notes): "I want all branding to be 
 - TASK-470.7 and TASK-180: the app's first-run setup, and its planned wizard and health check.
 - TASK-544: drops Linux and Windows desktop support. TASK-401: no process outlives pi-gui on Linux.
 - TASK-28 (archived): an older idea that ran single workers' tools on another machine over SSH.
+- TASK-584: the epic for several hosts and clients, filed on 2027-01-01 after a design discussion (backlog doc-6). It builds on this epic and is not confirmed by the user. Section 10 of doc-6 lists what to keep in mind while building this epic.
 
 ## Order
 TASK-566 -> the host needs no Electron (TASK-563.10) -> the host apart from the windows, and the host without Electron (TASK-563.11, TASK-563.12) -> headless start and the phone bridge on Linux (TASK-563.1, TASK-563.13) -> pairing, setup in the terminal, service install and threat model -> setup on the phone, projects, and lifecycle work on the server -> proof from the phone alone (TASK-563.8). Dependencies are recorded on each subtask. Not an epic workflow yet: the user decides when to run it.
+
+Added on 2027-01-01, at the user's word ("it might be preferable to allow configuring the host fully via the phone instead of requiring ssh connections"): TASK-563.14, the phone configures a server fully after install and the first pairing. It comes after TASK-563.9. The proof TASK-563.8 does not wait for it (the user agreed on 2027-01-01).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

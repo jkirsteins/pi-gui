@@ -4,6 +4,7 @@ title: Pair several devices (for example an iPhone and an iPad) with one desktop
 status: To Do
 assignee: []
 created_date: '2026-12-16T22:26:28Z'
+updated_date: '2027-01-01T18:17:39Z'
 labels:
   - remote
   - relay
@@ -47,3 +48,9 @@ Related tasks: TASK-360.3, TASK-360.5, TASK-360.6, TASK-360.9, TASK-360.16, TASK
 - [ ] #5 Desktops, relays and phone cores that support only one phone keep working with the new version or show a clear update message
 - [ ] #6 Workers-runtime, cargo, Electron end-to-end and iOS UI tests cover every criterion above
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2027-01-01, from the design discussion in backlog doc-6: TASK-584.2 proposes the desktop app as a client of a server host, which needs several clients on one host, so it depends on this task. Not confirmed by the user. Two points for this task if that goes ahead: a client may be a desktop app and not only a phone or tablet, and the relay's App Attest check has no answer yet for a client that is not an iOS app. The priority (low) was not changed: that is the user's call.
+<!-- SECTION:NOTES:END -->
