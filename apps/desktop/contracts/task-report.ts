@@ -77,6 +77,12 @@ export function formatSpan(ms: number): string {
     .join(" ");
 }
 
+/** A task's length and, when it was measured, its disk space: the few words of its row. */
+export function taskReportSummary(report: TaskReport): string {
+  const span = formatSpan(Date.parse(report.closedAt) - Date.parse(report.startedAt));
+  return report.bytes === undefined ? span : `${span} - ${formatDiskSize(report.bytes)}`;
+}
+
 /** The note a task's thread gets when the task closes. */
 export function taskReportText(report: TaskReport): string {
   const span = Date.parse(report.closedAt) - Date.parse(report.startedAt);

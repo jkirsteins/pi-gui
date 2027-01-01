@@ -220,6 +220,6 @@ fn the_pause_fields_and_actions_have_the_documented_json() {
         assert_eq!(serde_json::to_string(&message).unwrap(), json);
         assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), message);
     }
-    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 19 });
+    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 20 });
     assert_eq!(PAUSE_SINCE_VERSION, 19);
 }

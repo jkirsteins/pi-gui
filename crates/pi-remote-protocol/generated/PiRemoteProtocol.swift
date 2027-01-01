@@ -4,6 +4,37 @@ import Foundation
 /// does not show it.
 public typealias RedirectUrl = String
 
+/// One archived task or thread of the archive list. Needs protocol version 20.
+public struct ArchivedTask: Codable {
+	/// The thread id.
+	public let thread: String
+	/// The thread's title.
+	public let title: String
+	/// The name of the project the thread belongs to.
+	public let project: String
+	/// The epic the task was a subtask of, when it was one.
+	public let epic: String?
+	/// When the thread was archived, as an ISO 8601 time.
+	public let archived_at: String
+	/// The task's length and disk space in a few words, for its row, when it has a report.
+	public let summary: String?
+	/// The lines of the task's closing report, its length first. Empty for a thread without one.
+	public let report: [String]?
+	/// The thread's own account of what it cleaned up, word for word, when it gave one.
+	public let cleanup: String?
+
+	public init(thread: String, title: String, project: String, epic: String?, archived_at: String, summary: String?, report: [String]?, cleanup: String?) {
+		self.thread = thread
+		self.title = title
+		self.project = project
+		self.epic = epic
+		self.archived_at = archived_at
+		self.summary = summary
+		self.report = report
+		self.cleanup = cleanup
+	}
+}
+
 /// A comment on a task. Needs protocol version 10.
 public struct BacklogComment: Codable {
 	/// The comment's markdown.
@@ -1744,6 +1775,16 @@ public struct MessageResumeMergeLaneInner: Codable {
 	}
 }
 
+/// Generated type representing the anonymous struct variant `ArchiveList` of the `Message` Rust enum
+public struct MessageArchiveListInner: Codable {
+	/// The tasks; the desktop sends the newest 100 at most.
+	public let tasks: [ArchivedTask]?
+
+	public init(tasks: [ArchivedTask]?) {
+		self.tasks = tasks
+	}
+}
+
 /// Generated type representing the anonymous struct variant `ThreadDecisionsRequest` of the `Message` Rust enum
 public struct MessageThreadDecisionsRequestInner: Codable {
 	/// The thread id.
@@ -2008,6 +2049,10 @@ public enum Message: Codable {
 	case createProject(MessageCreateProjectInner)
 	/// Resumes a paused merge queue lane, like the desktop's Resume; answered by `command_result`. Needs protocol version 14.
 	case resumeMergeLane(MessageResumeMergeLaneInner)
+	/// Asks for the archived tasks and threads. Needs protocol version 20.
+	case archiveRequest
+	/// The archived tasks and threads the user started, newest first. Needs protocol version 20.
+	case archiveList(MessageArchiveListInner)
 	/// Asks for a thread's decision settings. Needs protocol version 13.
 	case threadDecisionsRequest(MessageThreadDecisionsRequestInner)
 	/// A thread's decision settings, one row per decision type. Needs protocol version 13.
@@ -2071,6 +2116,8 @@ public enum Message: Codable {
 			newProjectOptions = "new_project_options",
 			createProject = "create_project",
 			resumeMergeLane = "resume_merge_lane",
+			archiveRequest = "archive_request",
+			archiveList = "archive_list",
 			threadDecisionsRequest = "thread_decisions_request",
 			threadDecisions = "thread_decisions",
 			projectDecisionsRequest = "project_decisions_request",
@@ -2218,6 +2265,14 @@ public enum Message: Codable {
 			case .resumeMergeLane:
 				if let content = try? container.decode(MessageResumeMergeLaneInner.self, forKey: .content) {
 					self = .resumeMergeLane(content)
+					return
+				}
+			case .archiveRequest:
+				self = .archiveRequest
+				return
+			case .archiveList:
+				if let content = try? container.decode(MessageArchiveListInner.self, forKey: .content) {
+					self = .archiveList(content)
 					return
 				}
 			case .threadDecisionsRequest:
@@ -2390,6 +2445,11 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .resumeMergeLane(let content):
 			try container.encode(CodingKeys.resumeMergeLane, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .archiveRequest:
+			try container.encode(CodingKeys.archiveRequest, forKey: .type)
+		case .archiveList(let content):
+			try container.encode(CodingKeys.archiveList, forKey: .type)
 			try container.encode(content, forKey: .content)
 		case .threadDecisionsRequest(let content):
 			try container.encode(CodingKeys.threadDecisionsRequest, forKey: .type)
