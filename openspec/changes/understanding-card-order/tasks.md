@@ -24,3 +24,16 @@
 
 - The lead's and the designer's instructions hold the rule: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a side remark of the user gets no requirement, scenario or check"`
   (about 2 s)
+
+## Review fix round 1
+
+- [x] R1.1 Accepted under Rule 3 (a check misses a failure the review bar covers): the template check does not read the rest of the closing fence line, so it passes when the block is not closed. Change only the test "the lead writes an understanding summary and the user confirms it on a card" in `plugins/lifecycle/test/prompts.test.ts`:
+  1. Replace the line that starts with `const end =` with this line:
+
+     ```ts
+     const end = discuss.indexOf("\n````\n", discuss.indexOf("\n````\n", start) + 1) + 6;
+     ```
+
+  2. In the expected array, add the line `"",` after the last `"````",`, just before `].join("\n"),`. The compared text then ends with the newline after the closing fence.
+  3. Prove it. Add ` not a closing fence` after the closing four backticks in `plugins/lifecycle/prompts/lead.md` and run the first command in `## Scenario checks`. It must exit 1. Before the fix it exits 0. Undo that edit in `lead.md` and run the command again. It must exit 0.
+  4. Commit the test and this file together, and push.

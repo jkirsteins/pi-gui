@@ -1111,7 +1111,7 @@ test("the lead writes an understanding summary and the user confirms it on a car
   ])
     assert.ok(discuss.includes(phrase), phrase);
   const start = discuss.indexOf("- The summary is concise");
-  const end = discuss.indexOf("````", discuss.indexOf("````", start) + 4) + 4;
+  const end = discuss.indexOf("\n````\n", discuss.indexOf("\n````\n", start) + 1) + 6;
   assert.equal(
     discuss.slice(start, end),
     [
@@ -1158,6 +1158,7 @@ test("the lead writes an understanding summary and the user confirms it on a car
       "",
       "- <A rare, impactful, non-obvious concern, at most 3, filed only if the user agrees>",
       "````",
+      "",
     ].join("\n"),
   );
   for (const old of ["MVP scope", "Simpler options considered", "Dropped or deferred"])
