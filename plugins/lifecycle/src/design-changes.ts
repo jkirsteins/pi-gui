@@ -100,8 +100,8 @@ function copyFolders(root: string) {
 }
 
 /**
- * Copies every `.md` file of the change, read through any link, into a temp folder laid out like a
- * checkout, so the design check, the card and the saved copy all read one version of it.
+ * Copies every `.md` file of the change and its `.openspec.yaml`, read through any link, into a
+ * temp folder laid out like a checkout, so the design check, the card and the saved copy all read one version of it.
  */
 export function snapshotChange(root: string, change: string): string {
   const snapshot = mkdtempSync(join(tmpdir(), "pi-lifecycle-shown-"));
@@ -112,7 +112,7 @@ export function snapshotChange(root: string, change: string): string {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith(".md")) {
+      else if (entry.name.endsWith(".md") || entry.name === ".openspec.yaml") {
         const out = join(into, relative(source, path));
         mkdirSync(dirname(out), { recursive: true });
         writeFileSync(out, readFileSync(path, "utf8"));
