@@ -2395,6 +2395,10 @@ function lifecycle(
       (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).queued
         ? `A queued message waits for you in this thread. The Done card was not shown and stage stays ${current.stage}. End your turn now. Handle the queued message when it comes, then call set_stage with stage "done" again.`
         : undefined;
+    const approvedPr =
+      target === "done" && !mayShowDoneCard && doneBefore === undefined
+        ? current.mergeApproval?.pr
+        : undefined;
     const waiting = mayShowDoneCard ? await queuedRefusal() : undefined;
     if (waiting) return refused(waiting);
     const needed: [DecisionType, readonly string[] | undefined][] = [];
@@ -2408,6 +2412,12 @@ function lifecycle(
       if ("refusal" in verdict) return refused(verdict.refusal);
       const owed = "ask" in verdict ? replyOwed(pi.events) : undefined;
       if (owed) return refused(`${owed} Stage stays ${current.stage}.`);
+    }
+    // The approval saves the Done card only for its own pull request.
+    if (approvedPr !== undefined && "ask" in lead.decide("done", leadInputs, doneChoices)) {
+      const owed = replyOwed(pi.events);
+      if (owed && (await merged(root, exec)).number !== approvedPr)
+        return refused(`${owed} Stage stays ${current.stage}.`);
     }
     if (
       (leavingDiscuss || confirmingInDiscuss) &&

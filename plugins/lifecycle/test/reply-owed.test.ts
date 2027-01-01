@@ -3,7 +3,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
-import { answerText } from "../src/ask.ts";
 import { folderFingerprint } from "../src/gates.ts";
 import { approvedCopyDir } from "../src/design-changes.ts";
 import { writeState } from "../src/state.ts";
@@ -57,6 +56,25 @@ test("set_stage stops before its checks", async () => {
     assert.equal(h.openspecCalls(), "");
     assert.deepEqual([h.asked, h.selected], [[], []]);
     assert.equal(h.state()!.stage, "design");
+  }
+});
+
+test("set_stage stops before the merged gate when the saved approval is for another PR", async () => {
+  for (const [pr, owes] of [
+    [6, true],
+    [7, false],
+  ] as const) {
+    const h = harness({
+      state: { stage: "monitor", taskName: "Greeting", mergeApproval: { pr, archive: false } },
+      ghState: "MERGED",
+      owed: () => OWED,
+    });
+    const before = h.state();
+    const reply = await h.call("set_stage", { stage: "done", summary: "Ready." });
+    assert.equal(h.selected.length, 0);
+    assert.equal(reply.includes(OWED), owes, reply);
+    if (owes) assert.deepEqual(h.state(), before);
+    else assert.equal(h.state()!.stage, "done");
   }
 });
 
@@ -147,8 +165,13 @@ test("The guidance and the tools name one way to answer", async () => {
   } as never);
   const parameters = JSON.stringify(tools.get("ask_user")!.parameters);
 
-  const picked = answerText("Which way?", "Left");
-  const closed = answerText("Which way?", undefined);
+  const question = { question: "Which way?", context: "c", options: ["Left", "Right"] };
+  const ask = (pick: string | undefined) =>
+    harness({ select: () => pick }).call("ask_user", question);
+  const picked = await ask("Left");
+  const closed = await ask(undefined);
+  assert.match(picked, /with: Left/);
+  assert.match(closed, /without picking/);
   for (const text of [guidance, picked, closed]) {
     assert.match(text, /answer_user/);
     assert.match(text, /plain text that ends your turn/);
