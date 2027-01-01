@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { shellDraftMode } from "@pi-gui/session-driver";
+import { windowCore } from "../../../contracts/client-core";
 import type { ComposerAttachment, WorkspaceSessionTarget } from "../../../contracts/desktop-state";
 import { composerRemoveAttachmentKey } from "../../app/actions/action-keys";
 import { ActionPendingIndicator } from "../../app/actions/action-feedback";
@@ -274,8 +275,9 @@ export function ComposerSurface({
                   className="composer-attachment__remove"
                   type="button"
                   disabled={removing}
-                  // The next one slides under the pointer: a double click removes only the first.
-                  onClick={(event) => event.detail > 1 || onRemoveAttachment(attachment.id)}
+                  onClick={(event) =>
+                    windowCore.clicked(attachment.id, event.detail).forEach(onRemoveAttachment)
+                  }
                 >
                   ×
                 </button>

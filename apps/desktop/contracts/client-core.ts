@@ -650,6 +650,11 @@ class WindowCore {
     return this.core.attachmentsAdding(workspaceId, sessionId, [...listed]);
   }
 
+  /** `id`, or nothing for a later click of a double click. */
+  clicked(id: string, clicks: number): string[] {
+    return this.core.clicked(id, clicks);
+  }
+
   attachmentRemoveBegin(attachmentId: string): void {
     this.core.attachmentRemoveBegin(attachmentId);
   }

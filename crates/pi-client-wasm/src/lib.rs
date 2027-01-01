@@ -1003,6 +1003,18 @@ impl ClientCore {
             .attachments_adding(workspace_id, session_id, &listed)
     }
 
+    /// What a click on a row or chip acts on: `id`, or nothing for a later click of a double
+    /// click. A row or chip leaves at once, so that click would act on the one that slid under.
+    #[wasm_bindgen(js_name = clicked)]
+    #[must_use]
+    #[allow(
+        clippy::unused_self,
+        reason = "the window calls the core through this object"
+    )]
+    pub fn clicked(&self, id: &str, clicks: u32) -> Vec<String> {
+        (clicks <= 1).then(|| id.to_owned()).into_iter().collect()
+    }
+
     /// The user removed an attachment: it leaves the composer at once.
     #[wasm_bindgen(js_name = attachmentRemoveBegin)]
     pub fn attachment_remove_begin(&mut self, attachment_id: &str) {
