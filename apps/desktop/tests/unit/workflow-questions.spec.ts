@@ -98,7 +98,7 @@ test("every card of the workflow's own leads is relayed, once each, and answered
     isArchived: () => false,
     isArchiving: () => false,
     isRunning: () => false,
-    archiveLead: async () => undefined,
+    archiveLead: async () => true,
     publishWorkflows: () => undefined,
     threadTitle: () => "Epic thread",
     startLead: async () => {
@@ -440,7 +440,7 @@ test("every choice and confirmation of a lead goes to the workflow lead, which d
     isArchived: () => false,
     isArchiving: () => false,
     isRunning: () => false,
-    archiveLead: async () => undefined,
+    archiveLead: async () => true,
     publishWorkflows: () => undefined,
     threadTitle: () => "Epic thread",
     startLead: async () => {
@@ -773,7 +773,7 @@ test("a lead's card shown again after a launch is sent only when its entry point
     isArchived: () => false,
     isArchiving: () => false,
     isRunning: () => false,
-    archiveLead: async () => undefined,
+    archiveLead: async () => true,
     publishWorkflows: () => undefined,
     threadTitle: () => "Epic thread",
     startLead: async () => {
@@ -862,7 +862,7 @@ test("an answer counts as the user's only after the user answered or closed a ca
     isArchived: () => false,
     isArchiving: () => false,
     isRunning: () => false,
-    archiveLead: async () => undefined,
+    archiveLead: async () => true,
     publishWorkflows: () => undefined,
     threadTitle: () => "Epic thread",
     startLead: async () => {

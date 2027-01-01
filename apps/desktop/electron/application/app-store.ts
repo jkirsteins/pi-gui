@@ -266,6 +266,7 @@ import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
 import { defaultNewProjectBaseFolder } from "../workspace/new-project";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
+import { ClosingTurns, closingLimitMs } from "../workspace/closing-turn";
 import { ArchivePendingMarks } from "./archive-pending";
 import {
   type ArchiveFamilyState,
@@ -618,6 +619,32 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly workflowsFilePath: string;
   private readonly worktreeTracker: WorktreeTracker;
+  private readonly closingTurns = new ClosingTurns(
+    {
+      taskFoldersOf: (ref) => {
+        const key = sessionKey(ref);
+        const owned = this.worktreeTracker.live().find((entry) => sessionKey(entry.owner) === key);
+        const scratch = owned && scratchDirOf(owned.path);
+        return owned ? [owned.path, ...(scratch ? [scratch] : [])] : [];
+      },
+      canStartTurn: (ref) =>
+        !this.threadPauses.isPaused(ref) &&
+        !this.isStoppedForBilling(ref) &&
+        !this.hasRestoredCard(ref),
+      isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
+      deliver: async (ref, text) => {
+        // The archive is the user's own action, so the start is not held when the machine is busy.
+        await this.conversationOwner.deliverBackgroundInstruction(ref, text, {
+          startedBy: "user",
+          threadMessage: { id: randomUUID(), kind: "message", appSender: { kind: "pi-gui" } },
+        });
+      },
+      stopRun: async (ref) => {
+        await this.stopThreadRunIfBusy(ref, { dropNotice: true });
+      },
+    },
+    closingLimitMs(),
+  );
   private readonly archivingThreads = new Map<string, SessionRef>();
   /** Done and archive: threads hidden while the lead's run ends. Keyed by the lead's session key. */
   private readonly archivePending = new ArchivePendingMarks();
@@ -1247,6 +1274,9 @@ export class DesktopAppStore {
           ...(this.worktreeManager.keepsTotals(entry.path) ? { totalsKept: true as const } : {}),
         }),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
+      ownsTaskFolders: (sessionRef) => this.closingTurns.ownsTaskFolders(sessionRef),
+      runClosingTurn: (sessionRef) => this.closingTurns.run(sessionRef),
+      beginClosingTurn: (sessionRef) => this.closingTurns.begin(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       runSlowStep: (lane, work) => this.runSlowStep(lane, work),
       beginArchiving: (sessionRef) =>
@@ -1457,7 +1487,7 @@ export class DesktopAppStore {
       isArchiving: (ref) => this.archivingThreads.has(sessionKey(ref)),
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
       isPaused: (ref) => this.threadPauses.isPaused(ref),
-      archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref),
+      archiveLead: (ref, options) => this.workspaceOwner.archiveFinishedLead(ref, options),
       threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
       publishWorkflows: () => {
         this.state = { ...this.state, workflows: this.workflowOwner.views() };
@@ -6870,6 +6900,7 @@ export class DesktopAppStore {
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
+          this.closingTurns.noteStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -6888,6 +6919,7 @@ export class DesktopAppStore {
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
+          this.closingTurns.noteStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);

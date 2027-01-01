@@ -72,6 +72,9 @@ async function makeHost(options: {
     retireOwnedWorktree: (ref: SessionRef) => {
       retired.push(ref);
     },
+    ownsTaskFolders: () => false,
+    runClosingTurn: async () => undefined,
+    beginClosingTurn: () => false,
     buildCreateSessionOptions: async () => ({}),
     seedSession: () => undefined,
     recordWorktree: async () => undefined,

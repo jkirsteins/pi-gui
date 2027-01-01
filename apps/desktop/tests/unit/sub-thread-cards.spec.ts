@@ -328,7 +328,7 @@ test("sub-thread cards are relayed once and answered only from their entry point
     isArchiving: () => false,
     isPaused: () => false,
     isRunning: () => false,
-    archiveLead: async () => undefined,
+    archiveLead: async () => true,
     publishWorkflows: () => undefined,
     threadTitle: () => "Epic thread",
     startLead: async () => {
