@@ -711,6 +711,8 @@ pub struct WaitingMessageView {
     pub id: String,
     /// The text.
     pub text: String,
+    /// The label of the option a card answer picked.
+    pub option: Option<String>,
     /// The names of its attachments.
     pub attachments: Vec<String>,
     /// What happens to it now.
@@ -740,6 +742,10 @@ pub struct QueuedItemView {
     pub can_delete: bool,
     /// Whether this message is being edited on the phone.
     pub editing: bool,
+    /// Whether it steers the running turn.
+    pub steering: bool,
+    /// Why its last change failed.
+    pub error: Option<String>,
 }
 
 /// A model the composer picker offers.

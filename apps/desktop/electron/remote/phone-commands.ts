@@ -103,7 +103,13 @@ export interface PhoneCommandHost {
 }
 
 export type PhoneCardAnswer =
-  | { readonly requestId: string; readonly option?: number; readonly text?: string }
+  | {
+      readonly requestId: string;
+      readonly option?: number;
+      readonly text?: string;
+      /** The command id from protocol version 20, so a repeat is the same answer. */
+      readonly messageId?: string;
+    }
   | { readonly requestId: string; readonly dismiss: true };
 export type CardAnswerResult =
   { readonly ok: true } | { readonly ok: false; readonly error: string };
@@ -262,6 +268,7 @@ function actOnCommand(
             requestId: action.content.card,
             ...(action.content.option !== undefined ? { option: action.content.option } : {}),
             ...(action.content.text !== undefined ? { text: action.content.text } : {}),
+            ...(isMessageId(id) ? { messageId: id } : {}),
           };
     return host.answerCard(found.ref, answer).then(
       (outcome) => commandResult(id, outcome.ok ? undefined : outcome.error),

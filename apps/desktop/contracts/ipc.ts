@@ -399,6 +399,7 @@ export const desktopIpc = {
   persistComposerDraft: "pi-gui:persist-composer-draft",
   updateComposerDraft: "pi-gui:update-composer-draft",
   clearAnsweredComposerDraft: "pi-gui:clear-answered-composer-draft",
+  returnComposerDraft: "pi-gui:return-composer-draft",
   flushPendingComposerDraft: "pi-gui:flush-pending-composer-draft",
   pendingComposerDraftFlushed: "pi-gui:pending-composer-draft-flushed",
   submitComposer: "pi-gui:submit-composer",
@@ -1112,6 +1113,8 @@ export interface PiDesktopApi {
       readonly withAttachments?: boolean;
       /** The sidebar's quick answer: return only when the answer's outcome has landed. */
       readonly untilOutcome?: boolean;
+      /** The message id of the answer's text. A failed message that keeps the text has it. */
+      readonly messageId?: string;
     },
   ): Promise<DesktopAppState>;
   setNotificationPreferences(
@@ -1215,6 +1218,8 @@ export interface PiDesktopApi {
   ): Promise<DesktopAppState>;
   /** Clears a thread's draft after its text was sent as a card answer, only while main still holds that text. */
   clearAnsweredComposerDraft(target: SessionRef, sentDraft: string): Promise<DesktopAppState>;
+  /** Puts the text of a failed card answer back above the draft of a thread this window does not show. */
+  returnComposerDraft(target: SessionRef, draft: string): Promise<DesktopAppState>;
   /**
    * Runs `handler` when the window is about to close or the app to quit; it should resolve
    * once the debounced draft has been saved. Main waits a bounded time for it.

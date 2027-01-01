@@ -4,4 +4,4 @@ pub mod host;
 pub mod suite;
 
 pub use host::{FakeHost, Plan, Reply, Request, RequestKind};
-pub use suite::{ListRow, ListThread, Listed, Shows, Surface};
+pub use suite::{CardRow, HostQueued, ListRow, ListThread, Listed, QueueRow, Shows, Surface};

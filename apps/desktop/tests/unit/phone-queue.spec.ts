@@ -75,6 +75,9 @@ test("queued messages project with the desktop's preview, flags and caps", () =>
   });
   expect(byId.get("q2")?.can_steer).toBeFalsy();
   expect(byId.get("q2")?.can_edit).toBeFalsy();
+  expect(items.map((item) => item.steering ?? false)).toEqual(
+    items.map((item) => item.id === "q2"),
+  );
   expect(byId.get("q3")?.can_steer).toBeFalsy();
   expect(byId.get("q3")?.can_edit).toBeFalsy();
   expect(byId.get("q4")?.text).toBe(queuedPreview(messages[3]!));

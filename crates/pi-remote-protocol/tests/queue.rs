@@ -55,6 +55,7 @@ fn queue_and_queue_actions_have_the_documented_json() {
             attachments: 2,
             can_steer: true,
             can_edit: false,
+            steering: false,
         }],
         merge_queue: vec![],
         limits: vec![],

@@ -336,7 +336,7 @@ impl Model {
 
     /// The first wait of the open thread, while no question card shows.
     fn shown_wait(&self) -> Option<&McpWait> {
-        if !self.mirror.cards.is_empty() {
+        if self.shown_card().is_some() {
             return None;
         }
         self.mirror.mcp_waits.first()

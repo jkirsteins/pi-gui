@@ -174,6 +174,7 @@ export function projectQueue(messages: readonly QueuedComposerMessage[]): Queued
       ...(message.attachments.length > 0 ? { attachments: message.attachments.length } : {}),
       ...(canSteer ? { can_steer: true } : {}),
       ...(canEdit ? { can_edit: true } : {}),
+      ...(message.mode === "steer" ? { steering: true } : {}),
     } as QueuedMessage;
   });
 }

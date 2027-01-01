@@ -138,6 +138,33 @@ impl Overtaken {
     }
 }
 
+/// The composer text after a refused send gave `returned` back: it goes above `current`, so nothing
+/// is lost, and it is not put there twice.
+#[must_use]
+pub fn returned(returned: &str, current: &str) -> String {
+    let holds_it = current
+        .strip_prefix(returned)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with("\n\n"));
+    if holds_it {
+        current.to_owned()
+    } else {
+        above(returned, current)
+    }
+}
+
+/// An edit this window started, until the host answers it.
+#[derive(Debug)]
+struct Started {
+    thread: String,
+    message_id: String,
+    /// The text of the queued message.
+    queued: String,
+    /// The draft the composer held before the edit.
+    earlier: String,
+    /// Whether the host's echo of the queued text is still to come.
+    echo: bool,
+}
+
 /// A queued message and the thread it is queued in.
 #[derive(Debug)]
 struct QueuedEdit {
@@ -215,6 +242,13 @@ pub struct DraftSync {
     /// The thread key and text of the last send, until the composer text changes: a host draft update
     /// from before the send must not bring that text back.
     sent: Option<(String, String)>,
+    /// What the composer holds after the last send: empty, or the draft from before a sent edit.
+    sent_leaves: String,
+    /// The edit started here that the composer holds or has just sent.
+    started: Option<Started>,
+    /// The thread key and draft of the card answers on their way: the host keeps that draft until
+    /// the answer is taken, and it does not show again.
+    answered: Vec<(String, String)>,
 }
 
 /// A selection the host has not answered yet: what the composer held when it opened.
@@ -370,6 +404,7 @@ impl DraftSync {
         source: Option<&str>,
     ) -> Option<DraftOutcome> {
         let key = self.selected_key();
+        let host_draft = self.unanswered(&key, host_draft);
         let pending_selection = source == Some("pending-selection");
         if self.hydrated == key {
             if !pending_selection {
@@ -480,8 +515,20 @@ impl DraftSync {
             .take()
             .filter(|_| self.edit_pending())
             .map(|overtaken| overtaken.joined(&self.text));
+        let key = self.selected_key();
+        let host_draft = self.unanswered(&key, host_draft);
         host_draft.clone_into(&mut self.persisted);
         let mut outcome = DraftOutcome::default();
+        let echo = source == Some("queued-message-edit")
+            && self
+                .started
+                .as_mut()
+                .filter(|s| s.thread == key && s.queued == host_draft)
+                .is_some_and(|s| std::mem::take(&mut s.echo));
+        if echo && nonce != self.handled_nonce {
+            // The host's copy of the text the composer was filled with: what was typed since stays.
+            self.handled_nonce = nonce;
+        }
         if nonce != self.handled_nonce {
             self.handled_nonce = nonce;
             if source == Some("queued-message-edit") && !self.host_edits {
@@ -494,8 +541,13 @@ impl DraftSync {
                     .sent
                     .as_ref()
                     .is_some_and(|(key, text)| *key == self.selected_key() && text == host_draft);
-            // Text saved before the send counts as the empty draft the send left.
-            let host_draft = if sent_before { "" } else { host_draft };
+            // Text saved before the send counts as the draft the send left.
+            let left = self.sent_leaves.clone();
+            let host_draft = if sent_before {
+                left.as_str()
+            } else {
+                host_draft
+            };
             if let Some(awaiting) = self.awaiting.take() {
                 outcome.show = self.resolve(&awaiting, host_draft);
             } else if should_adopt_composer_snapshot(source, local_edit_pending) {
@@ -725,6 +777,7 @@ impl DraftSync {
         self.pending = None;
         self.sending = self.edited.take();
         self.sent = Some((self.selected_key(), std::mem::take(&mut self.text)));
+        self.sent_leaves = String::new();
         self.edits += 1;
         self.acknowledged = self.edits;
         effects.extend(self.reconcile());
@@ -733,6 +786,110 @@ impl DraftSync {
         DraftOutcome {
             show: Some(String::new()),
             effects,
+        }
+    }
+
+    /// The user pressed Edit on a queued message: the composer takes its text at once.
+    pub fn edit_queued(&mut self, message_id: &str, queued: &str) -> DraftOutcome {
+        let thread = self.selected_key();
+        self.started = Some(Started {
+            thread: thread.clone(),
+            message_id: message_id.to_owned(),
+            queued: queued.to_owned(),
+            earlier: self.text.clone(),
+            echo: true,
+        });
+        self.edited = Some(QueuedEdit {
+            thread,
+            message_id: message_id.to_owned(),
+        });
+        self.edit(queued)
+    }
+
+    /// The host refused to open the edit: the draft from before it comes back, below what was typed.
+    pub fn edit_refused(&mut self, message_id: &str) -> DraftOutcome {
+        let key = self.selected_key();
+        let Some(started) = self
+            .started
+            .take_if(|s| s.thread == key && s.message_id == message_id)
+        else {
+            return DraftOutcome::default();
+        };
+        self.edited = None;
+        let typed = if self.text == started.queued {
+            ""
+        } else {
+            &self.text
+        };
+        let text = above(typed, &started.earlier);
+        self.edit(&text)
+    }
+
+    /// A send of the edit of `message_id` starts: the draft from before the edit shows again. The
+    /// host holds it, so it is not saved. None when the edit was not started here.
+    pub fn show_earlier(&mut self, message_id: &str) -> Option<String> {
+        let key = self.selected_key();
+        let started = self
+            .started
+            .take_if(|s| s.thread == key && s.message_id == message_id)?;
+        started.earlier.clone_into(&mut self.text);
+        started.earlier.clone_into(&mut self.sent_leaves);
+        self.edits += 1;
+        self.acknowledged = self.edits;
+        self.remember();
+        Some(started.earlier)
+    }
+
+    /// A card answer took the composer text. The host keeps its draft until the answer is taken.
+    pub fn answer_sent(&mut self) -> DraftOutcome {
+        let mut effects = Vec::new();
+        self.cancel_pending(&mut effects);
+        let key = self.selected_key();
+        let text = std::mem::take(&mut self.text);
+        if !text.is_empty() {
+            self.answered.push((key.clone(), text.clone()));
+            self.sent = Some((key, text));
+            self.sent_leaves = String::new();
+        }
+        self.edits += 1;
+        self.acknowledged = self.edits;
+        effects.extend(self.reconcile());
+        self.remember();
+        let effects = self.with_queued(effects);
+        DraftOutcome {
+            show: Some(String::new()),
+            effects,
+        }
+    }
+
+    /// The card answer with `draft` from thread `key` ended.
+    pub fn answer_ended(&mut self, key: &str, draft: &str) {
+        if let Some(at) = self
+            .answered
+            .iter()
+            .position(|(k, text)| k == key && text == draft)
+        {
+            self.answered.remove(at);
+        }
+        if self
+            .sent
+            .as_ref()
+            .is_some_and(|(k, t)| k == key && t == draft)
+        {
+            self.sent = None;
+        }
+    }
+
+    /// The host's draft, or empty when a card answer on its way has it.
+    fn unanswered<'a>(&self, key: &str, host_draft: &'a str) -> &'a str {
+        if self
+            .answered
+            .iter()
+            .any(|(k, text)| k == key && text == host_draft)
+        {
+            ""
+        } else {
+            host_draft
         }
     }
 

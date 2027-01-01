@@ -38,6 +38,7 @@ export interface WindowStateOwner {
     viewerRendererId: number | undefined,
   ): Promise<DesktopAppState>;
   getSelectedTranscriptForView(view: DesktopAppViewState): Promise<SelectedTranscriptRecord | null>;
+  noteTranscriptSent(record: SelectedTranscriptRecord): void;
   subscribe(listener: (state: DesktopAppState) => void): () => void;
   subscribeToSelectedTranscript(listener: () => void): () => void;
   subscribeToExtensionUi(listener: (update: SessionExtensionUiUpdate) => void): () => void;
@@ -541,6 +542,7 @@ export class WindowOwner {
       this.schedulers.get(webContentsId)?.flushDelivered();
       window.webContents.send(desktopIpc.selectedTranscriptChanged, patch ?? payload);
     });
+    if (payload) this.stateOwner.noteTranscriptSent(payload);
   }
 
   // The window could not apply a patch (it reloaded or missed one), so send it the whole transcript.

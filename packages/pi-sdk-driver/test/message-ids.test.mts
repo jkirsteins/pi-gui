@@ -1166,3 +1166,71 @@ await test("a message pi took but did not start is sent once", async (t) => {
     );
   }
 });
+
+await test("no snapshot leaves out a started message before the app is told", async (t) => {
+  const { workspace, makeDriver } = await setup(t);
+  let releaseWrite: (() => void) | undefined;
+  let holdWrite = false;
+  Reflect.set(globalThis, "__holdIdsWrite", () => {
+    if (!holdWrite) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "__holdIdsWrite"));
+  let releaseReply!: () => void;
+  const replyHeld = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  let calls = 0;
+  const driver = makeDriver((model) => {
+    calls += 1;
+    if (calls !== 1) return reply(model, "ok");
+    const out = createAssistantMessageEventStream();
+    void replyHeld
+      .then(async () => {
+        for await (const event of reply(model, "ok")) out.push(event);
+      })
+      .catch((error: unknown) => console.error(error));
+    return out;
+  });
+  const ref = await create(driver, workspace);
+  const events: SessionDriverEvent[] = [];
+  let blockEvents = false;
+  let unblock!: () => void;
+  const unblocked = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  driver.subscribe(ref, async (event) => {
+    events.push(event);
+    // Earlier events stay undelivered, so the one for the started message waits behind them.
+    if (blockEvents && event.type === "sessionUpdated") await unblocked;
+  });
+
+  const first = driver.sendUserMessage(ref, { text: "first" });
+  await waitFor(() => calls === 1);
+  await driver.sendUserMessage(ref, {
+    text: "hold write queued",
+    deliverAs: "followUp",
+    messageId: "id-queued",
+  });
+  holdWrite = true;
+  blockEvents = true;
+  releaseReply();
+  await waitFor(() => releaseWrite !== undefined);
+  releaseWrite!();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const snapshot = await driver.openSession(ref);
+  assert.ok(!events.some((event) => event.type === "queuedMessageStarted"));
+  assert.deepEqual(
+    (snapshot.queuedMessages ?? []).map((message) => message.id),
+    ["id-queued"],
+  );
+
+  unblock();
+  await first;
+  await waitFor(() => events.some((event) => event.type === "queuedMessageStarted"));
+  const after = await driver.openSession(ref);
+  assert.equal(after.queuedMessages, undefined);
+  await driver.closeSession(ref);
+});

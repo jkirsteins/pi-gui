@@ -89,17 +89,6 @@ export const queuedMessageSteerKey = (workspaceId: string, sessionId: string, me
   `queued-steer:${workspaceId}:${sessionId}:${messageId}`;
 export const queuedEditCancelKey = (workspaceId: string, sessionId: string) =>
   `queued-edit-cancel:${workspaceId}:${sessionId}`;
-
-export const queuedMessageActionKeys = (
-  workspaceId: string,
-  sessionId: string,
-  messageId: string,
-): readonly string[] => [
-  queuedMessageEditKey(workspaceId, sessionId, messageId),
-  queuedMessageDeleteKey(workspaceId, sessionId, messageId),
-  queuedMessageSteerKey(workspaceId, sessionId, messageId),
-];
-
 export const sessionModelKey = (workspaceId: string, sessionId: string) =>
   `session-model:${workspaceId}:${sessionId}`;
 export const sessionThinkingKey = (workspaceId: string, sessionId: string) =>

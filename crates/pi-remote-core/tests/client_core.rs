@@ -4,7 +4,8 @@ mod common;
 use common::*;
 use pi_client_core::client_core_suite;
 use pi_client_core::testing::{
-    ListRow, ListThread, Listed, Reply, Request, RequestKind, Shows, Surface,
+    CardRow, HostQueued, ListRow, ListThread, Listed, QueueRow, Reply, Request, RequestKind, Shows,
+    Surface,
 };
 use pi_client_core::thread_marks::Mark;
 use pi_client_core::viewport::JumpButton;
@@ -118,8 +119,38 @@ impl Phone {
             kind,
             thread: thread.to_owned(),
             text,
+            card: None,
         });
         self.next_request
+    }
+
+    fn command_request(
+        &mut self,
+        kind: RequestKind,
+        thread: &str,
+        text: Option<String>,
+        id: String,
+    ) {
+        let request = self.request(kind, thread, text);
+        self.commands.insert(request, id);
+    }
+
+    fn update(&mut self, change_of: impl FnOnce(&mut StateChange)) {
+        let mut update = change(self.seq + 1, self.seq);
+        self.seq += 1;
+        change_of(&mut update);
+        self.shell
+            .deliver(&mut self.desktop, &Message::StateChange(update));
+        self.collect();
+    }
+
+    fn queued_id(&self, text: &str) -> String {
+        self.shell
+            .view()
+            .thread
+            .and_then(|t| t.queue.into_iter().find(|q| q.text == text))
+            .unwrap_or_else(|| panic!("no queued row {text:?}"))
+            .id
     }
 
     /// Turns what the phone sent since the last read into requests.
@@ -178,6 +209,30 @@ impl Phone {
                     ..
                 } => {
                     let request = self.request(RequestKind::Rename, "", Some(name));
+                    self.commands.insert(request, id);
+                }
+                Message::Command {
+                    id,
+                    thread,
+                    action: ThreadAction::SteerQueued { .. },
+                } => self.command_request(RequestKind::Steer, &thread, None, id),
+                Message::Command {
+                    id,
+                    thread,
+                    action: ThreadAction::RemoveQueued { .. },
+                } => self.command_request(RequestKind::Delete, &thread, None, id),
+                Message::Command {
+                    id,
+                    thread,
+                    action: ThreadAction::EditQueued { text, .. },
+                } => self.command_request(RequestKind::QueuedEdit, &thread, Some(text), id),
+                Message::Command {
+                    id,
+                    thread,
+                    action: ThreadAction::Answer { card, text, .. },
+                } => {
+                    let request = self.request(RequestKind::CardAnswer, &thread, text);
+                    self.requests.last_mut().expect("just made").card = Some(card);
                     self.commands.insert(request, id);
                 }
                 _ => {}
@@ -359,8 +414,13 @@ impl Surface for Phone {
             .find(|d| d.thread == open)
             .map(|d| d.text)
             .expect("the core holds the draft");
-        let running = self.shell.view().thread.is_some_and(|t| t.composer.running);
-        self.shell.send(if running {
+        // With a card shown the button is Send, which answers it.
+        let queues = self
+            .shell
+            .view()
+            .thread
+            .is_some_and(|t| t.composer.running && t.card.is_none());
+        self.shell.send(if queues {
             Event::Queue { text }
         } else {
             Event::Send { text }
@@ -522,7 +582,7 @@ impl Surface for Phone {
             .unwrap_or_default()
     }
 
-    fn shows(&self, text: &str) -> Vec<Shows> {
+    fn shows(&mut self, text: &str) -> Vec<Shows> {
         let Some(thread) = self.shell.view().thread else {
             return Vec::new();
         };
@@ -553,6 +613,10 @@ impl Surface for Phone {
     }
 
     fn host_lists_sent(&mut self, listed: Listed) {
+        // The desktop sends the queue and the transcript together, so the phone gets no such state.
+        if listed == Listed::Taken {
+            return;
+        }
         let thread = self.open.clone().expect("a thread is open");
         let base = self.host.get(&thread).cloned().unwrap_or_default();
         let from = u32::try_from(base.len()).unwrap();
@@ -575,6 +639,7 @@ impl Surface for Phone {
                     attachments: 0,
                     can_steer: false,
                     can_edit: false,
+                    steering: false,
                 }]
             } else {
                 Vec::new()
@@ -637,6 +702,99 @@ impl Surface for Phone {
             .view()
             .thread
             .is_some_and(|t| t.composer.can_stop)
+    }
+
+    fn host_queue(&mut self, queue: &[HostQueued]) {
+        let queue = queue
+            .iter()
+            .map(|q| QueuedMessage {
+                id: q.id.to_owned(),
+                text: q.text.to_owned(),
+                attachments: q.attachments,
+                can_steer: !q.steering,
+                can_edit: !q.steering,
+                steering: q.steering,
+            })
+            .collect();
+        self.update(|update| update.queue = Some(queue));
+    }
+
+    fn queue_rows(&mut self) -> Vec<QueueRow> {
+        let thread = self.shell.view().thread.expect("a thread is open");
+        thread
+            .queue
+            .into_iter()
+            .map(|q| QueueRow {
+                text: q.text,
+                attachments: q.attachments,
+                steering: q.steering,
+                error: q.error,
+                actions: q.can_steer || q.can_edit || q.can_delete,
+            })
+            .collect()
+    }
+
+    fn press_steer(&mut self, text: &str) {
+        let message = self.queued_id(text);
+        self.shell.send(Event::SteerQueued { message });
+        self.collect();
+    }
+
+    fn press_delete(&mut self, text: &str) {
+        let message = self.queued_id(text);
+        self.shell.send(Event::RemoveQueued { message });
+        self.collect();
+    }
+
+    fn press_edit_queued(&mut self, text: &str) {
+        let message = self.queued_id(text);
+        let draft = self.composer_text();
+        self.shell.send(Event::EditQueued { message, draft });
+        self.collect();
+    }
+
+    fn host_cards(&mut self, cards: &[&str]) {
+        let thread = self.open.clone().expect("a thread is open");
+        let cards = cards
+            .iter()
+            .map(|id| Card {
+                id: (*id).to_owned(),
+                thread: thread.clone(),
+                subtask: None,
+                from: None,
+                heading: format!("Question {id}"),
+                options: strings(&["Yes", "No"]),
+                close: CardClose::Dismiss,
+            })
+            .collect();
+        self.update(|update| update.cards = Some(cards));
+    }
+
+    fn shown_card(&mut self) -> Option<CardRow> {
+        self.shell.view().thread?.card.map(|card| CardRow {
+            id: card.id,
+            ticked: card.ticked,
+        })
+    }
+
+    fn tick(&mut self, option: u32) {
+        self.shell.send(Event::TickOption { index: option });
+    }
+
+    fn answer_error(&mut self) -> Option<String> {
+        self.shell.view().thread?.composer.error
+    }
+
+    fn host_lists_answer(&mut self, request: &Request) {
+        let thread = self.open.clone().expect("a thread is open");
+        let from = self.host.get(&thread).map_or(0, Vec::len);
+        let from = u32::try_from(from).unwrap();
+        let text = request.text.clone().expect("an answer with text");
+        let mut row = entry(from, EntryKind::User, &text, false);
+        row.message_id = Some(self.commands[&request.id].clone());
+        self.host.entry(thread.clone()).or_default().push(text);
+        let page = page(&thread, from, vec![row]);
+        self.update(|update| update.transcript = Some(page));
     }
 }
 

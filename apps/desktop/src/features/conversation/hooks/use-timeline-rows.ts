@@ -1,6 +1,11 @@
 import { useMemo } from "react";
 import { windowCore, type MessageRow } from "../../../../contracts/client-core";
-import type { ComposerAttachment, DesktopAppState } from "../../../../contracts/desktop-state";
+import type {
+  ComposerAttachment,
+  DesktopAppState,
+  QueuedComposerMessage,
+} from "../../../../contracts/desktop-state";
+import { queuedMessageActions } from "../../../../contracts/queued-message-actions";
 import { openQuestionIds as openQuestions } from "../../../../contracts/workflow-cards";
 import type {
   TimelineOutgoingMessage,
@@ -49,6 +54,14 @@ export function useTimelineRows(input: {
 const seenAttachments = new Map<string, ComposerAttachment>();
 const MAX_REMEMBERED_ATTACHMENTS = 100;
 
+const hostQueued = (message: QueuedComposerMessage) => ({
+  id: message.id,
+  mode: message.mode,
+  text: message.text,
+  attachmentIds: message.attachments.map((attachment) => attachment.id),
+  ...queuedMessageActions(message),
+});
+
 /** What the host shows of the open thread's messages, for the core to read. */
 export function hostMessages(
   snapshot: DesktopAppState | null | undefined,
@@ -58,7 +71,8 @@ export function hostMessages(
     shown: transcript
       .map((item) => (item as { readonly messageId?: string }).messageId)
       .filter(Boolean),
-    queued: snapshot?.queuedComposerMessages.map(({ id, mode }) => ({ id, mode })),
+    queued: snapshot?.queuedComposerMessages.map(hostQueued),
+    started: snapshot?.startedQueuedMessages?.map(hostQueued),
     failed: snapshot?.failedMessages.map(({ id, text, reason, attachments, lost }) => ({
       id,
       text,
@@ -75,6 +89,12 @@ function useOutgoingRows(
   snapshot: DesktopAppState | null | undefined,
 ): readonly TimelineOutgoingMessage[] {
   snapshot?.composerAttachments.forEach((item) => seenAttachments.set(item.id, item));
+  snapshot?.startedQueuedMessages?.forEach((message) =>
+    message.attachments.forEach((item) => seenAttachments.set(item.id, item)),
+  );
+  snapshot?.queuedComposerMessages.forEach((message) =>
+    message.attachments.forEach((item) => seenAttachments.set(item.id, item)),
+  );
   snapshot?.failedMessages.forEach((message) =>
     message.attachments.forEach((item) => seenAttachments.set(item.id, item)),
   );
@@ -103,6 +123,7 @@ function useOutgoingRows(
           .map((id) => seenAttachments.get(id))
           .filter((item) => item !== undefined),
         attachmentIds: row.attachmentIds,
+        answerOption: row.option,
         sendStatus: row.status,
       })),
     [key],

@@ -217,6 +217,7 @@ fn with_message_id(id: &str, in_queue: bool) -> Message {
             attachments: 0,
             can_steer: false,
             can_edit: false,
+            steering: false,
         }];
     }
     Message::StateSnapshot(snapshot)
@@ -421,26 +422,120 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
     open(&mut shell, &mut desktop, "t");
     let kept: Vec<String> = failed(&shell).into_iter().map(|f| f.0).collect();
     assert_eq!(kept, all);
+}
 
-    let (mut shell, mut desktop) = online();
+/// The commands among the frames read, as (id, thread, action).
+fn commands_read(shell: &Shell, desktop: &mut FakeDesktop) -> Vec<(String, String, ThreadAction)> {
+    desktop
+        .read(shell)
+        .into_iter()
+        .filter_map(|m| match m {
+            Message::Command { id, thread, action } => Some((id, thread, action)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn answer_yes() -> ThreadAction {
+    ThreadAction::Answer {
+        card: "card".into(),
+        option: None,
+        text: Some("yes".into()),
+    }
+}
+
+/// A phone on a version `max` session whose open thread T shows a card.
+fn carded(max: u16) -> (Shell, FakeDesktop) {
+    let (mut shell, mut desktop) = online_version(max);
     shell.deliver(&mut desktop, &asking(false, true, true));
+    (shell, desktop)
+}
+
+fn card_of(shell: &Shell) -> Option<String> {
+    shell.view().thread.unwrap().card.map(|c| c.id)
+}
+
+fn without_card(seq: u32, base: u32) -> Message {
+    let mut closed = change(seq, base);
+    closed.cards = Some(Vec::new());
+    Message::StateChange(closed)
+}
+
+#[test]
+fn a_card_answer_waits_for_the_reconnect_and_never_acts_twice() {
+    // the card is still open after the reconnect
+    let (mut shell, mut desktop) = carded(SUPPORTED_VERSIONS.max);
     shell.closed(1006);
-    assert!(!composer(&shell).can_send);
-    shell.send(Event::EditDraft {
-        thread: "t".into(),
-        text: "text".into(),
-    });
-    send(&mut shell, "text");
-    assert_eq!(composer(&shell).draft, "text");
-    assert!(waiting(&shell).is_empty());
+    assert!(composer(&shell).can_send);
+    send(&mut shell, "yes");
+    assert_eq!(card_of(&shell), None);
+    send(&mut shell, "then this");
+    assert_eq!(
+        waiting(&shell),
+        [
+            row("yes", "Sends when connected", false),
+            row("then this", "Sends when connected", true)
+        ]
+    );
     reconnect(&mut shell, &mut desktop);
     desktop.read(&shell);
+    assert!(commands_read(&shell, &mut desktop).is_empty());
     shell.deliver(&mut desktop, &asking(false, true, true));
-    let after = desktop.read(&shell);
-    assert!(
-        after.iter().all(|m| !matches!(m, Message::Command { .. })),
-        "{after:?}"
+    let sent = commands_read(&shell, &mut desktop);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!((sent[0].1.as_str(), &sent[0].2), ("t", &answer_yes()));
+    shell.deliver(&mut desktop, &without_card(1, 0));
+    assert!(commands_read(&shell, &mut desktop).is_empty());
+    answer(&mut shell, &mut desktop, &sent[0].0, true, None);
+    let then = sends(&shell, &mut desktop);
+    assert_eq!(then.len(), 1, "{then:?}");
+    assert_eq!(then[0].2, "then this");
+    assert!(failed(&shell).is_empty());
+
+    // the card was closed before the reconnect
+    let (mut shell, mut desktop) = carded(SUPPORTED_VERSIONS.max);
+    shell.closed(1006);
+    send(&mut shell, "yes");
+    reconnect(&mut shell, &mut desktop);
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
+    let sent = commands_read(&shell, &mut desktop);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    answer(
+        &mut shell,
+        &mut desktop,
+        &sent[0].0,
+        false,
+        Some("This card is already closed."),
     );
+    assert_eq!(
+        failed(&shell),
+        [failed_row("yes", "This card is already closed.")]
+    );
+    assert!(waiting(&shell).is_empty());
+
+    // the connection is lost after the answer went out
+    for max in [SUPPORTED_VERSIONS.max, ANSWER_ID_SINCE_VERSION - 1] {
+        let (mut shell, mut desktop) = carded(max);
+        send(&mut shell, "yes");
+        let sent = commands_read(&shell, &mut desktop);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        shell.closed(1006);
+        reconnect(&mut shell, &mut desktop);
+        desktop.read(&shell);
+        shell.deliver(&mut desktop, &asking(false, true, true));
+        let again = commands_read(&shell, &mut desktop);
+        if max >= ANSWER_ID_SINCE_VERSION {
+            assert_eq!(again, sent);
+            assert_eq!(card_of(&shell), None);
+        } else {
+            assert!(again.is_empty(), "{again:?}");
+            assert_eq!(card_of(&shell), Some("card".into()));
+            let c = composer(&shell);
+            assert_eq!(c.draft, "yes");
+            assert_eq!(c.error.as_deref(), Some(NOT_CONFIRMED));
+        }
+    }
 }
 
 /// The texts of the saved value.

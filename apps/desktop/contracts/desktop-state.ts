@@ -715,6 +715,8 @@ export interface DesktopAppState {
   readonly composerDraftSyncNonce: number;
   readonly composerAttachments: readonly ComposerAttachment[];
   readonly queuedComposerMessages: readonly QueuedComposerMessage[];
+  /** Messages pi took from the queue that the selected transcript may not show yet. */
+  readonly startedQueuedMessages?: readonly QueuedComposerMessage[];
   /** The selected thread's messages that were not sent, oldest first. */
   readonly failedMessages: readonly FailedComposerMessage[];
   readonly editingQueuedMessageId?: string;

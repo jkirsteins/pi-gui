@@ -238,7 +238,6 @@ export default function App() {
   };
   const shownPicks = useShownSessionPicks(selectedWorkspace?.id, selectedSession?.id, picks);
   const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, picks);
-  const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
   const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
   const runningLabel = useRunningLabel(
     selectedSession?.status === "running" ? selectedSession.runningSince : undefined,
@@ -642,17 +641,15 @@ export default function App() {
     (card) => viewport.scrollToItem(`question:${card.dialog.requestId}`),
   );
   const {
-    answerKey,
+    answerPending,
+    attachmentsPending,
     composerAttachments,
     windowComposerError,
     submitComposerDraft,
     stopCurrentRun,
     handlePickAttachments,
     handleRemoveAttachment,
-    handleEditQueuedMessage,
     handleCancelQueuedEdit,
-    handleRemoveQueuedMessage,
-    handleSteerQueuedMessage,
     handleComposerPaste,
     handleComposerDrop,
     handlePastedClipboardImage,
@@ -1208,7 +1205,6 @@ export default function App() {
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}
                 activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
                 attachments={composerAttachments}
-                queuedMessages={queuedComposerMessages}
                 editingQueuedMessageId={editingQueuedMessageId}
                 composerDraft={composerDraft}
                 composerRef={composerRef}
@@ -1229,10 +1225,7 @@ export default function App() {
                 onComposerDrop={handleComposerDrop}
                 onPickAttachments={handlePickAttachments}
                 onRemoveAttachment={handleRemoveAttachment}
-                onEditQueuedMessage={handleEditQueuedMessage}
                 onCancelQueuedEdit={handleCancelQueuedEdit}
-                onRemoveQueuedMessage={handleRemoveQueuedMessage}
-                onSteerQueuedMessage={handleSteerQueuedMessage}
                 onSelectSlashCommand={(command) => {
                   slashMenu.applySlashCommandSelection(command, "click");
                 }}
@@ -1282,7 +1275,8 @@ export default function App() {
                 }
                 questionCard={<PendingQuestionCard {...extensionDialogs} />}
                 questionAnswer={questionAnswer}
-                answerKey={answerKey}
+                answerPending={answerPending}
+                attachmentsPending={attachmentsPending}
                 extensionDock={shownExtensionDock.dock}
                 extensionDockExpanded={isSelectedExtensionDockExpanded}
                 onToggleExtensionDock={handleToggleExtensionDock}

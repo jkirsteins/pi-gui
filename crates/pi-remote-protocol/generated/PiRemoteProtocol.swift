@@ -803,13 +803,16 @@ public struct QueuedMessage: Codable {
 	public let can_steer: Bool?
 	/// Whether the phone can edit the message's text.
 	public let can_edit: Bool?
+	/// Whether the message steers the running turn.
+	public let steering: Bool?
 
-	public init(id: String, text: String, attachments: UInt32?, can_steer: Bool?, can_edit: Bool?) {
+	public init(id: String, text: String, attachments: UInt32?, can_steer: Bool?, can_edit: Bool?, steering: Bool?) {
 		self.id = id
 		self.text = text
 		self.attachments = attachments
 		self.can_steer = can_steer
 		self.can_edit = can_edit
+		self.steering = steering
 	}
 }
 
@@ -2769,7 +2772,8 @@ public enum ThreadAction: Codable {
 	case queue(ThreadActionQueueInner)
 	/// Stop the running thread.
 	case stop
-	/// Answer an open card with an option, a text, or both.
+	/// Answer an open card with an option, a text, or both. From protocol version 20 the command
+	/// id is the id of the answer.
 	case answer(ThreadActionAnswerInner)
 	/// Dismiss a choice or cancel a confirmation.
 	case dismiss(ThreadActionDismissInner)

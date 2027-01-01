@@ -1,16 +1,19 @@
 //! The window surface of the shared suite: `DesktopClient` driven the way the window's facade drives it.
 
+use pi_client_core::card_answers::CardAnswer;
 use pi_client_core::client_core_suite;
-use pi_client_core::outgoing::{Failed, RowState};
+use pi_client_core::outgoing::{Failed, Row, RowState};
+use pi_client_core::queue_changes::Queued;
 use pi_client_core::testing::{
-    ListRow, ListThread, Listed, Reply, Request, RequestKind, Shows, Surface,
+    CardRow, HostQueued, ListRow, ListThread, Listed, QueueRow, Reply, Request, RequestKind, Shows,
+    Surface,
 };
 use pi_client_core::thread_marks::{Facts, Mark};
 use pi_client_core::viewport::JumpButton;
 use pi_client_wasm::{
-    DesktopClient, DesktopEffect, PayloadDecision, Shown, archive_asks, build_thread_list,
-    can_stop, change_of, edit, folder_activity, mark_facts, name_changes, patch_tokens, question,
-    thread_mark,
+    DesktopClient, DesktopEffect, EditThread, PayloadDecision, QueuedEditSnapshot, Shown,
+    archive_asks, build_thread_list, can_stop, change_of, edit, folder_activity, mark_facts,
+    name_changes, patch_tokens, question, thread_mark,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -46,9 +49,20 @@ struct Window {
     /// The id of the message sent last, and the thread of each send.
     sent: String,
     messages: HashMap<u32, Failed>,
-    listed: Listed,
-    queued: Vec<String>,
-    sent_rows: Vec<String>,
+    /// The message ids of the host's transcript rows, its queue, and the messages pi took.
+    shown_ids: Vec<String>,
+    queue: Vec<Queued>,
+    started: Vec<Queued>,
+    /// The attachments the composer holds while it edits a queued message, and main's draft from
+    /// before the edit.
+    editing: Vec<String>,
+    earlier: String,
+    /// The queue changes and card answers not answered yet, by request.
+    changes: HashMap<u64, String>,
+    answers: HashMap<u64, String>,
+    cards: Vec<String>,
+    ticked: Option<(String, u32)>,
+    randoms: u8,
 }
 
 fn window() -> Window {
@@ -78,9 +92,16 @@ fn window() -> Window {
         kept: Vec::new(),
         sent: String::new(),
         messages: HashMap::new(),
-        listed: Listed::Nowhere,
-        queued: Vec::new(),
-        sent_rows: Vec::new(),
+        shown_ids: Vec::new(),
+        queue: Vec::new(),
+        started: Vec::new(),
+        editing: Vec::new(),
+        earlier: String::new(),
+        changes: HashMap::new(),
+        answers: HashMap::new(),
+        cards: Vec::new(),
+        ticked: None,
+        randoms: 0,
     }
 }
 
@@ -152,8 +173,126 @@ impl Window {
             kind,
             thread: thread.to_owned(),
             text,
+            card: None,
         });
         self.next_request
+    }
+
+    /// The rows the window draws after the transcript.
+    fn after_transcript(&mut self) -> Vec<Row> {
+        let (workspace, session) = self.ask();
+        self.client.rows(
+            &workspace,
+            &session,
+            &self.shown_ids,
+            self.queue.clone(),
+            &self.started,
+            &self.kept,
+        )
+    }
+
+    fn queued_id(&mut self, text: &str) -> String {
+        self.after_transcript()
+            .into_iter()
+            .find(|row| {
+                row.text == text && matches!(row.state, RowState::Queued | RowState::Steering)
+            })
+            .unwrap_or_else(|| panic!("no queued row {text:?}"))
+            .id
+    }
+
+    fn change_queued(&mut self, text: &str, delete: bool) {
+        let id = self.queued_id(text);
+        let (workspace, session) = self.ask();
+        if let Some(change) = self
+            .client
+            .queue_change_begin(&workspace, &session, &id, delete)
+        {
+            let kind = if delete {
+                RequestKind::Delete
+            } else {
+                RequestKind::Steer
+            };
+            let request = self.request(kind, &session, None);
+            self.changes.insert(request, change);
+        }
+    }
+
+    fn random(&mut self) -> [u8; 16] {
+        self.randoms += 1;
+        [self.randoms; 16]
+    }
+
+    fn answer_card(&mut self, card: String) {
+        let (workspace, session) = self.ask();
+        let thread = format!("{workspace}:{session}");
+        let draft = self.client.draft_text().to_owned();
+        let option = self
+            .ticked
+            .take()
+            .filter(|(id, _)| *id == card)
+            .map(|(_, at)| (at, ["Yes", "No"][at as usize].to_owned()));
+        let answer = CardAnswer {
+            card: card.clone(),
+            card_thread: thread.clone(),
+            thread,
+            option,
+            text: draft.clone(),
+            draft: draft.clone(),
+            ..CardAnswer::default()
+        };
+        let random = self.random();
+        let (id, out) = self
+            .client
+            .card_answer_begin(answer, random)
+            .expect("an open card");
+        self.run(&out.effects);
+        let request = self.request(RequestKind::CardAnswer, &session, Some(draft));
+        self.requests.last_mut().expect("just made").card = Some(card);
+        self.answers.insert(request, id);
+    }
+
+    fn card_answer_settled(&mut self, request: &Request, error: Option<&str>) {
+        let id = self.answers[&request.id].clone();
+        let card = request.card.clone().expect("an answer of a card");
+        let card_open = self.cards.contains(&card);
+        // Main keeps the text of an answer its card is no longer there for.
+        let mut kept = Vec::new();
+        if let Some(reason) = error
+            && !card_open
+        {
+            let (workspace, session) = self.ask();
+            self.kept.push(Failed {
+                id: id.clone(),
+                thread: format!("{workspace}:{session}"),
+                text: request.text.clone().unwrap_or_default(),
+                reason: reason.to_owned(),
+                attachments: Vec::new(),
+                retryable: true,
+            });
+            kept.push(id.clone());
+        }
+        let out = self
+            .client
+            .card_answer_settled(&id, error, card_open, &kept);
+        for effect in out.effects {
+            if let DesktopEffect::TickCard { card, option } = effect {
+                self.ticked = Some((card, option));
+            }
+        }
+    }
+
+    /// Adds a user row of the host's transcript with the message id `id`.
+    fn list_user_row(&mut self, id: String, text: String) {
+        let thread = self.open.clone().expect("a thread is open");
+        let rows = self.host.entry(thread.clone()).or_default();
+        rows.push(text);
+        let rows = rows.clone();
+        self.shown_ids.push(id);
+        self.client
+            .remember_transcript(Some(WORKSPACE), Some(&thread), rows.clone());
+        self.record = rows;
+        self.record_thread = Some(thread);
     }
 
     fn push_record(&mut self, thread: &str) {
@@ -243,9 +382,17 @@ impl Window {
     fn submitted(&mut self, send: u32, session: &str, effects: Vec<DesktopEffect>) {
         for effect in effects {
             if let DesktopEffect::Submit {
-                text, message_id, ..
+                text,
+                message_id,
+                edited_message_id,
+                ..
             } = effect
             {
+                if edited_message_id.is_some() {
+                    let id = self.request(RequestKind::QueuedEdit, session, Some(text));
+                    self.sends.insert(id, send);
+                    continue;
+                }
                 self.sent.clone_from(&message_id);
                 self.messages.insert(
                     send,
@@ -264,10 +411,10 @@ impl Window {
         }
     }
 
-    fn failed_id(&self, text: &str) -> Option<String> {
+    fn failed_id(&mut self, text: &str) -> Option<String> {
         let (workspace, session) = self.ask();
         self.client
-            .rows(&workspace, &session, &[], &self.kept)
+            .rows(&workspace, &session, &[], Vec::new(), &[], &self.kept)
             .into_iter()
             .find(|row| row.text == text && matches!(row.state, RowState::Failed(_)))
             .map(|row| row.id)
@@ -378,6 +525,10 @@ impl Surface for Window {
     }
 
     fn submit(&mut self) {
+        if let Some(card) = self.shown_card() {
+            self.answer_card(card.id);
+            return;
+        }
         let (workspace, session) = self.ask();
         let text = self.client.draft_text().to_owned();
         self.client.draft_clear_for_submit();
@@ -386,12 +537,15 @@ impl Surface for Window {
             &session,
             &text,
             &text,
-            Vec::new(),
+            std::mem::take(&mut self.editing),
             self.running,
             None,
             false,
             [0; 16],
         );
+        if let Some(show) = &out.show {
+            assert_eq!(show, self.client.draft_text());
+        }
         self.run(&out.effects);
         self.submitted(send, &session, out.effects);
     }
@@ -427,6 +581,34 @@ impl Surface for Window {
                 }
             }
             return;
+        }
+        let (Reply::Answer(request) | Reply::Failure(request, _)) = &reply;
+        {
+            let error = match &reply {
+                Reply::Failure(_, reason) => Some(reason.as_str()),
+                Reply::Answer(_) => None,
+            };
+            match request.kind {
+                RequestKind::Steer | RequestKind::Delete => {
+                    let change = self.changes[&request.id].clone();
+                    self.client.queue_change_settled(&change, error);
+                    return;
+                }
+                RequestKind::CardAnswer => {
+                    self.card_answer_settled(request, error);
+                    return;
+                }
+                // Main hands back the draft from before the edit; a refused one stays in the core.
+                RequestKind::QueuedEdit => {
+                    let send = self.sends[&request.id];
+                    let text = request.text.clone().unwrap_or_default();
+                    let earlier = self.earlier.clone();
+                    self.client
+                        .send_settled(send, Some(&earlier), error, &text, false, &[]);
+                    return;
+                }
+                _ => {}
+            }
         }
         match reply {
             Reply::Answer(request) if request.kind == RequestKind::FullTranscript => {
@@ -532,7 +714,7 @@ impl Surface for Window {
             .value_shown(&self.level_key(), self.level.clone())
     }
 
-    fn shows(&self, text: &str) -> Vec<Shows> {
+    fn shows(&mut self, text: &str) -> Vec<Shows> {
         let mut shows: Vec<Shows> = self
             .shown_rows()
             .into_iter()
@@ -540,21 +722,13 @@ impl Surface for Window {
             .map(|_| Shows::Transcript)
             .collect();
         shows.extend(
-            self.queued
-                .iter()
-                .filter(|_| text == "hello")
-                .map(|_| Shows::Queued),
-        );
-        let (workspace, session) = self.ask();
-        let mut listed = self.queued.clone();
-        listed.extend(self.sent_rows.iter().cloned());
-        shows.extend(
-            self.client
-                .rows(&workspace, &session, &listed, &self.kept)
+            self.after_transcript()
                 .into_iter()
                 .filter(|row| row.text == text)
                 .map(|row| match row.state {
                     RowState::Failed(reason) => Shows::Failed(reason),
+                    RowState::Queued | RowState::Steering => Shows::Queued,
+                    RowState::Started => Shows::Transcript,
                     _ => Shows::Sending,
                 }),
         );
@@ -563,21 +737,28 @@ impl Surface for Window {
 
     fn host_lists_sent(&mut self, listed: Listed) {
         let thread = self.open.clone().expect("a thread is open");
-        let mut rows = self.host.get(&thread).cloned().unwrap_or_default();
-        self.queued = Vec::new();
-        self.sent_rows = Vec::new();
+        let message = Queued {
+            id: self.sent.clone(),
+            text: "hello".to_owned(),
+            ..Queued::default()
+        };
+        self.queue = Vec::new();
+        self.started = Vec::new();
+        if self.shown_ids.contains(&self.sent) {
+            self.shown_ids.clear();
+            let rows = self.host.entry(thread.clone()).or_default();
+            rows.pop();
+            let rows = rows.clone();
+            self.client
+                .remember_transcript(Some(WORKSPACE), Some(&thread), rows.clone());
+            self.record = rows;
+        }
         match listed {
-            Listed::Transcript => {
-                rows.push("hello".to_owned());
-                self.sent_rows.push(self.sent.clone());
-            }
-            Listed::Queue => self.queued.push(self.sent.clone()),
+            Listed::Transcript => self.list_user_row(message.id, message.text),
+            Listed::Queue => self.queue.push(message),
+            Listed::Taken => self.started.push(message),
             Listed::Nowhere => {}
         }
-        self.listed = listed;
-        self.client
-            .remember_transcript(Some(WORKSPACE), Some(&thread), rows.clone());
-        self.record = rows;
     }
 
     fn sent_id(&self) -> String {
@@ -668,6 +849,107 @@ impl Surface for Window {
             .expect("a listed thread");
         can_stop(found.running, found.lead.is_some())
     }
+
+    fn host_queue(&mut self, queue: &[HostQueued]) {
+        self.queue = queue
+            .iter()
+            .map(|q| Queued {
+                id: q.id.to_owned(),
+                text: q.text.to_owned(),
+                attachments: (0..q.attachments)
+                    .map(|n| format!("{}-{n}", q.id))
+                    .collect(),
+                steering: q.steering,
+                can_steer: !q.steering,
+                can_edit: !q.steering,
+                can_delete: true,
+                ..Queued::default()
+            })
+            .collect();
+        let _ = self.after_transcript();
+    }
+
+    fn queue_rows(&mut self) -> Vec<QueueRow> {
+        self.after_transcript()
+            .into_iter()
+            .filter(|row| matches!(row.state, RowState::Queued | RowState::Steering))
+            .map(|row| QueueRow {
+                actions: row.can_steer || row.can_edit || row.can_delete,
+                steering: row.state == RowState::Steering,
+                attachments: u32::try_from(row.attachments.len()).unwrap(),
+                text: row.text,
+                error: row.error,
+            })
+            .collect()
+    }
+
+    fn press_steer(&mut self, text: &str) {
+        self.change_queued(text, false);
+    }
+
+    fn press_delete(&mut self, text: &str) {
+        self.change_queued(text, true);
+    }
+
+    // The window fills the composer at the click; main then says it edits the message.
+    fn press_edit_queued(&mut self, text: &str) {
+        let id = self.queued_id(text);
+        let (workspace, session) = self.ask();
+        let attachments = self
+            .queue
+            .iter()
+            .find(|q| q.id == id)
+            .map(|q| q.attachments.clone())
+            .unwrap_or_default();
+        self.earlier = self.composer_text();
+        self.client.queued_edit_begin(&workspace, &session, &id);
+        self.editing = attachments;
+        self.client.draft_queued_edit(QueuedEditSnapshot {
+            thread: Some(EditThread {
+                workspace_id: workspace,
+                session_id: session,
+            }),
+            editing: Some(id),
+            overtaken: None,
+        });
+    }
+
+    fn host_cards(&mut self, cards: &[&str]) {
+        self.cards = strings(cards);
+    }
+
+    fn shown_card(&mut self) -> Option<CardRow> {
+        let (workspace, session) = self.ask();
+        let id = self
+            .cards
+            .iter()
+            .find(|card| !self.client.card_answered(&workspace, &session, card))?
+            .clone();
+        let ticked = self
+            .ticked
+            .as_ref()
+            .filter(|(card, _)| *card == id)
+            .map(|(_, at)| *at);
+        Some(CardRow { id, ticked })
+    }
+
+    fn tick(&mut self, option: u32) {
+        let card = self.shown_card().expect("a shown card").id;
+        self.ticked = Some((card, option));
+    }
+
+    fn answer_error(&mut self) -> Option<String> {
+        let card = self.shown_card()?.id;
+        let (workspace, session) = self.ask();
+        self.client
+            .card_error(&workspace, &session, &card)
+            .map(str::to_owned)
+    }
+
+    fn host_lists_answer(&mut self, request: &Request) {
+        let id = self.answers[&request.id].clone();
+        self.list_user_row(id, request.text.clone().expect("an answer with text"));
+    }
 }
 
 client_core_suite!(window);
@@ -733,4 +1015,31 @@ fn a_send_that_settles_after_a_thread_switch_leaves_the_shown_composer_alone() {
         client.draft_timer_fired().effects.is_empty(),
         "nothing of e is saved as a's draft"
     );
+}
+
+#[test]
+fn attachments_show_until_the_host_lists_or_refuses_them() {
+    let mut client = DesktopClient::<Vec<String>, String>::new();
+    let ids = |of: &[&str]| of.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+    client.attachment_add_begin(WORKSPACE, "a", ids(&["one"]));
+    client.attachment_add_begin(WORKSPACE, "a", ids(&["two"]));
+    assert_eq!(
+        client.attachments_adding(WORKSPACE, "a", &[]),
+        ids(&["one", "two"])
+    );
+    assert!(client.attachments_adding(WORKSPACE, "b", &[]).is_empty());
+    assert_eq!(
+        client.attachments_adding(WORKSPACE, "a", &ids(&["one"])),
+        ids(&["two"])
+    );
+    client.attachment_add_settled(&ids(&["two"]));
+    assert_eq!(
+        client.attachments_adding(WORKSPACE, "a", &[]),
+        ids(&["one"])
+    );
+
+    client.attachment_remove_begin("one");
+    assert_eq!(client.hidden_attachment_ids(), ids(&["one"]));
+    client.attachment_remove_settled("one");
+    assert!(client.hidden_attachment_ids().is_empty());
 }

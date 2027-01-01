@@ -36,7 +36,7 @@ pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};
 
 /// The protocol versions this build supports.
-pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 19 };
+pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 20 };
 
 /// The first protocol version that has image messages.
 pub const IMAGES_SINCE_VERSION: u16 = 2;
@@ -98,6 +98,10 @@ pub const LARGE_IMAGES_SINCE_VERSION: u16 = 18;
 
 /// The first protocol version that has the `pause` and `resume` thread actions.
 pub const PAUSE_SINCE_VERSION: u16 = 19;
+
+/// The first protocol version whose command id of `answer` is the id of the answer and of the
+/// message its text becomes, so a desktop answers a repeated id like the first one.
+pub const ANSWER_ID_SINCE_VERSION: u16 = 20;
 
 /// The most bytes of one uploaded attachment.
 pub const MAX_UPLOAD_BYTES: u32 = 26_214_400;

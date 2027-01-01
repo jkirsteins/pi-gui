@@ -1684,6 +1684,11 @@ button.event-box__header:focus-visible {
   font-size: 12px;
 }
 
+.timeline-item__send-status--queued > .timeline-item__send-reason,
+.timeline-item__send-status--steering > .timeline-item__send-reason {
+  color: var(--error);
+}
+
 .timeline-item__send-status--failed > .timeline-item__send-label {
   color: var(--error);
   font-weight: 600;

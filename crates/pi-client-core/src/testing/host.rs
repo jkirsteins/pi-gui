@@ -36,6 +36,14 @@ pub enum RequestKind {
     Rename,
     /// A run to stop.
     Stop,
+    /// A queued message to steer.
+    Steer,
+    /// A queued message to delete.
+    Delete,
+    /// The new text of a queued message.
+    QueuedEdit,
+    /// An answer of a card.
+    CardAnswer,
 }
 
 /// A request from a surface to the host.
@@ -47,8 +55,10 @@ pub struct Request {
     pub kind: RequestKind,
     /// The thread it concerns.
     pub thread: String,
-    /// The text of a send or a draft.
+    /// The text of a send, a draft, a queued edit or a card answer.
     pub text: Option<String>,
+    /// The card an answer is for.
+    pub card: Option<String>,
 }
 
 /// The host's reply to a request.

@@ -804,6 +804,15 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     MessageId(Vec<u8>),
+    /// The shell returned random bytes for the id of the card answer held under `answer`.
+    #[serde(skip)]
+    #[facet(skip)]
+    AnswerId {
+        /// The id the answer has until now.
+        answer: String,
+        /// The bytes.
+        bytes: Vec<u8>,
+    },
     /// The shell returned random bytes for a handshake.
     #[serde(skip)]
     #[facet(skip)]

@@ -8,7 +8,7 @@ import type {
 } from "../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../contracts/ipc";
 import type { ThreadCard } from "../../contracts/workflow-cards";
-import type { CardAnswer } from "../features/extensions/question-card";
+import type { CardAnswer, CardSettled } from "../features/extensions/question-card";
 import type { ScheduledEditorState } from "../features/scheduled-tasks/scheduled-task-editor";
 import {
   hostUiResponseKey,
@@ -152,9 +152,9 @@ export function useAppActions(params: UseAppActionsParams) {
   );
 
   const answerCard = useCallback(
-    async (card: ThreadCard, answer: CardAnswer): Promise<boolean> => {
+    async (card: ThreadCard, compose: () => CardAnswer): Promise<CardSettled | undefined> => {
       if (!api) {
-        return false;
+        return undefined;
       }
       const { workspaceId: ownerWorkspaceId, sessionId: ownerSessionId } = card.owner;
       return runStateAction({
@@ -163,20 +163,23 @@ export function useAppActions(params: UseAppActionsParams) {
         run: () =>
           api.answerQuestionCard(ownerWorkspaceId, ownerSessionId, {
             requestId: card.dialog.requestId,
-            ...answer,
+            ...compose(),
           }),
       })
         .then((outcome) => {
-          if (outcome.kind !== "succeeded") return false;
-          focusComposer();
-          const open =
-            outcome.state.sessionExtensionUiBySession[`${ownerWorkspaceId}:${ownerSessionId}`]
-              ?.pendingDialogs ?? [];
-          return !open.some((dialog) => dialog.requestId === card.dialog.requestId);
+          if (outcome.kind === "skipped") return undefined;
+          if (!outcome.error) focusComposer();
+          const key = `${ownerWorkspaceId}:${ownerSessionId}`;
+          const open = outcome.state?.sessionExtensionUiBySession[key]?.pendingDialogs;
+          return {
+            error: outcome.error,
+            cardOpen: Boolean(open?.some((dialog) => dialog.requestId === card.dialog.requestId)),
+            failedIds: outcome.state?.failedMessages.map((message) => message.id),
+          };
         })
         .catch((error) => {
           logUnexpectedActionError(error);
-          return false;
+          return undefined;
         });
     },
     [api, runStateAction, focusComposer],

@@ -1,6 +1,8 @@
 //! Outgoing messages: the sends waiting for the host, the messages waiting for a connection, the
-//! messages the host did not take, which of them show after the transcript, what a failed command
+//! messages the host did not take, every row that shows after the transcript, what a failed command
 //! puts back, and the attachments hidden while a send is in flight.
+
+use crate::queue_changes::Queued;
 
 const NOT_SENT: &str = "The message was not sent.";
 
@@ -21,9 +23,15 @@ pub struct Failed {
     pub retryable: bool,
 }
 
-/// Where a message stands that the host does not show yet.
+/// Where a message stands that the transcript does not show yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowState {
+    /// pi took it from the queue, and the transcript does not show it yet.
+    Started,
+    /// It is in the host's queue.
+    Queued,
+    /// It is in the host's queue and steers the running turn.
+    Steering,
     /// The host did not take it, for this reason.
     Failed(String),
     /// It is on its way.
@@ -37,6 +45,10 @@ pub enum RowState {
 
 /// A message that shows after the transcript.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate action"
+)]
 pub struct Row {
     /// The message id.
     pub id: String,
@@ -52,6 +64,30 @@ pub struct Row {
     pub can_edit: bool,
     /// Whether Cancel is offered.
     pub can_cancel: bool,
+    /// Whether Steer is offered.
+    pub can_steer: bool,
+    /// Whether Delete is offered.
+    pub can_delete: bool,
+    /// Why the last change of a queued message failed.
+    pub error: Option<String>,
+    /// The option a card answer picked.
+    pub option: Option<String>,
+}
+
+/// What the host and the card answers say about the rows after the transcript.
+pub struct Listing<'a> {
+    /// Whether the host's transcript has the message id.
+    pub shown: &'a dyn Fn(&str) -> bool,
+    /// The host's queue, with the open changes on it, in queue order.
+    pub queue: &'a [Queued],
+    /// The messages pi took from the queue that the transcript does not show yet.
+    pub started: &'a [Queued],
+    /// The failed messages the host keeps.
+    pub failed: &'a [Failed],
+    /// The rows of the card answers on their way, oldest first.
+    pub answers: Vec<Row>,
+    /// Whether the composer is in use for a queued message.
+    pub editing: bool,
 }
 
 /// `top` above `bottom` with a blank line between; the blank one of the two is left out.
@@ -136,11 +172,19 @@ pub struct Outgoing {
     waiting: Vec<Waiting>,
     failed: Vec<Failed>,
     rollback: Option<Rollback>,
-    hidden: Option<(String, Vec<String>)>,
+    /// The attachments hidden, by the send or removal that hides them.
+    hidden: Vec<(String, Vec<String>)>,
+    /// All of `hidden` in one list.
+    hidden_ids: Vec<String>,
 }
 
 impl Row {
-    fn on_its_way(id: &str, text: &str, attachments: Vec<String>, state: RowState) -> Self {
+    pub(crate) fn on_its_way(
+        id: &str,
+        text: &str,
+        attachments: Vec<String>,
+        state: RowState,
+    ) -> Self {
         Self {
             id: id.to_owned(),
             text: text.to_owned(),
@@ -149,7 +193,30 @@ impl Row {
             can_retry: false,
             can_edit: false,
             can_cancel: false,
+            can_steer: false,
+            can_delete: false,
+            error: None,
+            option: None,
         }
+    }
+
+    fn queued(message: &Queued, editing: bool) -> Self {
+        let state = if message.steering {
+            RowState::Steering
+        } else {
+            RowState::Queued
+        };
+        let mut row = Self::on_its_way(
+            &message.id,
+            &message.text,
+            message.attachments.clone(),
+            state,
+        );
+        row.can_steer = message.can_steer;
+        row.can_edit = message.can_edit && !editing;
+        row.can_delete = message.can_delete;
+        row.error.clone_from(&message.error);
+        row
     }
 }
 
@@ -256,18 +323,30 @@ impl Outgoing {
         &self.failed
     }
 
-    /// The messages of `thread` that show after the transcript: the failed ones, then those being
-    /// sent or waiting, each oldest first. A message whose id the host shows, in the transcript or
-    /// in the queue, has no row. `host` holds the failed messages the host keeps; `editing` says
-    /// that the composer is in use for a queued message.
+    /// Every row of `thread` that follows the transcript: the messages pi just took, the queued
+    /// ones in queue order, the failed ones, then those being sent or waiting, each oldest first.
+    /// A message id shows once, as the first of these it has: the transcript entry, the queued
+    /// row, the started row, the sending row.
     #[must_use]
-    pub fn rows(
-        &self,
-        thread: &str,
-        shown: impl Fn(&str) -> bool,
-        host: &[Failed],
-        editing: bool,
-    ) -> Vec<Row> {
+    pub fn rows(&self, thread: &str, list: Listing<'_>) -> Vec<Row> {
+        let Listing {
+            shown,
+            queue,
+            started,
+            failed: host,
+            answers,
+            editing,
+        } = list;
+        let queued = |id: &str| queue.iter().any(|q| q.id == id);
+        let listed = |id: &str| shown(id) || queued(id) || started.iter().any(|s| s.id == id);
+        let taken = started
+            .iter()
+            .filter(|s| !shown(&s.id) && !queued(&s.id))
+            .map(|s| Row::on_its_way(&s.id, &s.text, s.attachments.clone(), RowState::Started));
+        let in_queue = queue
+            .iter()
+            .filter(|q| !q.deleted && !shown(&q.id))
+            .map(|q| Row::queued(q, editing));
         let pending = self.is_pending(thread);
         let own = self
             .failed
@@ -277,20 +356,25 @@ impl Outgoing {
             .iter()
             .filter(|f| !self.edited.contains(&f.id))
             .chain(own)
-            .filter(|f| f.thread == thread && !self.in_flight(&f.id) && !shown(&f.id))
-            .map(|f| Row {
-                id: f.id.clone(),
-                text: f.text.clone(),
-                attachments: f.attachments.clone(),
-                state: RowState::Failed(f.reason.clone()),
-                can_retry: f.retryable && !pending,
-                can_edit: !editing,
-                can_cancel: false,
+            .filter(|f| f.thread == thread && !self.in_flight(&f.id) && !listed(&f.id))
+            .map(|f| {
+                let mut row = Row::on_its_way(
+                    &f.id,
+                    &f.text,
+                    f.attachments.clone(),
+                    RowState::Failed(f.reason.clone()),
+                );
+                row.can_retry = f.retryable && !pending;
+                row.can_edit = !editing;
+                row
             });
+        let answers = answers
+            .into_iter()
+            .filter(|a| !listed(&a.id) && !host.iter().any(|h| h.id == a.id));
         let sending = self
             .pending
             .iter()
-            .filter(|p| p.thread == thread && p.shows_row && !shown(&p.message_id))
+            .filter(|p| p.thread == thread && p.shows_row && !listed(&p.message_id))
             .map(|p| {
                 Row::on_its_way(
                     &p.message_id,
@@ -302,7 +386,7 @@ impl Outgoing {
         let waiting = self
             .waiting
             .iter()
-            .filter(|w| w.thread == thread && !shown(&w.id))
+            .filter(|w| w.thread == thread && !listed(&w.id))
             .map(|w| {
                 let state = if w.sending {
                     RowState::Sending
@@ -313,7 +397,19 @@ impl Outgoing {
                 row.can_cancel = !w.left && !w.sending;
                 row
             });
-        failed.chain(sending).chain(waiting).collect()
+        taken
+            .chain(in_queue)
+            .chain(failed)
+            .chain(answers)
+            .chain(sending)
+            .chain(waiting)
+            .collect()
+    }
+
+    /// Keeps a failed message the host does not keep.
+    pub fn keep_failed(&mut self, failed: Failed) {
+        self.failed.retain(|f| f.id != failed.id);
+        self.failed.push(failed);
     }
 
     /// Takes the failed message `id` of `thread` to send it again. None while another send of
@@ -570,23 +666,32 @@ impl Outgoing {
         });
     }
 
-    /// Hides attachments while the send `send` is in flight; a newer send replaces the older one's.
-    pub fn hide(&mut self, send: &str, ids: Vec<String>) {
-        self.hidden = Some((send.to_owned(), ids));
+    /// Hides attachments while the send or removal `owner` is in flight.
+    pub fn hide(&mut self, owner: &str, ids: Vec<String>) {
+        self.hidden.retain(|(o, _)| o != owner);
+        self.hidden.push((owner.to_owned(), ids));
+        self.collect_hidden();
     }
 
-    /// Shows the attachments again when `send` still owns the hiding.
-    pub fn unhide(&mut self, send: &str) -> bool {
-        if self.hidden.as_ref().is_some_and(|(owner, _)| owner == send) {
-            self.hidden = None;
-            return true;
-        }
-        false
+    /// Shows the attachments that `owner` hid again. True when it hid any.
+    pub fn unhide(&mut self, owner: &str) -> bool {
+        let before = self.hidden.len();
+        self.hidden.retain(|(o, _)| o != owner);
+        self.collect_hidden();
+        self.hidden.len() != before
     }
 
     /// The ids of the hidden attachments.
     #[must_use]
     pub fn hidden(&self) -> &[String] {
-        self.hidden.as_ref().map_or(&[], |(_, ids)| ids)
+        &self.hidden_ids
+    }
+
+    fn collect_hidden(&mut self) {
+        self.hidden_ids = self
+            .hidden
+            .iter()
+            .flat_map(|(_, ids)| ids.iter().cloned())
+            .collect();
     }
 }

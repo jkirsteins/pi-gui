@@ -154,7 +154,7 @@ test("the image viewer shows the name of a sent and a queued image attachment", 
     await expect(viewer).toHaveCount(0);
 
     await window
-      .locator(".queued-composer-attachment")
+      .getByTestId("queued-composer-message")
       .getByRole("button", { name: "View pasted-during-run.png" })
       .click();
     await expect(name).toHaveText("pasted-during-run.png");

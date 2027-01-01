@@ -38,6 +38,7 @@ fn snap(seq: u32, status: ThreadStatus, count: u32, card: bool, queue: bool) -> 
             attachments: 0,
             can_steer: true,
             can_edit: true,
+            steering: false,
         }];
     }
     Message::StateSnapshot(shot)

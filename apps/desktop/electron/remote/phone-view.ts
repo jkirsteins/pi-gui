@@ -333,11 +333,20 @@ export class PhoneView {
         });
         if (result instanceof Promise) {
           const { type } = (message.content as { action?: { type?: unknown } }).action ?? {};
-          const isMessage = type === "send" || type === "steer" || type === "queue";
+          // These change what the phone shows at once: the change must be there at the answer.
+          const changesView =
+            type === "send" ||
+            type === "steer" ||
+            type === "queue" ||
+            type === "answer" ||
+            type === "dismiss" ||
+            type === "steer_queued" ||
+            type === "remove_queued" ||
+            type === "edit_queued";
           result
             .then(async (answer) => {
-              // The phone drops its sending row at the answer, so the message goes out first.
-              if (isMessage) await this.pushDueUpdate();
+              // The phone drops its pending row at the answer, so the update goes out first.
+              if (changesView) await this.pushDueUpdate();
               if (!this.disposed) this.host.send(answer);
             })
             .catch((error: unknown) => console.error("[phone] command result failed", error));

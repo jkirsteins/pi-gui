@@ -1,12 +1,14 @@
 //! The window's client: the shared core's parts joined.
 
+use pi_client_core::card_answers::{CardAnswer, CardAnswers, CardFailure};
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::{
-    DraftEffect, DraftOutcome, DraftSync, FlushStep, Overtaken, Target, Write,
+    DraftEffect, DraftOutcome, DraftSync, FlushStep, Overtaken, Target, Write, returned,
 };
 use pi_client_core::message_id::message_id;
-use pi_client_core::outgoing::{Failed, Outgoing, Row, above};
+use pi_client_core::outgoing::{Failed, Listing, Outgoing, Row, above};
 use pi_client_core::pending_values::PendingValues;
+use pi_client_core::queue_changes::{QueueChange, QueueChanges, Queued};
 use pi_client_core::stops::Stops;
 use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Splice, Transcript};
@@ -125,6 +127,22 @@ pub enum DesktopEffect {
     },
     /// Show the hidden attachments again.
     ShowAttachments,
+    /// Tick the option of a card that shows again.
+    TickCard {
+        /// The card.
+        card: String,
+        /// The place of the option on it.
+        option: u32,
+    },
+    /// Put this draft back above what the composer of a thread not shown holds.
+    ReturnDraft {
+        /// The workspace of the thread.
+        workspace_id: String,
+        /// The thread.
+        session_id: String,
+        /// The text.
+        draft: String,
+    },
     /// The message's row shows why it was not sent, so the composer shows no error for it.
     ErrorOnRow,
     /// Give back the annotations the send took.
@@ -244,6 +262,11 @@ impl From<FlushStep> for Flush {
     }
 }
 
+/// The owner of the hidden attachment `id` while its removal is on its way.
+fn removal(id: &str) -> String {
+    format!("remove:{id}")
+}
+
 fn key(workspace: &str, session: &str) -> String {
     format!("{workspace}:{session}")
 }
@@ -274,6 +297,16 @@ pub struct DesktopClient<C, V> {
     commands: HashMap<u32, String>,
     /// The sends in flight that Retry started: they leave the composer alone.
     retries: Vec<u32>,
+    queue_changes: QueueChanges,
+    /// The host's queue of the thread the rows were last drawn for.
+    queue: (String, Vec<Queued>),
+    /// The queued message an edit of this window holds, as it was at the click, and its thread.
+    edit_row: Option<(String, Queued)>,
+    next_change: u32,
+    card_answers: CardAnswers,
+    /// The files dropped or pasted into a composer that the host does not have yet: the thread
+    /// and the ids of each add.
+    adding: Vec<(String, Vec<String>)>,
     composer: Composer,
     viewport: Viewport,
     next_send: u32,
@@ -298,6 +331,12 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             records: ThreadCache::new(RECENT_THREADS + 1),
             drafts: DraftSync::default(),
             outgoing: Outgoing::default(),
+            queue_changes: QueueChanges::default(),
+            queue: (String::new(), Vec::new()),
+            edit_row: None,
+            next_change: 0,
+            card_answers: CardAnswers::default(),
+            adding: Vec::new(),
             commands: HashMap::new(),
             retries: Vec::new(),
             composer: Composer::default(),
@@ -627,6 +666,21 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             self.outgoing.without_row(&id);
             self.commands.insert(send, previous.to_owned());
         }
+        let mut show = None;
+        if let Some(edited) = edited_message_id.as_deref() {
+            // The row shows the new text and the composer the earlier draft, before the host answers.
+            if let Some((_, row)) = self
+                .edit_row
+                .take_if(|(t, row)| *t == thread && row.id == edited)
+            {
+                let change = QueueChange::Edit {
+                    text: payload.trim().to_owned(),
+                    attachments: Some(attachments.clone()),
+                };
+                self.queue_changes.start(&id, &thread, &row, change);
+            }
+            show = self.drafts.show_earlier(edited);
+        }
         if !attachments.is_empty() {
             self.outgoing.hide(&id, attachments.clone());
             effects.push(DesktopEffect::HideAttachments { ids: attachments });
@@ -639,13 +693,7 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             edited_message_id,
             retry: false,
         });
-        (
-            send,
-            Out {
-                show: None,
-                effects,
-            },
-        )
+        (send, Out { show, effects })
     }
 
     fn start_send(
@@ -669,21 +717,258 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
     }
 
     /// The messages of a thread that show after its transcript. `shown` are the message ids in the
-    /// host's transcript and queue, `host` the failed messages the host keeps for the thread.
+    /// host's transcript, `queue` the host's queue, `started` the messages pi took from it that
+    /// the transcript does not show yet, and `host` the failed messages the host keeps.
     #[must_use]
     pub fn rows(
-        &self,
+        &mut self,
         workspace: &str,
         session: &str,
         shown: &[String],
+        queue: Vec<Queued>,
+        started: &[Queued],
         host: &[Failed],
     ) -> Vec<Row> {
+        let thread = key(workspace, session);
+        self.queue_changes.follow(&thread, &queue);
+        self.queue = (thread.clone(), queue);
         self.outgoing.rows(
-            &key(workspace, session),
-            |id| shown.iter().any(|s| s == id),
-            host,
-            self.drafts.editing(),
+            &thread,
+            Listing {
+                shown: &|id| shown.iter().any(|s| s == id),
+                queue: &self.queue_changes.apply(self.queue.1.clone()),
+                started,
+                failed: host,
+                answers: self.card_answers.rows(&thread),
+                editing: self.drafts.editing(),
+            },
         )
+    }
+
+    /// The host's queue of `thread`, as the rows were last drawn with it.
+    fn queue_of(&self, thread: &str) -> &[Queued] {
+        if self.queue.0 == thread {
+            &self.queue.1
+        } else {
+            &[]
+        }
+    }
+
+    fn queued(&self, thread: &str, message_id: &str) -> Option<&Queued> {
+        self.queue_of(thread).iter().find(|q| q.id == message_id)
+    }
+
+    /// The user pressed Steer or Delete on a queued message: the id of the change to settle with
+    /// the host's answer. None while the message has a change, and for a message not queued.
+    pub fn queue_change_begin(
+        &mut self,
+        workspace: &str,
+        session: &str,
+        message_id: &str,
+        delete: bool,
+    ) -> Option<String> {
+        let thread = key(workspace, session);
+        let message = self.queued(&thread, message_id)?.clone();
+        let change = if delete {
+            QueueChange::Delete
+        } else {
+            QueueChange::Steer
+        };
+        self.next_change += 1;
+        let request = format!("q{}", self.next_change);
+        self.queue_changes
+            .start(&request, &thread, &message, change)
+            .then_some(request)
+    }
+
+    /// The host answered a queue change. False when it refused and the row is gone, so the shell
+    /// shows `error` under the composer.
+    pub fn queue_change_settled(&mut self, request: &str, error: Option<&str>) -> bool {
+        let queue = &self.queue.1;
+        match error {
+            None => {
+                self.queue_changes.accept(request, queue);
+                true
+            }
+            Some(error) => self.queue_changes.refuse(request, error, queue) != Some(false),
+        }
+    }
+
+    /// The user pressed Edit on a queued message of the thread the composer shows: the composer
+    /// takes its text at once. Empty when the message cannot be edited now.
+    pub fn queued_edit_begin(&mut self, workspace: &str, session: &str, message_id: &str) -> Out {
+        let thread = key(workspace, session);
+        if self.drafts.selected_key() != thread
+            || self.drafts.editing()
+            || self.queue_changes.is_open(message_id)
+        {
+            return Out::default();
+        }
+        let Some(message) = self.queued(&thread, message_id).cloned() else {
+            return Out::default();
+        };
+        self.queue_changes.clear_error(message_id);
+        let out = self.drafts.edit_queued(message_id, &message.text).into();
+        self.edit_row = Some((thread, message));
+        out
+    }
+
+    /// The host refused to open the edit: the draft from before it comes back, with the error on
+    /// the row, or under the composer when the row is gone.
+    pub fn queued_edit_refused(
+        &mut self,
+        workspace: &str,
+        session: &str,
+        message_id: &str,
+        error: &str,
+    ) -> Out {
+        let thread = key(workspace, session);
+        self.edit_row = None;
+        if self.queued(&thread, message_id).is_some() {
+            self.queue_changes.set_error(&thread, message_id, error);
+        } else if !error.is_empty() {
+            self.composer.set_error(&thread, error);
+        }
+        if self.drafts.selected_key() != thread {
+            return Out::default();
+        }
+        self.drafts.edit_refused(message_id).into()
+    }
+
+    /// Whether the card has an answer on its way, so it does not show.
+    #[must_use]
+    pub fn card_answered(&self, workspace: &str, session: &str, card: &str) -> bool {
+        self.card_answers.hides(&key(workspace, session), card)
+    }
+
+    /// Whether an answer from the composer of this thread is on its way.
+    #[must_use]
+    pub fn card_answer_pending(&self, workspace: &str, session: &str) -> bool {
+        let thread = key(workspace, session);
+        self.card_answers.all().iter().any(|a| a.thread == thread)
+    }
+
+    /// Why the last answer of a card that shows again failed.
+    #[must_use]
+    pub fn card_error(&self, workspace: &str, session: &str, card: &str) -> Option<&str> {
+        self.card_answers.error(&key(workspace, session), card)
+    }
+
+    /// The composer sends an answer of a card: the card closes, the composer empties and its
+    /// attachments hide. None while the card has an answer. The id is that of the answer's text.
+    pub fn card_answer_begin(
+        &mut self,
+        answer: CardAnswer,
+        random: [u8; 16],
+    ) -> Option<(String, Out)> {
+        let id = message_id(random);
+        let attachments = answer.attachments.clone();
+        let sent = CardAnswer {
+            id: id.clone(),
+            sending: true,
+            left: true,
+            ..answer
+        };
+        if !self.card_answers.send(sent) {
+            return None;
+        }
+        let mut out: Out = self.drafts.answer_sent().into();
+        self.viewport.follow();
+        out.effects.push(DesktopEffect::JumpToLatest);
+        if !attachments.is_empty() {
+            self.outgoing.hide(&id, attachments.clone());
+            out.effects
+                .push(DesktopEffect::HideAttachments { ids: attachments });
+        }
+        Some((id, out))
+    }
+
+    /// The host answered a card answer. `error` is why it failed, `card_open` whether its card is
+    /// still open, and `host_failed` are the ids of the failed messages the host's state keeps.
+    pub fn card_answer_settled(
+        &mut self,
+        id: &str,
+        error: Option<&str>,
+        card_open: bool,
+        host_failed: &[String],
+    ) -> Out {
+        let Some(answer) = self.card_answers.get(id).cloned() else {
+            return Out::default();
+        };
+        let shown = self.drafts.selected_key() == answer.thread;
+        let mut out = Out::default();
+        // A card still open did not take the answer, also without an error.
+        match error.or_else(|| card_open.then_some("")) {
+            None => {
+                self.card_answers.confirm(id);
+                self.drafts.answer_ended(&answer.thread, &answer.draft);
+            }
+            Some(reason) => {
+                let failure = self.card_answers.fail(id, reason, card_open && shown);
+                self.drafts.answer_ended(&answer.thread, &answer.draft);
+                match failure {
+                    Some(CardFailure::CardBack(answer)) => {
+                        out = self.give_back(&answer);
+                        out.effects.push(DesktopEffect::UndoAnnotations);
+                        if let Some((option, _)) = answer.option {
+                            out.effects.push(DesktopEffect::TickCard {
+                                card: answer.card,
+                                option,
+                            });
+                        }
+                    }
+                    // No card and no row shows why, so the line under the composer does.
+                    Some(CardFailure::DraftBack(answer)) => {
+                        self.composer.set_error(&answer.thread, reason);
+                        out = self.give_back(&answer);
+                        out.effects.push(DesktopEffect::UndoAnnotations);
+                    }
+                    // The host keeps it with its files; where it did not, the window does.
+                    Some(CardFailure::Keep(answer)) if !host_failed.contains(&answer.id) => {
+                        self.outgoing.keep_failed(Failed {
+                            id: answer.id,
+                            thread: answer.thread,
+                            text: answer.text,
+                            reason: reason.to_owned(),
+                            attachments: answer.attachments,
+                            retryable: true,
+                        });
+                    }
+                    Some(CardFailure::Nothing(answer)) => {
+                        self.composer.set_error(&answer.thread, reason);
+                    }
+                    Some(CardFailure::Keep(_)) | None => {}
+                }
+            }
+        }
+        if self.outgoing.unhide(id) {
+            out.effects.push(DesktopEffect::ShowAttachments);
+        }
+        out
+    }
+
+    /// Puts the draft of a failed answer back above what the composer it came from holds.
+    fn give_back(&mut self, answer: &CardAnswer) -> Out {
+        if answer.draft.is_empty() {
+            return Out::default();
+        }
+        if self.drafts.selected_key() != answer.thread {
+            let Some((workspace_id, session_id)) = answer.thread.split_once(':') else {
+                return Out::default();
+            };
+            return Out {
+                show: None,
+                effects: vec![DesktopEffect::ReturnDraft {
+                    workspace_id: workspace_id.to_owned(),
+                    session_id: session_id.to_owned(),
+                    draft: answer.draft.clone(),
+                }],
+            };
+        }
+        let text = returned(&answer.draft, self.drafts.text());
+        let mut out: Out = self.drafts.edit(&text).into();
+        out.show = Some(text);
+        out
     }
 
     /// The user pressed Retry on a failed message. None when it cannot be sent now.
@@ -757,15 +1042,6 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         out
     }
 
-    /// A card answer from the composer starts: the view goes to the bottom.
-    pub fn card_answer_begin(&mut self) -> Out {
-        self.viewport.follow();
-        Out {
-            show: None,
-            effects: vec![DesktopEffect::JumpToLatest],
-        }
-    }
-
     /// Decides the jump button for the view of `thread`.
     pub fn viewport_button(
         &mut self,
@@ -798,10 +1074,35 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             return Out::default();
         };
         let mut out = Out::default();
-        let back = match (state_draft.filter(|_| !retry), &command) {
+        let edit = self.queue_changes.message_of(&id).is_some();
+        if edit {
+            if ok {
+                self.queue_changes.accept(&id, &self.queue.1);
+            } else {
+                let reason = send_error.unwrap_or_default();
+                self.queue_changes.refuse(&id, reason, &self.queue.1);
+            }
+        }
+        // A refused edit puts its text back above what the composer holds now.
+        let previous = command.as_ref().filter(|_| edit && !ok);
+        if let Some(previous) = previous
+            && self.drafts.selected_key() == settled.thread
+        {
+            if annotated {
+                out.effects.push(DesktopEffect::UndoAnnotations);
+            }
+            let text = returned(previous, self.drafts.text());
+            let restored: Out = self.drafts.edit(&text).into();
+            out.show = Some(text);
+            out.effects.extend(restored.effects);
+        }
+        let back = match (
+            state_draft.filter(|_| !retry && previous.is_none()),
+            &command,
+        ) {
             // A failed command goes back into the composer; a failed message stays in the core.
             // A retry never held the composer's text.
-            (None, Some(previous)) => Some((previous.as_str(), annotated)),
+            (None, Some(text)) => previous.is_none().then_some((text.as_str(), annotated)),
             (None, None) => None,
             // The host handed the sent payload back, so its annotations come back too.
             (Some(draft), _) => Some((draft, annotated && draft == payload)),
@@ -896,6 +1197,46 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
     #[must_use]
     pub fn hidden_attachment_ids(&self) -> &[String] {
         self.outgoing.hidden()
+    }
+
+    /// Files were dropped or pasted into a thread's composer: they show before the host has them.
+    pub fn attachment_add_begin(&mut self, workspace: &str, session: &str, ids: Vec<String>) {
+        self.adding.push((key(workspace, session), ids));
+    }
+
+    /// The host took the add of `ids`, or refused it.
+    pub fn attachment_add_settled(&mut self, ids: &[String]) {
+        self.adding
+            .retain(|(_, pending)| !pending.iter().any(|id| ids.contains(id)));
+    }
+
+    /// The ids of a thread's files on their way that are not among the host's `listed` ones. Send
+    /// waits while there is one.
+    #[must_use]
+    pub fn attachments_adding(
+        &self,
+        workspace: &str,
+        session: &str,
+        listed: &[String],
+    ) -> Vec<String> {
+        let thread = key(workspace, session);
+        self.adding
+            .iter()
+            .filter(|(t, _)| *t == thread)
+            .flat_map(|(_, ids)| ids)
+            .filter(|id| !listed.contains(id))
+            .cloned()
+            .collect()
+    }
+
+    /// The user removed an attachment: it leaves the composer at once.
+    pub fn attachment_remove_begin(&mut self, id: &str) {
+        self.outgoing.hide(&removal(id), vec![id.to_owned()]);
+    }
+
+    /// The host answered the removal. Where it failed, the attachment shows again at its place.
+    pub fn attachment_remove_settled(&mut self, id: &str) {
+        self.outgoing.unhide(&removal(id));
     }
 
     /// The composer shows this thread: an error of the window itself goes away. True when there was one.

@@ -61,7 +61,7 @@
       "compares": 1
     },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 207,
+      "decisions": 206,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -257,7 +257,7 @@
       "state": 0
     },
     "apps/desktop/src/features/conversation/composer-panel.tsx": {
-      "decisions": 46,
+      "decisions": 43,
       "state": 0
     },
     "apps/desktop/src/features/conversation/composer-surface.tsx": {
@@ -305,8 +305,8 @@
       "state": 1
     },
     "apps/desktop/src/features/conversation/hooks/use-session-composer.tsx": {
-      "decisions": 110,
-      "state": 4
+      "decisions": 106,
+      "state": 3
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
       "decisions": 93,
@@ -373,7 +373,7 @@
       "state": 1
     },
     "apps/desktop/src/features/conversation/queued-composer-messages.tsx": {
-      "decisions": 16,
+      "decisions": 3,
       "state": 0
     },
     "apps/desktop/src/features/conversation/runtime-status-line.tsx": {

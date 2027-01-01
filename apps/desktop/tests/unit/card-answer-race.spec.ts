@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
 import { CardClaims } from "../../electron/conversation/card-claims";
+import type { UnsentMessages } from "../../electron/conversation/unsent-messages";
 
 const ref: SessionRef = { workspaceId: "ws", sessionId: "sess" };
 const KEY = "ws:sess";
@@ -48,6 +49,7 @@ function raceHost(status: "idle" | "running") {
       sessionErrorsBySession: sessionErrors,
       composerDraftsBySession: new Map<string, string>(),
       composerAttachmentsBySession: new Map<string, readonly unknown[]>(),
+      unsentMessagesBySession: new Map() as UnsentMessages,
       loadedTranscriptKeys: new Set<string>([KEY]),
       sessionCommandsBySession: new Map<string, readonly unknown[]>(),
     },
@@ -88,6 +90,8 @@ function raceHost(status: "idle" | "running") {
     getQueuedComposerEditState: () => undefined,
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
+    persistUiState: async () => undefined,
+    unsentMessageTaken: async () => undefined,
     closePendingQuestions: async () => undefined,
     closeQuestionsForStop: async () => undefined,
     recordUserMessageRecency: () => true,
@@ -121,6 +125,9 @@ test("the first answer wins and a later one changes nothing", async () => {
   await expect(
     running.owner.answerQuestionCard(ref, { requestId: "c1", option: "SQLite", text: "desk text" }),
   ).rejects.toThrow(CLOSED);
+  expect(running.host.conversationState.unsentMessagesBySession.get(KEY)).toMatchObject([
+    { text: "desk text", reason: CLOSED },
+  ]);
   await running.owner.closeQuestionCard(ref, { requestId: "c1", cancelled: true });
   expect(await phone({ requestId: "c1", option: 1 })).toEqual({
     ok: false,
