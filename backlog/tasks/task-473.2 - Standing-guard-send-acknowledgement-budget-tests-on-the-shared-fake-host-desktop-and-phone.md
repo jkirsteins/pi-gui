@@ -3,10 +3,10 @@ id: TASK-473.2
 title: >-
   Standing guard: send acknowledgement budget tests on the shared fake host
   (desktop and phone)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2027-01-01T02:55:09Z'
+updated_date: '2027-01-01T02:55:20Z'
 labels:
   - desktop
   - ios
@@ -44,3 +44,9 @@ Scope: a spec capability (for example "local-feel") that states principles P1 to
 
 Dropped from the criteria: running the desktop window test in CI. No test that opens the desktop window runs on pull requests into jk, so a change that breaks how the window draws a sent message is not caught there; TASK-35 covers those tests in CI. Also dropped: slowing every other main call by 2 s in that test, and one spec that repeats principles P1 to P9, because the merged subtasks state their behaviour in their own specs.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: TASK-473.7 already added both send tests, and the user chose to close this task with no code. The shared core test runs on every pull request; the desktop window test does not.
+<!-- SECTION:FINAL_SUMMARY:END -->
