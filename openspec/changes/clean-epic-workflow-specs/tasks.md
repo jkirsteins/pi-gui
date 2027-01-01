@@ -335,7 +335,7 @@ Refuted, no change:
 
 ### R4. `child-thread-control`
 
-- [ ] R4.1 (F15) Both forms of the id.
+- [x] R4.1 (F15) Both forms of the id.
 
   In "Any idle thread under the caller can be archived", replace:
 
@@ -349,7 +349,7 @@ Refuted, no change:
   SHALL archive each given thread, named by its session id or as `<workspaceId>:<sessionId>`, that is idle
   ````
 
-- [ ] R4.2 (F62) The scenario agrees with the next requirement.
+- [x] R4.2 (F62) The scenario agrees with the next requirement.
 
   In "Any idle thread under the caller can be archived", replace:
 

@@ -44,7 +44,7 @@ pi-gui SHALL add a visible note to the stopped child's transcript that names the
 
 ### Requirement: Any idle thread under the caller can be archived
 
-`archive_child_threads` SHALL archive each given thread that is idle and under the calling thread, whatever its last run outcome: completed, failed, stopped (also by the user) or incomplete.
+`archive_child_threads` SHALL archive each given thread, named by its session id or as `<workspaceId>:<sessionId>`, that is idle and under the calling thread, whatever its last run outcome: completed, failed, stopped (also by the user) or incomplete.
 
 #### Scenario: An idle child of any outcome
 
@@ -54,7 +54,7 @@ pi-gui SHALL add a visible note to the stopped child's transcript that names the
 #### Scenario: A thread further down
 
 - **WHEN** a workflow thread archives a subtask lead, or a worker under one
-- **THEN** that thread is archived and the others are not
+- **THEN** that thread and every thread under it are archived, and the threads above it are not
 
 ### Requirement: Archiving takes the whole tree or nothing
 
