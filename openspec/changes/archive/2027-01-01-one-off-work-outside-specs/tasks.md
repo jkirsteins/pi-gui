@@ -69,7 +69,7 @@ This section is one-off work with no scenario.
 ## 6. Finish
 
 - [x] 6.1 Run `pnpm test` in `plugins/lifecycle`, then `pnpm check` at the repository root. Fix what this change broke.
-- [ ] 6.2 Only when the lead says so: run `openspec archive one-off-work-outside-specs -y`, commit and push.
+- [x] 6.2 Only when the lead says so: run `openspec archive one-off-work-outside-specs -y`, commit and push.
 
 ## Scenario checks
 
