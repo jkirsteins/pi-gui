@@ -6,8 +6,8 @@
 
 ## 2. Decline from the phone (`desktop-remote-api`)
 
-- [ ] 2.1 In `apps/desktop/tests/unit/phone-commands.spec.ts`, add the seventh answer and the two new invalid answers to "a card answer from the phone takes the window's path". See it fail. Keep all its other answers and its comparison of the driver calls.
-- [ ] 2.2 Change `answerCardFromPhone` (design, decision 4). Run the scenario check and `card-answer-race.spec.ts`. Commit and push.
+- [x] 2.1 In `apps/desktop/tests/unit/phone-commands.spec.ts`, add the seventh answer and the two new invalid answers to "a card answer from the phone takes the window's path". See it fail. Keep all its other answers and its comparison of the driver calls.
+- [x] 2.2 Change `answerCardFromPhone` (design, decision 4). Run the scenario check and `card-answer-race.spec.ts`. Commit and push.
 
 ## 3. Remove the switch (`sidebar-quick-answers`)
 
