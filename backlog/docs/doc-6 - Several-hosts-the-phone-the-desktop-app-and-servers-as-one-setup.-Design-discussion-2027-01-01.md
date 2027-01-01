@@ -10,9 +10,9 @@ created_date: '2027-01-01T18:17:15Z'
 
 Written 2027-01-01 at commit `e4f5a10d`, as the result of a design discussion with the user. It backs epic TASK-584. **Nothing here is confirmed by the user except the quoted words.** The recommendations are a proposal for the lead that picks the work up.
 
-Revised the same day after the user's follow-up questions (section 1). Sections 3, 4, 5, 7 and 12 changed, and sections 13 and 14 are new.
+Revised twice the same day after the user's follow-up questions (section 1). First revision: sections 3, 4, 5, 7 and 12 changed, and sections 13 and 14 are new. Second revision: executors (section 15), iOS work on a Linux server (section 16) and milestones (section 17) are new, and sections 3, 5, 6, 8 and 12 changed again. **Read section 17 first for the order of work.**
 
-**Labels.** [S] read in this repository today. [A] assumption or general knowledge, not checked today. No web page was read for this document.
+**Labels.** [S] read in this repository today. [A] assumption or general knowledge, not checked today. [W] read on the web today; the pages are listed at the end of section 16. Only section 16 uses web pages.
 
 ## 1. What the user asked
 
@@ -32,6 +32,13 @@ Follow-up, after reading the first version of this document:
 - "Ultimately not using a mesh seems like a vague distinction since I can connect server as a client to macOS right? What if we have a mesh but apply some policies on what can do what? Ultimately tho I'm fine keeping it simpler, just wondering about the transitive properties here."
 - "Also how would it work if different threads are in different environments? Source transfer via git + agent instructions to push/pull?"
 
+Second follow-up:
+
+- "I think it's desirable that I pair phone to desktop, then if I pair desktop to server later, I get that on the phone for free." When a task for this was about to be filed: "No don't file it yet, we're just discussing. Is that a justified use case? Are there precedent solutions that work like this? Am I overcomplicating?"
+- "What if we had a whole different execution model. Keep only desktop as a host, and phone as a clients but allow remote workers. The desktop can execute commands locally or via an ssh on a registered executor (of which there can be many with different properties). This solves the phone being able to get server features for free without a pairing. But potentially adds other limitations. And maybe there should be mixed modes so that we can work if eg host is on a laptop which is unavailable."
+- On the reshaping proposed in answer (sections 15 and 17): "Yes, apply it, and consider how to move towards the end result in incremental valuable milestones. I think I'd love to be able to work on pi-gui itself from the phone, directly on the server, so the first step could be just a regular server-is-host shape."
+- "I have iOS apps and I'd love to work on them offloading a lot of stuff to the server and keep only macOS specific work on the laptop. But I worry that there might be nothing at all that can be offloaded to a Linux server for a iOS app? Can you find something that helps for iOS?"
+
 ## 2. What exists today [S]
 
 - **One host, one phone.** The host (Electron main) is the source of truth. The phone mirrors it and sends commands (docs/remote-architecture.md, decision 1). A host pairs with exactly one phone, and a phone holds one pairing (TASK-360.29).
@@ -43,18 +50,17 @@ Follow-up, after reading the first version of this document:
 
 ## 3. Recommendation
 
-**Hosts and clients, joined in the client. A pairing is an explicit grant with a direction and a scope, and grants do not chain. No machine forwards commands for another, and no thread state is shared.**
+**Two hosts for now, the Mac and one small server, joined in the client. Executors that only run commands. Built in milestones, the plain server host first (section 17).**
 
-- A **host** runs threads and owns their state: projects, worktrees, transcripts, sign-ins. A **client** shows a host's state and sends commands. The phone is a client. The desktop app is a host for its own threads and a client of other hosts.
-- Every client pairs with several hosts, and every host with several clients. The client puts the hosts side by side in one thread list. That answers "could a desktop app pair phone AND pair one or multiple server apps": yes.
-- A pairing is a **grant**: who may command whom, and what. Today there is one scope, full control of a host's threads. "Any one could control each other" becomes: any client controls any host that granted it. Two desktop apps can each grant the other.
-- **Grants do not chain** (section 13). A phone that controls the Mac does not control the server through the Mac. It controls the server through its own pairing with the server, over its own link, also while the Mac is off.
-- **"A mesh with policies" is the same model** when the policy is "refused unless granted". The first version of this document said "no mesh", which was vague. What the proposal leaves out is not links between machines. It is three mechanisms: commands forwarded through a third machine, thread state copied between hosts, and automatic placement of work.
-- **One rule about direction.** Whoever controls a client controls the hosts that granted it. So a grant should point from a machine the user trusts more to one the user trusts less. A cloud server gets no grant over the Mac, except the narrow check scope of TASK-584.5.
+- A **host** runs threads and owns their state: projects, worktrees, transcripts, sign-ins. A **client** shows a host's state and sends commands. The phone is a client. The desktop app is a host, and may later also be a client of the server.
+- An **executor** runs a command at a commit for a host and holds nothing: no threads, no sign-ins, no pairings (section 15). This is the user's second idea, in its narrow form.
+- A pairing is a **grant**: who may command whom, and what. Full control of a host's threads is one scope. "Run a command at a commit" is a narrower one. Grants are refused unless given, which makes this "a mesh with policies".
+- **Grants do not chain** (section 13). The phone controls the server through its own pairing with the server, over its own link, also while the Mac is off. That costs one more scan. A client that introduces another was discussed and is not filed, at the user's word.
+- **One rule about direction.** Whoever controls a client controls the hosts that granted it. So a grant should point from a machine the user trusts more to one the user trusts less.
 - A thread has exactly one host. Hosts share work through git and GitHub only (section 14).
-- The user picks the host when starting work, helped by what each host says it offers. Nothing places work automatically.
-- The server scales **up and down** (one machine, stopped, resized, started), not **out** (a fleet). What triggers the stop does not matter. What matters is that pairings, threads and waiting messages survive it (section 7).
-- macOS work for a task on a Linux host goes through CI first. A check request from host to host is a second scope of grant, and comes only if CI is measured too slow.
+- **The server host stays small and always on.** The agents mostly wait for the model; the load is in tests, builds and simulators. Burst capacity is an executor, which is made and removed freely because it holds nothing. This replaces "stop, resize and start the host" as the answer to the bursts.
+- **macOS work for a task on the server:** through CI on a Mac first, through an executor on a Mac later (sections 8, 15 and 16).
+- Left out on purpose: commands forwarded through a third machine, thread state copied between hosts, automatic placement of work, and a host that moves between machines.
 
 ## 4. Design principles
 
@@ -74,12 +80,16 @@ These are the patterns that remote editors (VS Code Remote, Zed, JetBrains Gatew
 
 | Idea | Verdict | Why |
 | --- | --- | --- |
-| The phone holds several hosts | **Valuable, needed first** | Without it the user picks between the laptop and the server at pairing time. Small change: the relay already has one room per host. TASK-584.1 |
-| The desktop app as a client of a server | **Valuable** | At the laptop the server's threads must be visible. The shared client core makes phone-level features cheap. Full desktop features on a remote host (diffs, terminal, files) are a large, separate step. TASK-584.2 |
+| The server as a plain second host | **First step** | The only answer to "the laptop is unavailable". Epic TASK-563, unchanged |
+| The phone holds several hosts | **Valuable, second step** | Without it the user picks between the laptop and the server at pairing time. Small change: the relay already has one room per host. TASK-584.1 |
+| Executors: a host runs a command at a commit on a registered machine | **Valuable** | The user's second idea, narrow form. Covers the overloaded laptop, the bursts and macOS checks with one mechanism, and every local-worktree rule stays as it is. Section 15, TASK-584.7 |
+| A whole thread's file and shell tools on an executor | **Not decided: measure first** | The full form of the same idea. Touches every host feature that reads the worktree. TASK-584.9 is the spike |
+| The desktop app as a client of a server | **Valuable, but last** | With executors the laptop does its own heavy work when the user sits at it. What is left is continuing work at the desk that was started on the server. TASK-584.2 |
+| A client that introduces another, so a new host appears on the phone without a scan | **Justified, not filed** | Well known from Syncthing's introducer and linked devices in messengers [A]. Saves about one scan for one user. Worth it for other users, or if servers become disposable with a new identity each time |
 | Several clients on one host | **Needed** | A server needs the phone and the desktop at once. Already filed as TASK-360.29; it becomes a prerequisite |
-| Hosts say what they offer, the user picks | **Valuable, small** | Covers "sometimes I need macOS and sometimes I don't" and "the laptop is overloaded". TASK-584.3 |
-| A server that is stopped, resized and started | **Valuable** | Covers the bursts. Most of it exists: the pairing is to a key, clients keep their view and their waiting messages, threads pause and continue. Section 7 lists the gaps. TASK-584.4 |
-| macOS checks for a task on a Linux host | **Valuable, in two steps** | CI first (no new protocol), a direct check request only if CI is too slow. TASK-584.5 |
+| Hosts and executors say what they offer, the user picks the host | **Small** | Two hosts are a short list. Most of "what a machine offers" becomes executor labels. TASK-584.3 |
+| A host that restarts keeps its pairings and its threads | **Small, needed for any host** | Most of it exists. Section 7 lists the gaps. No longer the answer to the bursts. TASK-584.4 |
+| macOS checks for a task on a Linux host | **Valuable, in two steps** | CI on a Mac first (no new protocol), an executor on a Mac later. TASK-584.5, then TASK-584.7 |
 | Moving an idle task to another host | Later | Useful when a task started on the server turns out to need the simulator all the time. Possible because the branch is pushed and the transcript is a file. Not filed |
 | Pairings as directed, scoped grants ("a mesh with policies") | **The right model, small to build** | One pairing mechanism for every pair of machines. Two scopes are enough: full control, and later "run a check" |
 | A lead on one host with workers on another | **Convoluted for now** | Needs messages, child notices and Stop across hosts, which means agents that command another host. Look again only if check requests and moving a task prove too little |
@@ -88,7 +98,8 @@ These are the patterns that remote editors (VS Code Remote, Zed, JetBrains Gatew
 | Automatic placement of threads on a fleet | **Overkill** | Principle 6 |
 | A fleet that grows and shrinks by itself | **Overkill** | One resized machine covers the bursts. A fleet needs state outside the machines |
 | Accounts or a device group key instead of pairing | **Overkill for now** | Two hosts and three clients are six scans. A paired client that introduces a new one is a cheaper later improvement |
-| File and shell tools sent to another machine over SSH | **Convoluted** | Already closed as TASK-28: the edit guard, the gates and the diff panels assume a local worktree |
+| One host only, on the desktop, with executors | **Rejected as the whole shape** | Every agent stops when the laptop sleeps, which fails the user's first criterion. Its executor half is kept |
+| A host that moves between the laptop and the server | **Overkill** | Needs the state in step on both and a promise that only one copy runs. Two hosts are the simpler mixed mode |
 | Live move of a running turn | **Overkill** | Stop, move, continue is enough |
 | A web client | Later | Nearly free after TASK-584.2, since the client core is already WebAssembly. Out of scope in TASK-563 |
 
@@ -96,13 +107,15 @@ These are the patterns that remote editors (VS Code Remote, Zed, JetBrains Gatew
 
 | Criterion | Met by |
 | --- | --- |
-| Work while the home computer is unavailable | TASK-563 (the server host) and TASK-584.1 (the phone keeps both) |
-| Work at the laptop and out and about | TASK-584.1 (phone) and TASK-584.2 (desktop app as a client of the server) |
-| Sometimes macOS is needed | The Mac stays a full host for work that needs the simulator all the time; TASK-584.3 shows which host can do it; TASK-584.5 covers macOS checks of server tasks |
-| The laptop is overloaded | TASK-584.3: start work that needs no macOS on the server, where the turn cap can be higher |
-| Bursts: strong in peak hours, small or off in quiet weeks | TASK-584.4 |
+| Work while the home computer is unavailable | TASK-563 (the server host). Milestone 1 |
+| Work at the laptop and out and about | TASK-584.1: the phone keeps the Mac and the server. At the laptop: the desktop app for its own threads, and the phone app or GitHub for the server's, until TASK-584.2 |
+| Sometimes macOS is needed | Threads that need the simulator all the time run on the Mac host. A task on the server gets its macOS checks through CI on a Mac (TASK-584.5), later through an executor (TASK-584.7) |
+| The laptop is overloaded | Work that needs no macOS runs on the server host. The desktop host sends tests and builds to a Linux executor (TASK-584.7) |
+| Bursts: strong in peak hours, small or off in quiet weeks | The server host stays small. A large executor exists only during a burst (TASK-584.7) |
 
 ## 7. A server that is stopped and started again
+
+Since the second revision the server host is meant to stay small and always on, and the bursts go to executors (section 15). This section still holds for every restart: an update, a reboot, a move to another machine, and a user who stops the server in a quiet month anyway.
 
 What triggers the stop does not matter: the user in the provider's console, a schedule at the provider, an idle rule, or a cheap machine that the provider takes back. The design question is what survives, in the user's words "how to keep a registered counterparty not lose its connection during a scale down and scale back up".
 
@@ -135,6 +148,8 @@ Ranked, simplest first:
 3. **A Mac host takes a check request from a paired Linux host**: repository, commit and a check that the project declares. It fetches the commit into a throwaway worktree, runs the check and returns the log and the result. Faster than CI. But the project's checks are code, and the agents on the server write that code, so this lets the server run code on the Mac. It must be off by default and turned on per pair of hosts. A Mac mini or a macOS virtual machine is a safer target than the personal laptop.
 4. **Not proposed:** tools sent to the Mac over SSH (TASK-28), and a lead on Linux with workers on the Mac (section 5).
 
+Since the second revision, option 2 is milestone 3 (TASK-584.5), and option 3 is one use of an executor (section 15, TASK-584.7), not a request between two hosts.
+
 The laptop is often off or overloaded, so options 3 and 1 fail exactly when the user is away. A Mac that is always on (TASK-563 already names a Mac mini) or option 2 covers that.
 
 ## 9. Alternatives considered
@@ -162,14 +177,14 @@ Cheap now, costly later. Notes were added to the tasks named.
 
 ## 12. Decisions for the user
 
-1. Is this the shape: pairings as explicit, directed, scoped grants; no forwarding; no shared thread state? (Everything else follows from it. The user said on 2027-01-01: "I'm fine keeping it simpler".)
-2. Which Mac does macOS work when the user is away: the laptop when it is on, a Mac mini that is always on, or CI machines?
-3. May a server ever send check requests to a Mac (section 8, option 3), or is CI the limit?
-4. One sidebar with every host's projects, or a host switcher?
-5. Which cloud provider, and is an always-on small server acceptable instead of stop and start?
-6. Order: the proposal is TASK-563, then TASK-584.1, TASK-360.29 and TASK-584.2, TASK-584.3, TASK-584.4, and TASK-584.5 last.
-7. When a stop is asked while threads run: how long does the host wait for the current steps before it cuts them off?
-8. A scheduled run that was missed while a server was off: fire once at the start, or skip?
+1. Is this the shape: two hosts, executors that only run commands, grants that are explicit, directed and scoped, no forwarding and no shared thread state? The user said "Yes, apply it" to the reshaping on 2027-01-01. The details below are still open.
+2. Which Mac runs macOS checks when the laptop is off: none (the checks wait), a Mac that is always on, GitHub's macOS machines, or Xcode Cloud?
+3. May the server hold a way to run commands on the laptop itself, or only on a separate Mac or through CI?
+4. iOS projects: is it worth moving logic into packages that build without Apple's frameworks, so that more tests run on Linux (section 16)?
+5. Which cloud provider for the small server and for burst executors?
+6. When a stop is asked while threads run: how long does the host wait for the current steps before it cuts them off?
+7. A scheduled run that was missed while a server was off: fire once at the start, or skip?
+8. Should executors come before milestone 1? They do not need the server host, and they are the answer to the overloaded laptop.
 
 ## 13. What passes along a chain of pairings
 
@@ -185,7 +200,7 @@ The user asked: "if a phone is a client of macOS and macOS is a client of server
 
 So the answer is: the phone controls the server only when it is paired with the server. But a break-in does travel along grants, in their direction. That is the reason for the direction rule in section 3, and for keeping the least trusted machine at the end of every chain.
 
-**"I can connect server as a client to macOS right?"** Yes, nothing in the protocol stops it. But a server has no window and no person in front of it, so its "client" would be its agents. That is not a new topology. It is a new scope of grant: agents on one host that may command another host. The narrow form is the check request of TASK-584.5. The wide form is a lead on one host with workers on another (section 5). The question to ask of each is not "mesh or not" but "which scope, in which direction, and what does a break-in at the source then reach".
+**"I can connect server as a client to macOS right?"** Yes, nothing in the protocol stops it. But a server has no window and no person in front of it, so its "client" would be its agents. That is not a new topology. It is a new scope of grant: agents on one host that may command another host. The narrow form is an executor: a command at a commit (TASK-584.7). The wide form is a lead on one host with workers on another (section 5). The question to ask of each is not "mesh or not" but "which scope, in which direction, and what does a break-in at the source then reach".
 
 ## 14. How source moves between hosts
 
@@ -196,7 +211,7 @@ A branch has one host at a time, as a thread has. Then there is nothing to merge
 | Case | What moves | How |
 | --- | --- | --- |
 | Separate tasks on separate hosts, same repository | Nothing | Each task has its own worktree, branch and pull request, as on one host today. They meet on GitHub. The lifecycle already tells every role to push ("Always push. Work never sits only on this machine", plugins/lifecycle/prompts/always.md), and the babysitter checks it [S]. |
-| One task, a check on another host (TASK-584.5) | One commit | The request names a commit. The tool that asks, not the prompt, makes sure that commit is on the remote, and the receiving host fetches it itself. For work that is not committed, the tool can push a throwaway ref, so that the task's branch gets no unfinished commits. |
+| One task, a command on a Mac through CI or on an executor (TASK-584.5, TASK-584.7) | One commit | The request names a commit. The tool that asks, not the prompt, makes sure that commit is on the remote, and the receiving machine fetches it itself. For work that is not committed, the tool can push a throwaway ref, so that the task's branch gets no unfinished commits. |
 | A task moves to another host | The branch, plus what git does not hold | The branch travels by git. The transcript file, the task's lifecycle state and its waiting messages need their own transfer. That is why moving a task is a later task. |
 
 The rule behind it: agents decide what to do, and the host makes sure that the source arrived. The repository already works this way for its guards (the push guard and the edit guard are code, not instructions).
@@ -204,3 +219,73 @@ The rule behind it: agents decide what to do, and the host makes sure that the s
 **What git does not carry.** Files that git ignores (for example `.env` and local settings), installed dependencies and build output, toolchains, sign-ins, and backlog commits that were not pushed (section 11). Each host needs its own setup of each project. pi-gui has no setup command for a project: TASK-94 was archived on 2026-12-06 because agents installed what they needed on their own [S]. The same holds on a second host, but files with secrets must be put there by the user.
 
 **Git access on a cloud server.** The server pushes branches and opens pull requests, so it holds GitHub access (TASK-563.3). Limit it to the repositories the server works on. This belongs in the threat model (TASK-584.6).
+
+## 15. Executors: the user's second idea
+
+The user's words: "Keep only desktop as a host, and phone as a clients but allow remote workers. The desktop can execute commands locally or via an ssh on a registered executor (of which there can be many with different properties)."
+
+This splits the work in another place. Sections 3 to 14 ask where the agents live and how clients reach them. This idea asks where commands run.
+
+**What it gets right.**
+
+- It goes for the real load. Agents mostly wait for the model; the load comes from tests, builds and simulators [S, TASK-187].
+- One pairing and one thread list. The phone gets every machine without pairing with it.
+- An executor holds nothing, so it can be made for a burst and removed after it.
+- A lead with workers on different machines is free, because every thread is on one host.
+- The trusted desktop commands the less trusted server, and model sign-ins never leave the desktop.
+
+**What it costs, as the whole shape.**
+
+- Every agent stops when the laptop sleeps. That fails "work while my home computer is unavailable". The user saw this: "maybe there should be mixed modes".
+- In its full form (a thread's file and shell tools on the executor), every host feature that reads the worktree must work on another machine: the edit guard, the gates, diffs and review, checkpoints, worktree cleanup, project actions, the terminal, process and disk limits. Archived TASK-28 found the same and never measured it.
+- Some things cannot be sent elsewhere: extensions that start processes themselves, MCP servers that run on the host, and threads that run through the user's `claude` program, which runs its own tools.
+- One link per tool call. A laptop on a weak network drops it in the middle of a build, so the executor needs a helper that keeps jobs alive.
+
+**The narrow form, proposed.** A host runs a command at a commit on a registered executor chosen by label, and gets the log and the result. Agents still edit in the host's worktree. Source goes by git (section 14). Every local-worktree rule stays as it is. The lifecycle's gate runs are the natural place to hook in, in code.
+
+**Measure first.** Agents also run tests and builds on their own, in the shell tool. Those leave the host only if the agent uses a tool for it. How the load splits between gate runs and agents' own commands is not known. TASK-584.8 measures it before TASK-584.7 is sized.
+
+**How a host reaches an executor.** Over SSH when the host can reach it: the desktop to a cloud machine, or the server to a Mac on the same private network. A laptop at home cannot be reached by a cloud server, so a laptop that serves as an executor must dial out itself: as a CI runner (TASK-584.5), or later the desktop app taking jobs over its relay link.
+
+**Trust.** Registering an executor gives the host the power to run code there. Desktop to server points the right way. Server to the user's laptop points the wrong way (section 3), so prefer a separate Mac or CI for that.
+
+**Well trodden?** Yes, both shapes are [A]. One controller with labelled SSH agents is how Jenkins works, and Nix picks remote builders by platform. Ansible and remote development in editors run logic on one side and commands on the other. Agent platforms split the loop from the sandbox that runs its commands. pi has replaceable tool back ends with SSH packages [S, TASK-28]. A full agent per machine with thin clients is how cloud coding agents work. Three lessons repeat: the controller sits on a machine that is always on, plain SSH grows into a small helper on the remote side, and the robust unit of work is a job addressed by commit.
+
+## 16. iOS work on a Linux server: what can move
+
+The user's worry: "there might be nothing at all that can be offloaded to a Linux server for a iOS app". There is a real amount, but not the heavy part.
+
+**What needs a Mac, with no way round it [A]:** a build against Apple's SDKs with Xcode, the simulator, UI tests, previews and screenshots, signing, archiving and upload.
+
+**What runs on a Linux server.**
+
+1. **The agents.** Every thread of a task: lead, designer, implementer, reviewer, babysitter. Reading, planning, editing Swift, review, git, pull requests, the backlog. Of the lifecycle's roles only the implementer's checks and the gates need a Mac. This is most of a task's elapsed time, and little of its processor time.
+2. **Code that does not depend on Apple's frameworks.** A Swift package that imports only Foundation builds and tests on Linux with the open Swift toolchain. This works only when the code is split into such packages, and Foundation is not complete on Linux [W]. A shared core in another language moves fully: pi-gui's own phone app is 7,650 lines of Swift next to about 46,000 lines of Rust in the three crates the phone uses, and the Rust checks run on Linux [S, counted today].
+3. **Format, lint and syntax.** pi-gui already does this: its fork CI runs the pinned SwiftLint and swift-format over the iOS app on Ubuntu (`node apps/ios/scripts/ios.mjs lint`, job `ios-lint`) [S]. A syntax-only compile needs no Apple SDK either [A].
+4. **Everything around the app:** its back end, fixtures, text files for translation, store text, documents.
+5. **Experimental, not proposed:** xtool builds an iOS app from a Swift package on Linux, with an SDK taken from a downloaded Xcode [W]. It runs no simulator and no tests there, and Xcode's licence limits use to Apple hardware [A].
+
+**What this means.**
+
+- The heavy part of iOS work, Xcode builds and simulators, stays on a Mac. A Linux server takes the agent processes (150 to 210 MB each, doc-5) and points 2 to 4 off the laptop. For an iOS app that is a modest relief of the laptop's processor.
+- The real lever is **a Mac that is not the laptop**. The choices: a runner installed on a Mac that is always on (no charge from GitHub for the minutes [W]); GitHub's own macOS machines (0.062 US dollars a minute for the standard size, as read today [W]); Xcode Cloud, with 25 hours a month included in the Apple Developer Program [W]. All three work by commit, which is milestone 3.
+- The second lever is the **shape of the app**: logic in packages that build without Apple's frameworks means more tests on Linux. That is a rule for each iOS project, not pi-gui work.
+- The laptop then does what only it can: the simulator in front of the user, and work the user wants to watch.
+
+Web pages read on 2027-01-01: https://github.com/xtool-org/xtool, https://forums.swift.org/t/xtool-cross-platform-xcode-replacement-build-ios-apps-on-linux-and-more/79803, https://forums.swift.org/t/introducing-an-sdk-for-building-ios-macos-apps-on-linux-experimental/66233, https://developer.apple.com/news?id=ik9z4ll6, https://developer.apple.com/xcode-cloud/get-started, https://docs.github.com/en/billing/reference/actions-runner-pricing, https://swift.org/documentation/server/guides/testing.html, https://forums.swift.org/t/run-ios-code-analysis-on-ci/87521, https://cocoapods.org/pods/SwiftLintFramework. Only search summaries of these pages were read, not the full pages.
+
+## 17. Milestones
+
+Each milestone is useful by itself. The user's words: "consider how to move towards the end result in incremental valuable milestones" and "the first step could be just a regular server-is-host shape".
+
+| Milestone | What the user can do then | Tasks |
+| --- | --- | --- |
+| 1. The server is a host | Work on pi-gui itself from the phone, on a server, while the Mac is off | Epic TASK-563, unchanged. Its proof is TASK-563.8 |
+| 2. Two hosts on the phone | Keep the Mac and the server on the phone at once. A host that restarts keeps its pairings | TASK-584.1, TASK-584.4 |
+| 3. iOS work on the server | Run an iOS task on the server: agents, edits, review and Linux checks there, macOS checks on a Mac through CI | TASK-584.5 (needs TASK-206) |
+| 4. Heavy commands leave the host | Tests and builds run on a registered executor, also from the desktop host. A burst is a larger executor for a while | TASK-584.8 (measure), then TASK-584.7 and TASK-584.3 |
+| 5. Only if still wanted | The server's threads in the desktop app. A whole thread's tools on an executor | TASK-584.2 with TASK-360.29; TASK-584.9 (spike) |
+
+- The threat model (TASK-584.6) goes along with milestones 2, 3 and 4.
+- **Milestone 4 does not need milestones 1 to 3.** Executors work from the desktop host. If the overloaded laptop hurts most, it can come first (section 12, decision 8).
+- **Milestone 1 and pi-gui itself.** These pi-gui checks run on Linux today, in fork CI on Ubuntu: `pnpm check`, the lifecycle tests, the spec validation, the Rust checks and the iOS lint [S, .github/workflows/fork-ci.yml]. Its iOS builds and UI tests need a Mac. Its desktop tests on the real Electron window are not in fork CI (TASK-35 asks for them), and whether they run on a Linux server was not checked. So milestone 1 covers pi-gui work on the host, the relay, the Rust crates and the lifecycle fully. Desktop and iOS work on pi-gui waits for milestone 3, or has its Mac checks run by hand. TASK-544 (drop the Linux desktop app) decides whether the desktop's tests can run on Linux at all.

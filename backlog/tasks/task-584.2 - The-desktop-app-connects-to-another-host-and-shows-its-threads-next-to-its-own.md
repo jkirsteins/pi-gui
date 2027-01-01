@@ -4,7 +4,7 @@ title: The desktop app connects to another host and shows its threads next to it
 status: To Do
 assignee: []
 created_date: '2027-01-01T18:17:07Z'
-updated_date: '2027-01-01T18:46:15Z'
+updated_date: '2027-01-01T19:19:00Z'
 labels:
   - remote
   - desktop
@@ -18,7 +18,7 @@ documentation:
     Several-hosts-the-phone-the-desktop-app-and-servers-as-one-setup.-Design-discussion-2027-01-01.md
   - docs/remote-architecture.md
 parent_task_id: TASK-584
-priority: medium
+priority: low
 type: feature
 ordinal: 838000
 ---
@@ -40,7 +40,9 @@ Grants do not chain (backlog doc-6, section 13). The desktop app's pairing with 
 
 Decisions for the user: how the relay admits a desktop client, and one sidebar for every host or a host switcher.
 
-Read TASK-584 and doc-6 before starting.
+Since the reshaping on 2027-01-01 this task is last (milestone 5, only if still wanted). With executors (TASK-584.7) the laptop does its own heavy work when the user sits at it. What is left for this task is continuing work at the desk that was started on the server. Until then the phone app and GitHub cover that.
+
+Read TASK-584 and doc-6 (section 17 first) before starting.
 
 Needs TASK-563.2 (a server to pair with) and TASK-360.29 (several devices on one host).
 <!-- SECTION:DESCRIPTION:END -->
