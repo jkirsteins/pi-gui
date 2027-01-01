@@ -33,7 +33,7 @@
 
 ## 5. The phone
 
-- [ ] 5.1 `pi-remote-core`: card answers and queue changes through the core, `command_pending` and `shown_card`, and waiting answers, as Decisions 3 and 8 say.
+- [x] 5.1 `pi-remote-core`: card answers and queue changes through the core, `command_pending` and `shown_card`, and waiting answers, as Decisions 3 and 8 say.
 - [ ] 5.2 `ThreadScreen.swift`, `WaitingRow.swift` and `QueuedMessages.swift`, as Decision 9 says.
 - [ ] 5.3 `fake_desktop.rs`: hold the answer to a queue action or a card answer until the phone's next command, and show two cards. TASK-473.6 found that a fixed delay ends before the simulator has looked.
 

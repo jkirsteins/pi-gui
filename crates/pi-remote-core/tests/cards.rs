@@ -369,10 +369,12 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
     shell.send(Event::Send {
         text: "keep it small".into(),
     });
+    let sent = desktop.read(&shell);
+    let first = message_id_sent(&shell);
     assert_eq!(
-        desktop.read(&shell),
+        sent,
         vec![cmd(
-            "c1",
+            &first,
             "L",
             ThreadAction::Answer {
                 card: "K".into(),
@@ -381,8 +383,9 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
             }
         )]
     );
-    assert!(thread_view(&shell).card.unwrap().pending);
-    assert!(!thread_view(&shell).composer.can_send);
+    let view = thread_view(&shell);
+    assert_eq!(view.card, None);
+    assert!(view.composer.can_steer && view.composer.can_queue);
     shell.send(Event::TickOption { index: 0 });
     shell.send(Event::Send {
         text: "more".into(),
@@ -390,7 +393,7 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
     shell.send(Event::DismissCard);
     assert!(desktop.read(&shell).is_empty());
 
-    shell.deliver(&mut desktop, &result("c1", true, None));
+    shell.deliver(&mut desktop, &result(&first, true, None));
     shell.deliver(
         &mut desktop,
         &card_change(2, 1, vec![choice("K2", CardClose::Dismiss)]),
@@ -403,10 +406,12 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
     shell.send(Event::Send {
         text: "Use the cache".into(),
     });
+    let sent = desktop.read(&shell);
+    let second = message_id_sent(&shell);
     assert_eq!(
-        desktop.read(&shell),
+        sent,
         vec![cmd(
-            "c2",
+            &second,
             "L",
             ThreadAction::Answer {
                 card: "K2".into(),
@@ -415,7 +420,7 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
             }
         )]
     );
-    shell.deliver(&mut desktop, &result("c2", true, None));
+    shell.deliver(&mut desktop, &result(&second, true, None));
 
     shell.deliver(
         &mut desktop,
@@ -425,10 +430,12 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
     shell.send(Event::Send {
         text: String::new(),
     });
+    let sent = desktop.read(&shell);
+    let third = message_id_sent(&shell);
     assert_eq!(
-        desktop.read(&shell),
+        sent,
         vec![cmd(
-            "c3",
+            &third,
             "L",
             ThreadAction::Answer {
                 card: "K3".into(),
@@ -437,7 +444,7 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
             }
         )]
     );
-    shell.deliver(&mut desktop, &result("c3", true, None));
+    shell.deliver(&mut desktop, &result(&third, true, None));
 
     shell.deliver(
         &mut desktop,
@@ -446,11 +453,11 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
     shell.send(Event::DismissCard);
     assert_eq!(
         desktop.read(&shell),
-        vec![cmd("c4", "L", ThreadAction::Dismiss { card: "K4".into() })]
+        vec![cmd("c1", "L", ThreadAction::Dismiss { card: "K4".into() })]
     );
     shell.deliver(
         &mut desktop,
-        &result("c4", false, Some("Answered on the desktop: SQLite")),
+        &result("c1", false, Some("Answered on the desktop: SQLite")),
     );
     shell.deliver(&mut desktop, &card_change(5, 4, vec![]));
     let view = thread_view(&shell);
@@ -465,17 +472,13 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
         &mut desktop,
         &card_change(6, 5, vec![choice("K5", CardClose::Dismiss)]),
     );
-    shell.send(Event::Send { text: "now".into() });
+    shell.send(Event::DismissCard);
     assert_eq!(desktop.read(&shell).len(), 1);
     shell.presence(false);
     assert_eq!(
         thread_view(&shell).composer.error.as_deref(),
         Some("Not confirmed: the connection was lost.")
     );
-    shell.send(Event::TickOption { index: 0 });
-    shell.send(Event::Send {
-        text: "later".into(),
-    });
     shell.send(Event::DismissCard);
     assert!(shell.view().stale);
     assert!(desktop.read(&shell).is_empty());
@@ -539,10 +542,12 @@ fn a_sub_thread_card_and_its_record_show_the_raising_threads_label() {
     shell.send(Event::Send {
         text: String::new(),
     });
+    let sent = desktop.read(&shell);
+    let answer = message_id_sent(&shell);
     assert_eq!(
-        desktop.read(&shell),
+        sent,
         vec![cmd(
-            "c1",
+            &answer,
             "r",
             ThreadAction::Answer {
                 card: "q1".into(),
@@ -551,7 +556,7 @@ fn a_sub_thread_card_and_its_record_show_the_raising_threads_label() {
             }
         )]
     );
-    shell.deliver(&mut desktop, &result("c1", true, None));
+    shell.deliver(&mut desktop, &result(&answer, true, None));
 
     let mut next = change(2, 1);
     next.cards = Some(vec![Card {

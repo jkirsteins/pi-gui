@@ -151,25 +151,32 @@ fn the_open_threads_queue_follows_the_desktop_and_its_actions_are_gated() {
         flags(&shell),
         [
             ("q1".into(), false, false, false),
-            ("q2".into(), false, false, false)
+            ("q2".into(), false, false, true)
         ]
     );
+    assert!(queue_view(&shell)[0].steering);
     shell.deliver(
         &mut desktop,
         &result(&command_id(&sent[0]), Some("The queued message is gone.")),
     );
-    assert_eq!(
-        composer(&shell).error.as_deref(),
-        Some("The queued message is gone.")
-    );
+    let first = &queue_view(&shell)[0];
+    assert!(!first.steering);
+    assert_eq!(first.error.as_deref(), Some("The queued message is gone."));
+    assert_eq!(composer(&shell).error, None);
     shell.send(remove("q2"));
+    let sent = desktop.read(&shell);
     assert_eq!(
-        actions(desktop.read(&shell)),
+        actions(sent.clone()),
         [ThreadAction::RemoveQueued {
             message: "q2".into()
         }]
     );
-    shell.deliver(&mut desktop, &result("c2", None));
+    assert_eq!(queue_view(&shell).len(), 1);
+    shell.deliver(
+        &mut desktop,
+        &result(&command_id(&sent[0]), Some("Not removed.")),
+    );
+    assert_eq!(queue_view(&shell)[1].error.as_deref(), Some("Not removed."));
 
     shell.deliver(
         &mut desktop,
@@ -275,6 +282,12 @@ fn editing_a_queued_message_fills_the_composer_requeues_cancels_and_ends() {
         }]
     );
     assert!(!composer(&shell).editing);
+    assert_eq!(composer(&shell).fill.expect("a fill").text, "half");
+    assert_eq!(queue_view(&shell)[0].text, "Run all tests");
+    // The desktop sends the queue before the result.
+    let mut edited = two_items();
+    edited[0].text = "Run all tests".into();
+    shell.deliver(&mut desktop, &queue_change(2, 1, edited));
     shell.deliver(&mut desktop, &result(&command_id(&sent[0]), None));
 
     shell.send(edit("q1"));
@@ -292,14 +305,14 @@ fn editing_a_queued_message_fills_the_composer_requeues_cancels_and_ends() {
     let before = composer(&shell).fill;
     shell.deliver(
         &mut desktop,
-        &queue_change(2, 1, vec![item("q2", "Fix this line", 0, false, false)]),
+        &queue_change(3, 2, vec![item("q2", "Fix this line", 0, false, false)]),
     );
     assert!(!composer(&shell).editing);
     assert_eq!(composer(&shell).fill, before);
 
     shell.deliver(
         &mut desktop,
-        &queue_change(3, 2, vec![item("q3", "Third", 0, true, true)]),
+        &queue_change(4, 3, vec![item("q3", "Third", 0, true, true)]),
     );
     shell.send(edit("q3"));
     assert!(composer(&shell).editing);

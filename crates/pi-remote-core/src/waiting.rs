@@ -159,10 +159,14 @@ impl Model {
         if self.session.is_none() || self.stale() || self.check.is_some() {
             return command;
         }
+        command = command.and(self.send_card_answers());
         loop {
             let before = self.outgoing.waiting().len();
             for id in self.outgoing.next_waiting() {
-                command = command.and(self.send_waiting(&id));
+                // A thread's answer goes before its messages, which wait for its result.
+                if !self.waits_for_answer(&id) {
+                    command = command.and(self.send_waiting(&id));
+                }
             }
             // A message that failed lets the next one of its thread go.
             if self.outgoing.waiting().len() == before {
@@ -308,7 +312,7 @@ impl Model {
 
     fn has_open_question(&self, thread: &str) -> bool {
         if self.mirror.open() == Some(thread) && self.mirror.open_snapshot_seen {
-            !self.mirror.cards.is_empty()
+            self.shown_card().is_some()
         } else {
             self.mirror
                 .threads
@@ -435,6 +439,7 @@ impl Model {
         let repeatable = self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION);
         self.outgoing.end_session(repeatable, NOT_CONFIRMED);
         self.grace = Grace::NotStarted;
+        self.end_card_answer_session();
     }
 
     pub(crate) fn cancel_waiting(&mut self, id: &str) -> Cmd {
@@ -506,6 +511,8 @@ impl Model {
     pub(crate) fn clear_waiting(&mut self) {
         self.outgoing.clear_waiting();
         self.waiting_send = None;
+        self.card_answers.clear();
+        self.queue_changes.clear();
         self.discard_saved();
     }
 
@@ -539,7 +546,7 @@ impl Model {
                 queue: &[],
                 started: &[],
                 failed: &[],
-                answers: Vec::new(),
+                answers: self.card_answers.rows(thread),
                 editing: self.open_edit().is_some(),
             },
         );
@@ -565,6 +572,7 @@ impl Model {
             waiting.push(WaitingMessageView {
                 id: row.id,
                 text: row.text,
+                option: row.option,
                 attachments,
                 label: label.to_owned(),
                 can_cancel: row.can_cancel,
@@ -577,6 +585,7 @@ impl Model {
             waiting.push(WaitingMessageView {
                 id: id.to_owned(),
                 text: text.to_owned(),
+                option: None,
                 attachments: names,
                 label: "Sending".to_owned(),
                 can_cancel: false,

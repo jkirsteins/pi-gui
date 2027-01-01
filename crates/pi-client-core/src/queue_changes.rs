@@ -68,7 +68,7 @@ impl Open {
             // The host may trim the text, so any other state than the one before counts.
             QueueChange::Edit { text, attachments } => {
                 let wanted = attachments.as_ref().unwrap_or(&self.before.attachments);
-                (&now.text == text && &now.attachments == wanted)
+                (now.text.trim() == text.trim() && &now.attachments == wanted)
                     || now.text != self.before.text
                     || now.attachments != self.before.attachments
             }

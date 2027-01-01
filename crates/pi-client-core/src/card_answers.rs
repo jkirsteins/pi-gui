@@ -140,6 +140,12 @@ impl CardAnswers {
         &self.entries
     }
 
+    /// Gives the answer recorded under `provisional` its message id.
+    pub fn identify(&mut self, provisional: &str, id: &str) -> bool {
+        let found = self.entries.iter_mut().find(|a| a.id == provisional);
+        found.map(|answer| id.clone_into(&mut answer.id)).is_some()
+    }
+
     /// Marks the answer `id` as on its way.
     pub fn start(&mut self, id: &str) {
         if let Some(answer) = self.entries.iter_mut().find(|a| a.id == id) {

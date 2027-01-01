@@ -1083,13 +1083,15 @@ fn unreachable_desktop_keeps_a_stale_view_that_allows_only_send() {
     };
     let carded = stale_case_snapshot(ThreadStatus::Idle, false, true, false);
     let queued = stale_case_snapshot(ThreadStatus::Running, true, false, false);
-    for (snapshot, event) in [
-        (&carded, Event::Send { text: "yes".into() }),
-        (&queued, remove.clone()),
-    ] {
+    for (snapshot, event) in [(&carded, Event::DismissCard), (&queued, remove.clone())] {
         let (mut shell, mut desktop) = stale_case(snapshot);
         shell.send(event.clone());
-        assert!(shell.view().thread.unwrap().composer.pending);
+        let view = shell.view().thread.unwrap();
+        if matches!(event, Event::RemoveQueued { .. }) {
+            assert!(view.queue.is_empty() && !view.composer.pending);
+        } else {
+            assert!(view.composer.pending);
+        }
         shell.closed(1006);
         let c = shell.view().thread.unwrap().composer;
         assert!(!c.pending);

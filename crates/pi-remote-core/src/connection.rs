@@ -304,6 +304,7 @@ impl Model {
             self.composer.set_error(&open, NOT_CONFIRMED);
         }
         self.mcp.on_session_end(&self.commands);
+        self.end_queue_session();
         self.commands.clear();
         if let Some(sheet) = self.decisions.as_mut() {
             sheet.pending = None;

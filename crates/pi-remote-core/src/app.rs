@@ -26,12 +26,14 @@ use crate::view::{
 };
 use crate::waiting::{Grace, WaitingSaved};
 use crux_core::{App, Command, render::render};
+use pi_client_core::card_answers::CardAnswers;
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::Drafts;
 use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::Outgoing;
 use pi_client_core::pending_values::PendingValues;
+use pi_client_core::queue_changes::QueueChanges;
 use pi_client_core::stops::Stops;
 use pi_client_core::thread_actions::can_stop;
 use pi_client_core::viewport::{Geometry, JumpButton, ScrollPhase, Viewport};
@@ -95,6 +97,8 @@ pub(crate) struct PendingCommand {
     pub stop: bool,
     /// The MCP wait an action is for; its result shows on that card.
     pub mcp: Option<String>,
+    /// The new text of a queued message's edit, which comes back when the edit fails.
+    pub edit: Option<String>,
 }
 
 /// The state of the app. Only the core changes it.
@@ -144,6 +148,10 @@ pub struct Model {
     /// The stops held until their run ends, per thread; the id is the command's.
     pub(crate) stops: Stops<String, String>,
     pub(crate) waiting_send: Option<WaitingSend>,
+    /// The card answers the desktop has not confirmed, held by the shared client core.
+    pub(crate) card_answers: CardAnswers,
+    /// The queue changes the desktop has not shown, held by the shared client core.
+    pub(crate) queue_changes: QueueChanges,
     /// Merge queue commands sent and not answered yet.
     pub(crate) merge_pending: Vec<PendingMergeCommand>,
     /// Why the last merge queue command was refused.
@@ -773,7 +781,13 @@ impl Model {
         // A command of the MCP card leaves the message box usable.
         self.commands
             .iter()
-            .any(|c| c.open == open && c.mcp.is_none() && !c.stop)
+            // A queue change blocks only its own message.
+            .any(|c| {
+                c.open == open
+                    && c.mcp.is_none()
+                    && !c.stop
+                    && self.queue_changes.message_of(&c.id).is_none()
+            })
             || self.outgoing.is_pending(open)
             || self.waiting_send.as_ref().is_some_and(|w| w.thread == open)
     }
@@ -1033,15 +1047,16 @@ impl Model {
         let led = thread.task_lead.is_some()
             || thread.workflow_thread.is_some()
             || thread.workflow_archived;
+        if self.stale() {
+            // With a card shown, Send answers it and the answer waits.
+            return [!led || self.shown_card().is_some(), false, false, false];
+        }
         if led {
             return [false; 4];
         }
-        if self.stale() {
-            return [self.mirror.cards.is_empty(), false, false, false];
-        }
         let running = thread.status == ThreadStatus::Running;
         let stop = can_stop(running, led);
-        if running && self.mirror.cards.is_empty() {
+        if running && self.shown_card().is_none() {
             [false, true, true, stop]
         } else {
             [!self.shown_card_pending(), false, false, stop]
@@ -1196,6 +1211,9 @@ impl Model {
                 if let Some(cmd) = self.on_pick_result(&id, ok, error.clone()) {
                     return cmd;
                 }
+                if self.on_card_answer_result(&id, ok, error.as_deref()) {
+                    return Command::done();
+                }
                 if self.on_waiting_result(&id, ok, error.as_deref()) {
                     return Command::done();
                 }
@@ -1209,6 +1227,10 @@ impl Model {
                     return Command::done();
                 };
                 let pending = self.commands.remove(at);
+                if self.queue_changes.message_of(&id).is_some() {
+                    self.on_queue_result(&pending, ok, error);
+                    return Command::done();
+                }
                 let hold = self.settle_stop(id.clone(), ok);
                 if self.mirror.open() != Some(pending.open.as_str()) {
                     return hold;
@@ -1260,7 +1282,7 @@ impl Model {
     }
 
     fn card_view(&self) -> Option<CardView> {
-        self.mirror.cards.first().map(|card| CardView {
+        self.shown_card().map(|card| CardView {
             id: card.id.clone(),
             subtask: card.subtask.clone(),
             from: card.from.clone(),
@@ -1290,16 +1312,12 @@ impl Model {
         })
     }
 
-    fn shown_card(&self) -> Option<&pi_remote_protocol::Card> {
-        self.mirror.cards.first()
-    }
-
-    fn shown_card_pending(&self) -> bool {
+    pub(crate) fn shown_card_pending(&self) -> bool {
         self.shown_card()
             .is_some_and(|card| self.card_pending(&card.id))
     }
 
-    fn card_pending(&self, card: &str) -> bool {
+    pub(crate) fn card_pending(&self, card: &str) -> bool {
         self.commands
             .iter()
             .any(|c| c.card.as_deref() == Some(card))
@@ -1309,42 +1327,13 @@ impl Model {
         let Some(card) = self.shown_card() else {
             return Command::done();
         };
-        if self.stale() || self.card_pending(&card.id) || index as usize >= card.options.len() {
+        if self.card_pending(&card.id) || index as usize >= card.options.len() {
             return Command::done();
         }
         let id = card.id.clone();
         let same = self.ticked.as_ref() == Some(&(id.clone(), index));
         self.ticked = (!same).then_some((id, index));
         Command::done()
-    }
-
-    fn answer(&mut self, text: &str) -> Cmd {
-        let Some(card) = self.shown_card() else {
-            return Command::done();
-        };
-        if self.stale() || self.card_pending(&card.id) {
-            return Command::done();
-        }
-        let option = self
-            .ticked
-            .as_ref()
-            .filter(|(id, _)| *id == card.id)
-            .map(|(_, option)| *option);
-        let text = (!text.trim().is_empty()).then(|| text.to_owned());
-        if option.is_none() && text.is_none() {
-            return Command::done();
-        }
-        let (id, thread) = (card.id.clone(), card.thread.clone());
-        self.viewport.follow();
-        self.send_command(
-            thread,
-            Some(id.clone()),
-            ThreadAction::Answer {
-                card: id,
-                option,
-                text,
-            },
-        )
     }
 
     fn approve_designs(&mut self) -> Cmd {
@@ -1459,6 +1448,10 @@ impl Model {
                 stop: matches!(action, ThreadAction::Stop),
                 mcp: match &action {
                     ThreadAction::Mcp { wait, .. } => Some(wait.clone()),
+                    _ => None,
+                },
+                edit: match &action {
+                    ThreadAction::EditQueued { text, .. } => Some(text.clone()),
                     _ => None,
                 },
             }),
@@ -1723,6 +1716,7 @@ impl Model {
             Event::Socket { conn, event } => self.on_socket(conn, event),
             Event::StartId(bytes) => self.on_start_id(&bytes),
             Event::MessageId(bytes) => self.on_message_id(&bytes),
+            Event::AnswerId { answer, bytes } => self.on_answer_id(&answer, &bytes),
             Event::Seed { epoch, bytes } => self.on_seed(epoch, bytes),
             Event::Jitter { generation, bytes } => self.on_jitter(generation, bytes),
             Event::Proof { conn, output } => self.on_proof(conn, output),
@@ -2009,6 +2003,7 @@ impl App for RemoteCore {
         );
         let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);
+        model.follow_queue();
         let command = command.and(model.sync_mcp()).and(model.pump_waiting());
         model.drop_ended_attachments();
         // Saved first, so a message is stored as sent before its frame goes out.
