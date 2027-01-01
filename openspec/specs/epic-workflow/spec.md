@@ -41,68 +41,63 @@ pi-gui SHALL refuse an invalid plan without a card, and name the problem. In a t
 
 ### Requirement: A subtask starts when its dependencies are settled
 
-Plain code, not an agent, SHALL decide starts and results. pi-gui SHALL start a lead for a subtask only when it has no lead, every subtask it waits on is settled, and the workflow thread is not archived. A dependency that was already done in the backlog before the run SHALL count as merged.
+pi-gui SHALL start a lead for a subtask only when the subtask has no lead, every subtask it waits on is merged or skipped, and the workflow thread is not archived. A dependency that was already done in the backlog SHALL count as merged.
 
 #### Scenario: Every dependency is settled
 
-- **WHEN** every dependency is merged or skipped
-- **THEN** the subtask can start
+- **WHEN** every subtask that a waiting subtask depends on is merged or skipped
+- **THEN** the waiting subtask can start
 
 #### Scenario: A dependency is running or failed
 
-- **WHEN** a dependency is running or failed
-- **THEN** the subtask does not start
+- **WHEN** a waiting subtask depends on a subtask that is running or failed
+- **THEN** the waiting subtask does not start
 
 #### Scenario: The workflow thread is archived
 
 - **WHEN** the workflow thread is archived
-- **THEN** no subtask starts
+- **THEN** no further subtask starts
 
 ### Requirement: Running subtasks stay within the concurrency
 
-At most `concurrency` subtasks SHALL run at once. Free places SHALL go to the subtasks that can start, in ordinal order.
+At most the plan's concurrency of subtasks SHALL run at once. Free places SHALL go to the subtasks that can start, in ordinal order.
 
-#### Scenario: More subtasks can start than fit
+#### Scenario: More subtasks can start than there are free places
 
-- **WHEN** there are fewer free places than startable subtasks
-- **THEN** the ones with the lowest ordinals start
+- **WHEN** more subtasks can start than the concurrency leaves room for
+- **THEN** the ones with the lowest ordinals start, and the others wait
 
 ### Requirement: A subtask's result comes from its lead's task
 
-A started subtask SHALL be merged when its lead's task is done, with or without a merged pull request, and failed when that task was closed. Until then it SHALL be running. A lead that cannot start SHALL make its subtask failed. Results SHALL be saved.
+A started subtask SHALL be merged when its lead's task is done, with or without a merged pull request, and failed when that task was closed. Until then it SHALL be running. A subtask whose lead cannot start SHALL be failed.
 
-#### Scenario: The lead is still at work
+#### Scenario: The lead's task is completed without a merge
 
-- **WHEN** the lead's task is not at done
-- **THEN** the subtask is running
+- **WHEN** a lead's task ends with the outcome completed
+- **THEN** its subtask is merged, and the subtasks that wait on it can start
 
-#### Scenario: The task is done
+#### Scenario: The lead's task is closed
 
-- **WHEN** it is done with no outcome or the outcome completed
+- **WHEN** a lead's task ends with the outcome closed
+- **THEN** its subtask is failed
+
+### Requirement: A saved subtask result is final, except a failed one
+
+pi-gui SHALL save each result. A saved merged or skipped result SHALL never change. A saved failed result SHALL become merged when the lead's task is later done and not closed.
+
+#### Scenario: A failed subtask's lead finishes after all
+
+- **WHEN** a subtask is saved as failed and its lead's task then ends without being closed
 - **THEN** the subtask is merged
 
-#### Scenario: The task is closed
+#### Scenario: The lead's task changes after the merge
 
-- **WHEN** it is done with the outcome closed
-- **THEN** the subtask is failed
-
-### Requirement: A saved result stays
-
-A saved merged or skipped result SHALL never change. A saved failed one SHALL become merged when its lead's task is done and not closed, and otherwise stay failed.
-
-#### Scenario: A merged or skipped subtask's task changes
-
-- **WHEN** its lead's task state is gone or changes
-- **THEN** the result is the same
-
-#### Scenario: A failed subtask is completed later
-
-- **WHEN** its lead's task is then done and not closed
-- **THEN** it is merged and the subtasks that wait on it can start
+- **WHEN** a subtask is saved as merged or skipped and its lead's task state then changes or is gone
+- **THEN** the saved result stays
 
 ### Requirement: Each started subtask runs as a normal task lead
 
-The runner SHALL start each subtask as a thread with no parent thread in a new worktree of the project, branched from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name the subtask's backlog ID. A subtask SHALL never get a second lead, also across restarts. The runner SHALL run at app start, after a plan approval and every 60 seconds. Each lead SHALL nest under its workflow thread in the sidebar.
+The runner SHALL start each subtask not already done in the backlog as a parentless thread in a new project worktree, branched from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name the subtask's backlog ID. A subtask SHALL never get a second lead, also across restarts. The runner SHALL run at app start, after a plan approval and every 60 seconds. In the sidebar each lead SHALL nest under its workflow thread.
 
 #### Scenario: Leads start in their own worktrees and nest under the workflow
 
@@ -158,7 +153,7 @@ A row SHALL read "Needs you" while its lead has an open card for the user: any o
 
 ### Requirement: A waiting row names its blockers
 
-"Waiting on <IDs>" SHALL name only direct unsettled blockers that the step header does not name, and read "Waiting" when none remain. A subtask not started whose dependencies failed SHALL read "Blocked: <IDs> ended without a merge". No subtask SHALL read as blocked by or waiting on a skipped one.
+"Waiting on <IDs>" SHALL name only direct unsettled blockers that the step header does not name and that no other unsettled blocker of the row waits on, an unknown one by its ID, and read "Waiting" when none remain. A subtask not started whose dependencies failed SHALL read "Blocked: <IDs> ended without a merge". No subtask SHALL read as blocked by or waiting on a skipped one.
 
 #### Scenario: The header names the blocker
 
@@ -217,7 +212,7 @@ A stored graph with an unknown blocker or a cycle SHALL be grouped without an er
 
 ### Requirement: A step header shows its progress
 
-Each step header SHALL be a button with `aria-expanded`, the milestone name (else "Step <N>"), "<K> of <M> done", a progress bar of those numbers, and "after <IDs>" for blockers shared by 2 or more waiting rows. The hint SHALL stay visible in a narrow board.
+Each step header SHALL be a button with `aria-expanded`, the milestone name (else "Step <N>"), "<K> of <M> done", a progress bar of those numbers, and "after <IDs>" for blockers shared by 2 or more waiting rows. In a narrow board the hint SHALL stay visible and SHALL NOT cover the rows.
 
 #### Scenario: Two waiting rows share a blocker
 
@@ -226,7 +221,7 @@ Each step header SHALL be a button with `aria-expanded`, the milestone name (els
 
 ### Requirement: Step markers and lines show completion
 
-A step SHALL be complete when each of its subtasks is settled. Its marker SHALL show the step number, or a check when complete, and a complete step SHALL start collapsed. A line SHALL join each step marker to the next, marked complete with its step.
+A step SHALL be complete when each of its subtasks is settled. Its marker SHALL show the step number, or a check when complete, and a complete step SHALL start collapsed. An open step SHALL collapse when it becomes complete. A line SHALL join each step marker to the next, marked complete with its step.
 
 #### Scenario: A step is complete
 
@@ -287,19 +282,12 @@ When the runner saves a subtask as failed, or as merged because its lead ended w
 
 - **WHEN** a subtask fails because its lead closed its task, could not start or was cut off by a restart
 - **THEN** the workflow thread gets one message with the reason, which says to ask the user, or to decide when the thread decides its plan changes
-
-### Requirement: A workflow message says where it came from
-
-Each message of the runner SHALL be sent as from the epic workflow of the parent task. One about a subtask SHALL name it, and its lead thread when there is one. The first message to a lead SHALL name the workflow thread as the thread behind it, and no subtask.
-
-#### Scenario: A message about a subtask with no lead
-
-- **WHEN** the workflow thread gets it
-- **THEN** it names the subtask and no thread
+- **AND** the message is sent as from the epic workflow of the parent task, names the subtask, and names its lead thread as the thread behind it only when there is one
+- **AND** the first message to a lead is sent as from the same epic workflow, names the workflow thread as the thread behind it, and names no subtask
 
 ### Requirement: The runner does not wait for a lead's first run
 
-The runner SHALL put each message to a lead or the workflow thread on that thread's queue as a thread message, also when it is idle, and wait only until it is queued, never for a run; an idle thread starts it.
+The runner SHALL put each message to a lead or the workflow thread on that thread's queue as a steer thread message, also when it is idle, and wait only until it is queued, never for a run; an idle thread starts it.
 
 #### Scenario: A message to an idle thread
 
@@ -340,12 +328,17 @@ pi-gui SHALL offer the tool `update_epic_plan`. It SHALL change the calling thre
 
 ### Requirement: The user approves a plan change unless the thread decides
 
-Unless the thread decides its plan changes, the user SHALL confirm one card, "Change the <ID> workflow?", before anything changes.
+Unless the thread decides its plan changes, the user SHALL confirm one card, "Change the <ID> workflow?", before anything changes. The reply SHALL say that the user approved the change, or did not approve it.
 
-#### Scenario: The user decides
+#### Scenario: The user approves
 
-- **WHEN** a valid change is proposed
-- **THEN** the card shows, and the change is saved only after the confirm
+- **WHEN** the user confirms the card of a valid change
+- **THEN** the change is saved and the reply says the user approved it
+
+#### Scenario: The user declines
+
+- **WHEN** the user declines the card
+- **THEN** the reply says the user did not approve
 
 ### Requirement: The plan change card lists the change
 
@@ -358,7 +351,7 @@ The card SHALL list what counts as done, is dropped, added and skipped, the depe
 
 ### Requirement: A plan change that cannot be saved changes nothing
 
-A refused change, a declined one, or one where a subtask's status changed after the tool read the plan and before the save SHALL change nothing. A refusal SHALL name the subtask, where there is one, and the problem, and show no card.
+A refused change, a declined one, or one where the workflow's subtasks or a status changed after the tool read the plan and before the save SHALL change nothing. A refusal SHALL name the subtask, where there is one, and the problem, and show no card.
 
 #### Scenario: The change is refused
 
@@ -377,7 +370,7 @@ Merged and running subtasks SHALL keep their state.
 #### Scenario: A change is saved
 
 - **WHEN** other subtasks change
-- **THEN** merged and running ones are as before
+- **THEN** merged and running ones keep their status and their lead
 
 ### Requirement: Only a failed subtask counts as done
 
@@ -405,6 +398,11 @@ Merged and running subtasks SHALL keep their state.
 
 - **WHEN** a valid list is saved
 - **THEN** each subtask not started waits on exactly what the list says
+
+#### Scenario: A subtask is added without edges
+
+- **WHEN** a change has `add` and no `edges`
+- **THEN** the added subtask waits on nothing, and every other subtask keeps its dependencies
 
 ### Requirement: A lead's question goes to the workflow thread
 
@@ -485,8 +483,8 @@ The section SHALL say: decisions go to `ask_user`; all cards, the merge card inc
 
 #### Scenario: A lead reads the section
 
-- **WHEN** its run starts
-- **THEN** it learns these points
+- **WHEN** the section is built
+- **THEN** it says these points
 
 ### Requirement: A workflow lead's answer says who answered
 
@@ -543,14 +541,14 @@ The runner SHALL start an added subtask like any other subtask.
 - **WHEN** the runner runs
 - **THEN** it gets a lead
 
-### Requirement: The instructions say how a new subtask joins
+### Requirement: The plan change tool says it can add a later subtask
 
-The tool's description and the workflow agent's instructions SHALL say that a subtask filed under the parent joins the running workflow only when the user agrees and the thread adds it with `update_epic_plan`.
+The description of `update_epic_plan` SHALL say that it adds subtasks filed under the parent after the plan was approved.
 
-#### Scenario: A workflow thread reads them
+#### Scenario: A subtask is filed after the approval
 
-- **WHEN** a run starts
-- **THEN** it learns how a new subtask joins
+- **WHEN** an agent reads the tool's description
+- **THEN** the description says the tool can add that subtask
 
 ### Requirement: The plan names each step as a milestone
 
@@ -685,28 +683,28 @@ The result of `propose_epic_plan` SHALL carry `details.workflowApproved` set to 
 - **WHEN** the plan is declined, invalid, or another call stored a workflow first
 - **THEN** the result has no `workflowApproved`
 
-### Requirement: Threads under a task or a workflow are read-only
+### Requirement: A read-only thread names the thread the user chats with
 
-A thread whose top thread is the lead of a workflow subtask, of any status, SHALL be read-only, and the user SHALL chat with the workflow thread instead. Else a task thread other than its lead SHALL be read-only, with the task lead to chat with. Other threads SHALL NOT be read-only.
+Every thread of a workflow subtask SHALL be read-only and name the workflow thread, whatever the subtask's status. In a task outside a workflow, every thread except the task lead SHALL be read-only and name the task lead. No other thread SHALL be read-only by this rule.
 
-#### Scenario: A subtask lead and the threads under it
+#### Scenario: A thread of a workflow subtask
 
-- **WHEN** the user opens the lead, a worker, a helper or a helper's helper, also after the subtask merged
-- **THEN** it is read-only toward the workflow thread
+- **WHEN** the user opens a subtask lead, or a worker or helper at any depth under it, also after the subtask ended
+- **THEN** the thread is read-only and names the workflow thread
 
 #### Scenario: A worker of a task outside a workflow
 
-- **WHEN** the user opens it
-- **THEN** it is read-only toward its lead
+- **WHEN** the user opens a worker or helper of a task that is in no workflow
+- **THEN** the thread is read-only and names the task lead
 
-#### Scenario: The user's own threads
+#### Scenario: A thread that leads, or is in no task
 
-- **WHEN** the user opens a workflow thread, a task lead outside a workflow, or a plain thread or its child
-- **THEN** it is not read-only
+- **WHEN** the user opens a workflow thread, a task lead outside a workflow, or a thread or child thread that is in no task
+- **THEN** the thread is not read-only by this rule
 
 ### Requirement: Workflow subtasks are read-only
 
-A selected read-only thread of a workflow SHALL show, in place of the message box, the notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.", the disabled model chip, the context meter and a "Chat with Workflow" button that selects the workflow thread. It SHALL have no "Chat with Lead" button and no control that could send or unlock.
+A selected read-only thread of a workflow SHALL show, in place of the message box, the notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.", the disabled model chip, the context meter and a "Chat with Workflow" button that selects the workflow thread. Only that button and the context meter SHALL be enabled. It SHALL have no "Chat with Lead" or "Stop run" button and no control that could send or unlock.
 
 #### Scenario: The user opens a worker of a subtask
 
@@ -819,19 +817,24 @@ A thread that decides its plan changes SHALL pass `lead_decisions.design` with w
 - **WHEN** the call is complete and valid
 - **THEN** no card shows and the transcript has one decision entry
 
-#### Scenario: A change is refused or out of date
+#### Scenario: A change is refused
 
-- **WHEN** it cannot be saved
-- **THEN** no entry is posted, and a stale one says to decide again
+- **WHEN** the change is not allowed
+- **THEN** the reply says why, and no entry is posted
+
+#### Scenario: A change is out of date
+
+- **WHEN** a subtask's status changed after the tool read the plan and before the save
+- **THEN** no entry is posted, and the reply says that nothing was changed and to decide again
 
 ### Requirement: A decision needs why, cost and impact
 
-A missing or empty field of `lead_decisions.design` SHALL be refused with nothing changed, and the reply SHALL name the missing fields.
+A missing or empty field of `lead_decisions.design` SHALL be refused with nothing changed, and the reply SHALL name `lead_decisions.design` and the missing fields.
 
 #### Scenario: The cost is blank
 
 - **WHEN** the call is made
-- **THEN** it is refused and names "cost"
+- **THEN** it is refused, and the reply names `lead_decisions.design` and "cost"
 
 ### Requirement: The workflow agent's instructions say who decides plan changes
 
@@ -854,7 +857,7 @@ When the thread decides its plan changes, the workflow agent's instructions SHAL
 #### Scenario: A waiting or failed subtask is skipped
 
 - **WHEN** the change is approved
-- **THEN** it is skipped, and the subtasks that wait on it can start
+- **THEN** it is skipped, every other subtask is unchanged, and the subtasks that wait on it keep that dependency and can start
 
 #### Scenario: A skip is not allowed
 
@@ -890,7 +893,7 @@ The message about a failed subtask and the workflow agent's instructions SHALL n
 
 ### Requirement: A card shown again after a launch is sent and recorded once
 
-A card of a lead, a worker or a helper shown again after a launch SHALL be sent to its entry point's agent only once every open card is shown again, and only when the entry point shows no card of its own about it. `answer_subtask_question` SHALL answer it as before.
+A card of a lead, a worker or a helper shown again after a launch SHALL be sent to its entry point's agent only once every open card is shown again, and only when the entry point shows no card of its own about it. `answer_subtask_question` SHALL answer it by the question id of that message, under the same rules as any other card.
 
 #### Scenario: The entry point had its own card about it
 
@@ -904,12 +907,13 @@ A card of a lead, a worker or a helper shown again after a launch SHALL be sent 
 
 ### Requirement: The agent's own card keeps its link after a launch
 
-A card the agent wrote for the user, shown again, SHALL keep the card it is about, the answer of each option and its decision type. It SHALL NOT be closed as stale, and its pick SHALL go on with no message to the agent.
+A card the agent wrote for the user, shown again, SHALL keep its question, its options, the reply in text, its decision type, the card it is about and the answer of each option. It SHALL NOT be closed as stale, and its pick SHALL go on with no message to the agent.
 
 #### Scenario: The user picks on a restored card
 
-- **WHEN** the pick is made
-- **THEN** the card it is about gets that answer and no run starts for the asking card
+- **WHEN** the user picks an option on the agent's card after a launch
+- **THEN** the card it is about gets that option's answer
+- **AND** the agent's question record shows the picked label, and its thread has no open question, no queued message and no new run
 
 ### Requirement: Every choice and confirmation of a lead goes to the workflow lead
 
@@ -1016,28 +1020,28 @@ For types it decides, the section SHALL say to pick the narrower option that can
 
 The section SHALL say to use `put_subtask_question_to_user`, in its own words and not as a copy, checked against the epic, with what each option gives and costs, one recommended option first with its label ending in "(recommended)", and the answer each option sends. When the work asked about is not needed for the epic's goal, the card SHALL recommend that answer.
 
-#### Scenario: The agent puts a card
+#### Scenario: The section is built
 
-- **WHEN** it follows the section
-- **THEN** the card has these
+- **WHEN** the section is built
+- **THEN** it says how the card is written, and what to recommend when the work is not needed
 
 ### Requirement: The workflow agent is told how to talk with the user
 
 The section SHALL say that the card stays open and pi-gui passes the pick on, that a reply in text is answered first and then passed on, and that a question is never put in reply text. For its own questions about the epic or its plan it SHALL use `ask_user`, which takes its own decision with no card when "Other questions" is "Lead decides".
 
-#### Scenario: The agent has its own question
+#### Scenario: "Other questions" is "Lead decides"
 
-- **WHEN** it follows the section
-- **THEN** it uses `ask_user`
+- **WHEN** the section is built
+- **THEN** it says that `ask_user` takes the agent's own decision and shows no card
 
 ### Requirement: The workflow agent is told to keep the scope small
 
 The section SHALL say: the smallest change that solves the subtask's problem, the subtask's acceptance criteria as a proposal, and one small mergeable pull request per subtask.
 
-#### Scenario: A lead proposes more
+#### Scenario: The section is built
 
-- **WHEN** the agent reads the section
-- **THEN** it holds the lead to that scope
+- **WHEN** the section is built
+- **THEN** it says these three points
 
 ### Requirement: A subtask lead asks the workflow thread before it merges
 
@@ -1093,9 +1097,9 @@ An answer SHALL count as the user's only when the user picked it on the agent's 
 
 An answer that is not one of the card's options SHALL approve nothing, and SHALL reach the lead as a message that says the merge is not approved and starts its turn.
 
-#### Scenario: The answer is "Wait for TASK-1.3 first."
+#### Scenario: The answer asks to wait
 
-- **WHEN** it arrives
+- **WHEN** the answer is free text that asks the lead to wait
 - **THEN** the task does not join the queue and the lead reads those words
 
 ### Requirement: The workflow thread is told when no subtask is left to run
@@ -1109,7 +1113,7 @@ pi-gui SHALL send the workflow thread one message when no subtask of its workflo
 
 ### Requirement: The message names subtasks that ended without a merge
 
-When subtasks ended without a merge, the message SHALL give their count and IDs and tell the thread to find out whether their work is still wanted, to ask the user about one the user put off and did not drop, and to skip one only when its work is not wanted.
+When subtasks ended without a merge, the message SHALL give their count and IDs, say that they are still open in the plan, and tell the thread to find out whether their work is still wanted, to ask the user about one the user put off and did not drop, and to skip one with `update_epic_plan` only when its work is not wanted.
 
 #### Scenario: One subtask failed
 
@@ -1141,7 +1145,7 @@ The message SHALL be sent once for the plan as it is, also across a restart, and
 
 ### Requirement: Some workflows get no such message
 
-An archived workflow thread, a thread whose own task is at stage done, and a workflow with no subtask SHALL get no message. An archived thread's workflow SHALL NOT be marked as told; an ended thread's SHALL.
+An archived workflow thread, a thread whose own task is at stage done, and a workflow with no subtask SHALL get no message. The workflow of an archived thread, and one with no subtask, SHALL NOT be marked as told; an ended thread's SHALL.
 
 #### Scenario: The thread is archived or done
 
@@ -1163,22 +1167,22 @@ The part SHALL say to bring the backlog up to date and call `set_stage` with sta
 
 #### Scenario: The goal is met
 
-- **WHEN** the agent follows the part
-- **THEN** it ends the thread with that call
+- **WHEN** the part is built
+- **THEN** it says to end the thread with that call
 
 #### Scenario: The goal is not met
 
-- **WHEN** no subtask is left
-- **THEN** the thread stays open
+- **WHEN** the part is built
+- **THEN** it says to leave the thread open and to say what is missing
 
 ### Requirement: Unfinished subtasks are settled before the epic ends
 
-The part SHALL say to first skip each waiting subtask and have each running lead end its task. For a subtask that ended without a merge, the agent SHALL find out whether its work is still wanted, ask the user when they put it off and did not drop it, and skip it only when it is not wanted.
+The part SHALL say that an unfinished subtask makes the stage call untrue: first skip each waiting subtask with `update_epic_plan` and have each running lead end its task. For a subtask that ended without a merge, the agent SHALL find out whether its work is still wanted, ask the user when they put it off and did not drop it, and skip it only when it is not wanted.
 
 #### Scenario: The user closes the epic early
 
-- **WHEN** subtasks still wait or run
-- **THEN** they are skipped or ended first
+- **WHEN** the part is built
+- **THEN** it says to skip the waiting subtasks and end the running ones before the stage call
 
 ### Requirement: The agent is told what to do without a stage
 
@@ -1186,8 +1190,8 @@ The part SHALL say that when `set_stage` answers that the task lifecycle is not 
 
 #### Scenario: A thread outside the lifecycle
 
-- **WHEN** `set_stage` answers so
-- **THEN** the agent knows there is nothing to end
+- **WHEN** the part is built
+- **THEN** it says that such a thread has no stage to end
 
 ### Requirement: An epic's thread can end from discuss
 

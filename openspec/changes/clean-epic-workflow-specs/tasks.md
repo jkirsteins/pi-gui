@@ -859,15 +859,15 @@ Refuted, no change:
 
 ### R12. `epic-workflow`
 
-- [ ] R12.1 (F55) Example 1 is used as it is written in `design.md`. This takes out "Plain code, not an agent".
+- [x] R12.1 (F55) Example 1 is used as it is written in `design.md`. This takes out "Plain code, not an agent".
 
   Replace these four requirements with the four of the "After" text of example 1, in the same order: "A subtask starts when its dependencies are settled", "Running subtasks stay within the concurrency", "A subtask's result comes from its lead's task", "A saved result stays".
 
-- [ ] R12.2 (F35) Example 3 is used as it is written in `design.md`.
+- [x] R12.2 (F35) Example 3 is used as it is written in `design.md`.
 
   Replace the requirement "Threads under a task or a workflow are read-only" with the "After" text of example 3.
 
-- [ ] R12.3 (F26) Protected requirement: change only the body. Keep its name and scenarios.
+- [x] R12.3 (F26) Protected requirement: change only the body. Keep its name and scenarios.
 
   In "Each started subtask runs as a normal task lead", replace:
 
@@ -893,7 +893,7 @@ Refuted, no change:
   In the sidebar each lead SHALL nest under its workflow thread.
   ````
 
-- [ ] R12.4 (F27) A waiting row names the nearest blockers.
+- [x] R12.4 (F27) A waiting row names the nearest blockers.
 
   In "A waiting row names its blockers", replace:
 
@@ -907,7 +907,7 @@ Refuted, no change:
   SHALL name only direct unsettled blockers that the step header does not name and that no other unsettled blocker of the row waits on, an unknown one by its ID,
   ````
 
-- [ ] R12.5 (F28) The hint does not cover the rows.
+- [x] R12.5 (F28) The hint does not cover the rows.
 
   In "A step header shows its progress", replace:
 
@@ -921,7 +921,7 @@ Refuted, no change:
   In a narrow board the hint SHALL stay visible and SHALL NOT cover the rows.
   ````
 
-- [ ] R12.6 (F29) An open step collapses when it completes.
+- [x] R12.6 (F29) An open step collapses when it completes.
 
   In "Step markers and lines show completion", replace:
 
@@ -935,7 +935,7 @@ Refuted, no change:
   and a complete step SHALL start collapsed. An open step SHALL collapse when it becomes complete.
   ````
 
-- [ ] R12.7 (F30) Protected requirement: the sender rules go back into it, as more results of its one scenario. Add no scenario. Delete the requirement that took them.
+- [x] R12.7 (F30) Protected requirement: the sender rules go back into it, as more results of its one scenario. Add no scenario. Delete the requirement that took them.
 
   In "The workflow thread is told when a subtask ends without a merge", replace:
 
@@ -953,7 +953,7 @@ Refuted, no change:
 
   Delete the requirement "A workflow message says where it came from".
 
-- [ ] R12.8 (F31) Messages are steers: a running thread gets them before its run ends.
+- [x] R12.8 (F31) Messages are steers: a running thread gets them before its run ends.
 
   In "The runner does not wait for a lead's first run", replace:
 
@@ -967,7 +967,7 @@ Refuted, no change:
   on that thread's queue as a steer thread message,
   ````
 
-- [ ] R12.9 (F32) The tool's reply says what the user decided.
+- [x] R12.9 (F32) The tool's reply says what the user decided.
 
   Replace the requirement "The user approves a plan change unless the thread decides" with:
 
@@ -987,7 +987,7 @@ Refuted, no change:
   - **THEN** the reply says the user did not approve
   ````
 
-- [ ] R12.10 (F33) A change without `edges` keeps the dependencies.
+- [x] R12.10 (F33) A change without `edges` keeps the dependencies.
 
   In "Edges change only for subtasks not started", replace:
 
@@ -1006,7 +1006,7 @@ Refuted, no change:
   - **THEN** the added subtask waits on nothing, and every other subtask keeps its dependencies
   ````
 
-- [ ] R12.11 (F34) The instructions are in "The workflow agent's instructions say who decides plan changes". This requirement keeps only the tool's description.
+- [x] R12.11 (F34) The instructions are in "The workflow agent's instructions say who decides plan changes". This requirement keeps only the tool's description.
 
   Replace the requirement "The instructions say how a new subtask joins" with:
 
@@ -1021,7 +1021,7 @@ Refuted, no change:
   - **THEN** the description says the tool can add that subtask
   ````
 
-- [ ] R12.12 (F36) No Stop, and only two controls work.
+- [x] R12.12 (F36) No Stop, and only two controls work.
 
   In "Workflow subtasks are read-only", replace:
 
@@ -1035,7 +1035,7 @@ Refuted, no change:
   Only that button and the context meter SHALL be enabled. It SHALL have no "Chat with Lead" or "Stop run" button and no control that could send or unlock.
   ````
 
-- [ ] R12.13 (F37) A skip changes nothing else.
+- [x] R12.13 (F37) A skip changes nothing else.
 
   In "The workflow thread skips a subtask as a plan change", replace:
 
@@ -1049,7 +1049,7 @@ Refuted, no change:
   it is skipped, every other subtask is unchanged, and the subtasks that wait on it keep that dependency and can start
   ````
 
-- [ ] R12.14 (F38) Test data leaves the scenario.
+- [x] R12.14 (F38) Test data leaves the scenario.
 
   In "Other text on the merge card approves nothing", replace:
 
@@ -1075,7 +1075,7 @@ Refuted, no change:
   **WHEN** the answer is free text that asks the lead to wait
   ````
 
-- [ ] R12.15 (F39) A workflow with no subtask is not marked.
+- [x] R12.15 (F39) A workflow with no subtask is not marked.
 
   In "Some workflows get no such message", replace:
 
@@ -1089,7 +1089,7 @@ Refuted, no change:
   The workflow of an archived thread, and one with no subtask, SHALL NOT be marked as told; an ended thread's SHALL.
   ````
 
-- [ ] R12.16 (F40) The message and the instructions name the tool, and why unfinished subtasks matter.
+- [x] R12.16 (F40) The message and the instructions name the tool, and why unfinished subtasks matter.
 
   In "The message names subtasks that ended without a merge", replace:
 
@@ -1127,7 +1127,7 @@ Refuted, no change:
   The part SHALL say that an unfinished subtask makes the stage call untrue: first skip each waiting subtask with `update_epic_plan` and have
   ````
 
-- [ ] R12.17 (F47) What a restored card shows and what a pick leaves behind.
+- [x] R12.17 (F47) What a restored card shows and what a pick leaves behind.
 
   Replace the requirement "The agent's own card keeps its link after a launch" with:
 
@@ -1143,7 +1143,7 @@ Refuted, no change:
   - **AND** the agent's question record shows the picked label, and its thread has no open question, no queued message and no new run
   ````
 
-- [ ] R12.18 (F51) Say how the answer finds the card.
+- [x] R12.18 (F51) Say how the answer finds the card.
 
   In "A card shown again after a launch is sent and recorded once", replace:
 
@@ -1157,7 +1157,7 @@ Refuted, no change:
   `answer_subtask_question` SHALL answer it by the question id of that message, under the same rules as any other card.
   ````
 
-- [ ] R12.19 (F48) Refused and out of date are two cases.
+- [x] R12.19 (F48) Refused and out of date are two cases.
 
   In "A plan change the workflow lead decides shows no card and posts a decision entry", replace:
 
@@ -1182,7 +1182,7 @@ Refuted, no change:
   - **THEN** no entry is posted, and the reply says that nothing was changed and to decide again
   ````
 
-- [ ] R12.20 (F50) The refusal names the parameter too.
+- [x] R12.20 (F50) The refusal names the parameter too.
 
   In "A decision needs why, cost and impact", replace:
 
@@ -1208,7 +1208,7 @@ Refuted, no change:
   it is refused, and the reply names `lead_decisions.design` and "cost"
   ````
 
-- [ ] R12.21 (F49) A scenario about instructions says what the instructions say, not what the agent does.
+- [x] R12.21 (F49) A scenario about instructions says what the instructions say, not what the agent does.
 
   In "The workflow agent is told how to put a card to the user", replace:
 
@@ -1334,7 +1334,7 @@ Refuted, no change:
   - **THEN** it says these points
   ````
 
-- [ ] R12.22 (next to F37) A subtask that was added or removed meanwhile also makes a change out of date.
+- [x] R12.22 (next to F37) A subtask that was added or removed meanwhile also makes a change out of date.
 
   In "A plan change that cannot be saved changes nothing", replace:
 
@@ -1348,7 +1348,7 @@ Refuted, no change:
   or one where the workflow's subtasks or a status changed after
   ````
 
-- [ ] R12.23 (next to F51) "As before" says nothing.
+- [x] R12.23 (next to F51) "As before" says nothing.
 
   In "A plan change keeps merged and running subtasks", replace:
 
