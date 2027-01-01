@@ -142,7 +142,7 @@ The Lead decisions settings page and the thread's Decisions control SHALL show, 
   - `understanding`: "What you want: the lead's questions before a design, and whether its summary matches."
   - `design`: "Approving a design before the build, and changes to a running workflow's plan."
   - `amendment`: "Changes to an approved design during review."
-  - `worker_model`: "Moving a worker, such as the implementer or the reviewer, to another model."
+  - `worker_model`: "Moving a worker, such as the reviewer, to another model, or starting a helper on a chosen model or effort."
   - `waive_checks`: "Running no more tests on this computer for a task. GitHub CI still runs them."
   - `merge`: "Approving a task's pull request for the merge queue."
   - `done`: "Marking a task done, or ending it without a merge."

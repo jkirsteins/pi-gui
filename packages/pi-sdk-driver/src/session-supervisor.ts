@@ -1624,6 +1624,14 @@ export class SessionSupervisor {
         );
         session.agent.state.model = model;
         session.sessionManager.appendModelChange(model.provider, model.id);
+        // pi already fitted the effort to no model, which gives "off".
+        this.applySessionThinkingLevel(
+          session,
+          options?.initialThinkingLevel ??
+            session.settingsManager.getModelThinkingLevel(model.provider, model.id) ??
+            session.settingsManager.getDefaultThinkingLevel() ??
+            DEFAULT_SESSION_THINKING_LEVEL,
+        );
         forcePersistPiSession(session.sessionManager);
         record.config = sessionConfigOf(session.sessionManager);
       } catch (error) {
