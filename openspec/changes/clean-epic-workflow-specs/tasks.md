@@ -467,7 +467,7 @@ Refuted, no change:
 
 ### R8. `task-pull-requests`
 
-- [ ] R8.1 (F21) A new pull request with no known state makes the folder unknown.
+- [x] R8.1 (F21) A new pull request with no known state makes the folder unknown.
 
   Replace the requirement "A failed refresh keeps the last known list" with:
 
@@ -487,7 +487,7 @@ Refuted, no change:
   - **THEN** the folder reports unknown
   ````
 
-- [ ] R8.2 (F22) The first run end refreshes at once when the last refresh is old enough.
+- [x] R8.2 (F22) The first run end refreshes at once when the last refresh is old enough.
 
   Replace the requirement "Refreshes by run ends are at most once a minute" with:
 

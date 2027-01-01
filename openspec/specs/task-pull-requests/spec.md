@@ -40,12 +40,17 @@ For a tracked folder the app SHALL report its pull request list only after a loo
 
 ### Requirement: A failed refresh keeps the last known list
 
-A refresh that fails SHALL keep the list the folder reported before.
+A refresh that fails SHALL keep the list the folder reported before, while the state of every pull request of the folder is known. A created pull request whose state was never read SHALL make the folder unknown.
 
 #### Scenario: gh fails later
 
 - **WHEN** a folder reports a pull request and the next refresh fails
 - **THEN** it still reports that pull request
+
+#### Scenario: A new pull request cannot be looked up
+
+- **WHEN** a folder reports an empty list, a created URL is recorded, and its lookup fails
+- **THEN** the folder reports unknown
 
 ### Requirement: Every pull request of a task is listed with its own state
 
@@ -100,12 +105,17 @@ The app SHALL refresh a looked-up folder when it first sees the folder after lau
 
 ### Requirement: Refreshes by run ends are at most once a minute
 
-A folder SHALL be refreshed at most once a minute by run ends; a run end inside that minute SHALL cause one refresh when the minute is over.
+A run end SHALL refresh its folder at once, unless the folder's last refresh started less than a minute ago. Then all run ends until that minute is over SHALL cause one refresh, when it is over.
 
-#### Scenario: Several runs end together
+#### Scenario: The last refresh is older than a minute
 
-- **WHEN** several runs of a folder end within a minute
-- **THEN** they cause one refresh, after the minute
+- **WHEN** a run ends more than a minute after the folder's last refresh started
+- **THEN** the folder is refreshed at once
+
+#### Scenario: Several runs end soon after a refresh
+
+- **WHEN** several runs of a folder end less than a minute after its last refresh started
+- **THEN** they cause one refresh, when that minute is over
 
 ### Requirement: Lookups are bounded
 
