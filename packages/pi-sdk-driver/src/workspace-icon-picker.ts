@@ -1,5 +1,5 @@
 import type { ProviderApiKeyLookup } from "./billing-credentials.js";
-import type { WorkspaceRef } from "@pi-gui/session-driver";
+import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
 import { runSmallModelPrompt } from "./small-model-session.js";
 import {
   WORKSPACE_ICON_INSTRUCTION,
@@ -9,6 +9,7 @@ import {
 export interface PickWorkspaceIconOptions {
   readonly projectName: string;
   readonly candidates: readonly string[];
+  readonly model?: SessionModelSelection;
   readonly signal?: AbortSignal;
 }
 
@@ -39,6 +40,7 @@ export async function pickWorkspaceIcon(
         "</candidates>",
       ].join("\n"),
       skippedLabel: "Workspace icon pick",
+      ...(options.model ? { pick: options.model } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     },
     deps,

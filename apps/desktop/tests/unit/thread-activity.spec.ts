@@ -45,6 +45,7 @@ function harness() {
   let lastTickAt = 0;
   let intervalMs = 0;
   const running = new Set<string>();
+  const stopped = new Set<string>();
   const transcripts = new Map<string, TranscriptMessage[]>();
   const calls: Array<Deferred & { at: number; key: string }> = [];
   let changedCount = 0;
@@ -62,6 +63,7 @@ function harness() {
     isRunning: (key) => running.has(key),
     transcriptFor: (key) => transcripts.get(key) ?? [],
     titleFor: (key) => `Title ${key}`,
+    mayAsk: (key) => !stopped.has(key),
     summarize: (input) =>
       new Promise<string | null>((resolve, reject) => {
         calls.push({ input, resolve, reject, at: now, key: input.title.replace("Title ", "") });
@@ -75,6 +77,7 @@ function harness() {
   return {
     owner,
     running,
+    stopped,
     transcripts,
     calls,
     changed: () => changedCount,
@@ -297,4 +300,25 @@ test("the row shows the activity line only for a thread with one, and not in the
   expect(activityRows({ activity }, false)).toEqual([activity]);
   expect(activityRows({ activity }, true)).toEqual([]);
   expect(activityRows({}, false)).toEqual([]);
+});
+
+test("a thread stopped for its billing requests no summary", async () => {
+  const h = harness();
+  h.running.add("k");
+  h.owner.runStarted("k");
+  h.transcripts.set("k", [tool("Ran pnpm test", "running")]);
+  h.stopped.add("k");
+  h.running.delete("k");
+  h.owner.runEnded("k");
+  await settle();
+  expect(h.calls).toHaveLength(0);
+  expect(h.owner.activityFor("k")).toEqual({ text: "Ran pnpm test", source: "output" });
+
+  h.stopped.delete("k");
+  h.running.add("k");
+  h.owner.runStarted("k");
+  h.running.delete("k");
+  h.owner.runEnded("k");
+  await settle();
+  expect(h.calls).toHaveLength(1);
 });

@@ -1,3 +1,4 @@
+import type { SessionModelSelection } from "@pi-gui/session-driver";
 import type { ProviderApiKeyLookup } from "./billing-credentials.js";
 import { PROMPT_REFINE_INSTRUCTION, PROMPT_REFINE_SYSTEM_PROMPT } from "./prompt-refine-prompt.js";
 import { completeWithFallbackModel } from "./small-model-session.js";
@@ -13,13 +14,13 @@ export type PromptRefineResult =
       readonly prompt: string;
       readonly questions: readonly PromptRefineQuestion[];
     }
-  | { readonly ok: false; readonly reason: "no-model" | "failed" };
+  | { readonly ok: false; readonly reason: "no-model" | "failed"; readonly missing?: string };
 
 const MAX_QUESTIONS = 3;
 
-/** Sends only the draft and the guidance to the first cheap model with credentials. */
+/** Sends only the draft and the guidance to a cheap model, billed as `model` is. */
 export async function refinePrompt(
-  options: { readonly draft: string },
+  options: { readonly draft: string; readonly model?: SessionModelSelection },
   deps: { readonly agentDir: string; readonly providerApiKey?: ProviderApiKeyLookup },
 ): Promise<PromptRefineResult> {
   const completion = await completeWithFallbackModel(
@@ -33,11 +34,13 @@ export async function refinePrompt(
         "</user_message>",
       ].join("\n"),
       skippedLabel: "Prompt refine",
+      pick: options.model,
     },
     deps,
   );
   if (completion.status === "no-model") {
-    return { ok: false, reason: "no-model" };
+    const { missing } = completion;
+    return { ok: false, reason: "no-model", ...(missing ? { missing } : {}) };
   }
   if (completion.status === "failed") {
     return { ok: false, reason: "failed" };

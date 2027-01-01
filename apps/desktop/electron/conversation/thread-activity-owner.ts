@@ -12,6 +12,8 @@ export interface ThreadActivityDeps {
   readonly isRunning: (key: string) => boolean;
   readonly transcriptFor: (key: string) => readonly TranscriptMessage[];
   readonly titleFor: (key: string) => string;
+  /** False for a thread stopped for its billing: it sends nothing until the user acts. */
+  readonly mayAsk: (key: string) => boolean;
   readonly summarize: (input: { title: string; excerpt: string }) => Promise<string | null>;
   readonly changed: () => void;
   readonly warn: (message: string, error?: unknown) => void;
@@ -151,6 +153,9 @@ export class ThreadActivityOwner {
   }
 
   private requestSummary(key: string, entry: Entry): void {
+    if (!this.deps.mayAsk(key)) {
+      return;
+    }
     entry.requestSeq += 1;
     const seq = entry.requestSeq;
     entry.inFlight = true;
