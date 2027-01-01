@@ -463,9 +463,7 @@ export function ComposerPanel({
                           ? stopping
                           : questionAnswer
                             ? !hasSendInput
-                            : sendPending ||
-                              !hasSendInput ||
-                              modelOnboarding.requiresModelSelection)
+                            : !hasSendInput || modelOnboarding.requiresModelSelection)
                       }
                       onClick={(event) => {
                         // The second click of a double click on Send can land on the Stop button.

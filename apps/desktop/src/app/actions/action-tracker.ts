@@ -33,6 +33,8 @@ export interface ActionTracker {
     label: string,
     options?: {
       readonly replacePending?: boolean;
+      /** Starts beside a pending ticket: the newest one shows as pending, and a failure of any shows. */
+      readonly beside?: boolean;
       readonly origin?: string;
       /** The result shows at the click, so the indicator never becomes visible. */
       readonly quiet?: boolean;
@@ -71,6 +73,8 @@ export function createActionTracker(
   const statuses = new Map<string, ActionStatus>();
   const tickets = new Map<string, { id: number; timer: unknown }>();
   const released = new Set<number>();
+  /** Failures that came while a newer ticket was pending; they show once it ends. */
+  const late = new Map<string, string>();
   const listeners = new Set<() => void>();
   let nextId = 1;
 
@@ -84,7 +88,8 @@ export function createActionTracker(
     begin(key, label, beginOptions) {
       const pending = tickets.get(key);
       if (pending) {
-        if (!beginOptions?.replacePending) {
+        if (beginOptions?.beside) released.add(pending.id);
+        else if (!beginOptions?.replacePending) {
           return null;
         }
         timers.clear(pending.timer);
@@ -122,7 +127,10 @@ export function createActionTracker(
     },
     settle(ticket, result) {
       if (released.delete(ticket.id)) {
-        if (!result.ok && !tickets.has(ticket.key)) {
+        if (result.ok) return;
+        if (tickets.has(ticket.key)) {
+          late.set(ticket.key, describeActionError(result.error));
+        } else {
           statuses.set(ticket.key, {
             phase: "failed",
             key: ticket.key,
@@ -140,7 +148,11 @@ export function createActionTracker(
       tickets.delete(ticket.key);
       const pendingStatus = statuses.get(ticket.key);
       const origin = pendingStatus?.phase === "pending" ? pendingStatus.origin : undefined;
-      if (result.ok) {
+      const lateError = late.get(ticket.key);
+      late.delete(ticket.key);
+      if (result.ok && lateError !== undefined) {
+        statuses.set(ticket.key, { phase: "failed", key: ticket.key, error: lateError });
+      } else if (result.ok) {
         statuses.delete(ticket.key);
       } else {
         statuses.set(ticket.key, {

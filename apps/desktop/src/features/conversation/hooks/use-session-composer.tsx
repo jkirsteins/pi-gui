@@ -266,6 +266,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     void runStateAction({
       key: composerSendKey(thread.workspaceId, thread.sessionId),
       label: "Sending...",
+      beside: true,
       run: (release) => {
         const begin = send.begin();
         renderAgain();
@@ -372,10 +373,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       return;
     }
 
-    const key = composerSendKey(sessionTarget.workspaceId, sessionTarget.sessionId);
-    // A pending send blocks every other submit on this thread, local commands too. Stop has its own key.
-    if (isActionPending(key)) return;
-
     if (!hasComposerInput) {
       return;
     }
@@ -405,6 +402,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     const sendAttachments = composerAttachments;
     let sentAnnotations: ReturnType<TranscriptAnnotations["take"]> | null = null;
     runSend(api, sessionTarget, {
+      attachmentIds: isShellCommand ? [] : sendAttachments.map((attachment) => attachment.id),
       annotations: () => sentAnnotations,
       begin: () => {
         // A slash command or a shell command keeps the annotations for the next message rather
@@ -673,24 +671,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (handleMentionKeyDown(event)) {
-      return;
-    }
-
-    // A pending send makes Enter do nothing, also in the slash menu, so the text stays and no
-    // command runs. The mention menu above only edits the text; an empty composer's Enter is Stop.
-    const sessionTarget = target();
-    if (
-      !openQuestion &&
-      sessionTarget &&
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing &&
-      (composerDraft.trim().length > 0 ||
-        composerAttachments.length > 0 ||
-        annotations.list.length > 0) &&
-      isActionPending(composerSendKey(sessionTarget.workspaceId, sessionTarget.sessionId))
-    ) {
-      event.preventDefault();
       return;
     }
 

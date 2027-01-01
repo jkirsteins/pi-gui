@@ -69,7 +69,11 @@ const alertUnder = (row: Locator): Locator =>
  * ("hang"). Or the test calls `__failPendingTestSend()` in main, which ends it with an error, so
  * the send fails after the thread already showed as running ("fail").
  */
-async function installControlledDriver(harness: DesktopHarness, window: Page): Promise<void> {
+async function installControlledDriver(
+  harness: DesktopHarness,
+  window: Page,
+  options: { readonly holdTurn?: boolean } = {},
+): Promise<void> {
   const state = await getDesktopState(window);
   const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
   if (!workspace) throw new Error("Expected a selected workspace");
@@ -119,11 +123,28 @@ async function installControlledDriver(harness: DesktopHarness, window: Page): P
           },
         });
       let endSend: ((error?: Error) => void) | undefined;
-      patches.sendUserMessage = async function ([ref]: [SessionRef]) {
+      const calls = { sends: [] as unknown[], queues: [] as unknown[] };
+      (globalThis as { __testDriverCalls?: typeof calls }).__testDriverCalls = calls;
+      patches.sendUserMessage = async function ([ref, message, sendOptions]: [
+        SessionRef,
+        { readonly text: string; readonly attachments?: readonly { readonly name?: string }[] },
+        { readonly onAccepted?: () => void } | undefined,
+      ]) {
         const ended = new Promise<void>((resolveSend, rejectSend) => {
           endSend = (error) => (error ? rejectSend(error) : resolveSend());
         });
+        calls.sends.push({
+          sessionId: ref.sessionId,
+          text: message.text,
+          attachments: (message.attachments ?? []).map((attachment) => attachment.name),
+        });
+        if (input.holdTurn) {
+          await new Promise<void>(
+            (start) => ((globalThis as { __startTestTurn?: () => void }).__startTestTurn = start),
+          );
+        }
         await emit(ref, "running");
+        if (input.holdTurn) sendOptions?.onAccepted?.();
         try {
           await ended;
         } finally {
@@ -134,7 +155,19 @@ async function installControlledDriver(harness: DesktopHarness, window: Page): P
         await emit(ref, "idle");
         endSend?.();
       };
-      patches.replaceQueuedMessages = async () => undefined;
+      patches.replaceQueuedMessages = async ([ref, messages]: [
+        SessionRef,
+        readonly SessionQueuedMessage[],
+      ]) => {
+        calls.queues.push({
+          sessionId: ref.sessionId,
+          messages: messages.map(({ text, mode, attachments }) => ({
+            text,
+            mode,
+            attachments: (attachments ?? []).map((attachment) => attachment.name),
+          })),
+        });
+      };
       (globalThis as { __completePendingTestSend?: () => void }).__completePendingTestSend = () =>
         endSend?.();
       (globalThis as { __failPendingTestSend?: () => void }).__failPendingTestSend = () =>
@@ -145,71 +178,105 @@ async function installControlledDriver(harness: DesktopHarness, window: Page): P
       workspacePath: workspace.path,
       title: "Composer actions",
       submitChannel: desktopIpc.submitComposer,
+      holdTurn: options.holdTurn === true,
     },
   );
 }
 
-test("a held send shows progress and a second send runs nothing", async () => {
-  test.setTimeout(90_000);
-  const { harness, window } = await launchThread("composer-held-send");
+test("the next message goes out behind a held one", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, workspacePath } = await launchThread("composer-held-send");
   try {
-    await installControlledDriver(harness, window);
-    await hold(harness, desktopIpc.updateComposerDraft);
-    await hold(harness, desktopIpc.submitComposer);
+    const one = join(workspacePath, "one.png");
+    const two = join(workspacePath, "two.png");
+    await writeTinyPng(one);
+    await writeTinyPng(two);
+    await createNamedThread(window, "Other thread");
+    await clickSession(window, "Composer actions");
+    await installControlledDriver(harness, window, { holdTurn: true });
     const composer = window.getByTestId("composer");
+    const attached = window.locator(".composer-attachment");
+    const transcript = window.getByTestId("transcript");
+    const calls = () =>
+      harness.electronApp.evaluate(
+        () =>
+          (
+            globalThis as {
+              __testDriverCalls?: {
+                sends: { sessionId: string; text: string; attachments: string[] }[];
+                queues: {
+                  sessionId: string;
+                  messages: { text: string; mode: string; attachments: string[] }[];
+                }[];
+              };
+            }
+          ).__testDriverCalls!,
+      );
 
+    await dropFilesOnComposer(window, [one], "composer-surface");
+    await expect(attached).toHaveCount(1);
     await composer.fill("first message");
     await sendButton(window).dblclick();
-    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
-    await composer.fill("second message");
-    await composer.press("Enter");
-    await ping(window);
-    expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(1);
-
-    const send = window.getByRole("button", { name: "Send message" });
-    await expect(send).toBeDisabled();
-    await expect(send).toHaveAttribute("aria-busy", "true");
-    await expect(actionStatus(window, /^Sending/)).toBeVisible();
-    await expect(composer).toHaveValue("second message");
-    await captureProof(window, "composer-send-pending.png");
-
-    // A typed local command and the slash menu are held back like a second message.
-    for (const { text, menu } of [
-      { text: "/tree ", menu: false },
-      { text: "/tree", menu: true },
-    ]) {
-      await composer.fill(text);
-      if (menu) await expect(window.getByTestId("slash-menu")).toContainText("Tree");
-      else await expect(window.getByTestId("slash-menu")).toHaveCount(0);
-      await composer.press("Enter");
-      await ping(window);
-      await expect(window.getByTestId("tree-modal")).toHaveCount(0);
-      await expect(composer).toHaveValue(text);
-      expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(1);
-    }
-    await composer.fill("second message");
-
-    await releaseMainIpc(harness, desktopIpc.submitComposer);
-    await expect(window.getByTestId("transcript")).toContainText("first message");
-    await expect(actionStatus(window, /^Sending/)).toHaveCount(0);
-
-    await harness.electronApp.evaluate(async () => {
-      const hooks = globalThis as {
-        __completePendingTestSend?: () => void;
-        __lastTestSubmission?: Promise<unknown>;
-      };
-      hooks.__completePendingTestSend?.();
-      await hooks.__lastTestSubmission;
+    await expect.poll(async () => (await calls()).sends.length).toBe(1);
+    expect((await calls()).sends[0]).toMatchObject({
+      text: "first message",
+      attachments: ["one.png"],
     });
-    // Main's answer reaches the renderer before this ping's answer; two frames let React commit.
-    await ping(window);
-    await window.evaluate(
-      () =>
-        new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        ),
+    await expect(actionStatus(window, /^Sending/)).toBeVisible();
+
+    await dropFilesOnComposer(window, [two], "composer-surface");
+    await expect(window.getByRole("button", { name: "Remove two.png" })).toBeVisible();
+    await composer.fill("second message");
+    await window.evaluate(() => {
+      const record: { key?: number; row?: number } = {};
+      (globalThis as { __sendTimes?: typeof record }).__sendTimes = record;
+      document.addEventListener("keydown", () => (record.key = performance.now()), {
+        capture: true,
+        once: true,
+      });
+      new MutationObserver(() => {
+        const row = [...document.querySelectorAll(".timeline-item--user")].find((item) =>
+          item.textContent?.includes("second message"),
+        );
+        if (row?.textContent?.includes("Sending")) record.row ??= performance.now();
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    await composer.press("Enter");
+    const rows = window.locator(".timeline-item--user").filter({ hasText: "second message" });
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("Sending");
+    await expect(composer).toHaveValue("");
+    await expect(attached).toHaveCount(0);
+    const times = await window.evaluate(
+      () => (globalThis as { __sendTimes?: { key: number; row: number } }).__sendTimes!,
     );
-    await expect(composer).toHaveValue("second message");
+    expect(times.row - times.key).toBeLessThanOrEqual(150);
+    await captureProof(window, "composer-two-sending.png");
+
+    await composer.fill("/tree ");
+    await composer.press("Enter");
+    await expect(window.getByTestId("tree-modal")).toBeVisible();
+    await window.keyboard.press("Escape");
+    await expect(window.getByTestId("tree-modal")).toHaveCount(0);
+
+    await composer.fill("typed since");
+    await clickSession(window, "Other thread");
+    await expect(window.locator(".chat-header__title")).toHaveText("Other thread");
+    expect((await calls()).sends).toHaveLength(1);
+    expect((await calls()).queues).toHaveLength(0);
+    await harness.electronApp.evaluate(() =>
+      (globalThis as { __startTestTurn?: () => void }).__startTestTurn?.(),
+    );
+    await expect.poll(async () => (await calls()).queues.length).toBe(1);
+    const { sends, queues } = await calls();
+    expect(sends).toHaveLength(1);
+    expect(queues[0]).toEqual({
+      sessionId: sends[0]!.sessionId,
+      messages: [{ text: "second message", mode: "followUp", attachments: ["two.png"] }],
+    });
+    await expect(transcript).not.toContainText("second message");
+    await clickSession(window, "Composer actions");
+    await expect(composer).toHaveValue("typed since");
   } finally {
     await harness.close();
   }

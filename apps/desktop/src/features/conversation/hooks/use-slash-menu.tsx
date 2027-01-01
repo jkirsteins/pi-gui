@@ -325,6 +325,7 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
         void runStateAction({
           key: composerSendKey(target.workspaceId, target.sessionId),
           label: "Sending...",
+          beside: true,
           run: () => api.submitComposer(command.command),
         })
           .then((outcome) => {

@@ -1,24 +1,24 @@
 ## 0. Start
 
-- [ ] 0.1 Read `design.md` first and use its names. Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once, then `pnpm --filter @pi-gui/desktop run build:deps`. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
+- [x] 0.1 Read `design.md` first and use its names. Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once, then `pnpm --filter @pi-gui/desktop run build:deps`. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
 
 ## 1. Order in main (Decisions 1 to 4)
 
-- [ ] 1.1 Write `apps/desktop/tests/unit/send-order.spec.ts` with the three tests that "Scenario checks" names. The `conversation()` fake of `tests/unit/message-ids.spec.ts` has held sends, a queue, an open edit and a phone host: move it to a helper that both files use. Hold the first send before it reaches the driver. See the tests fail. The fake driver reports the start of a shell command only when the test says so.
-- [ ] 1.2 In `app-store-composer.ts`, add the chain per thread and use it in `submitComposer` (the window's entry) and `submitPhoneMessage`. Keep the choice between `run` and `immediate` of `register-desktop-ipc.ts` inside the chain. Release the chain at `onOutcome`, and at `onRuns` for a shell or extension command.
-- [ ] 1.3 Implement Decision 3 (take a waiting message out of the composer) and Decision 4 (own files, draft compare, edit read at the start).
-- [ ] 1.4 Write "the driver reports the start of a shell command that does not end" in `packages/pi-sdk-driver/test/message-ids.test.mts`. The command waits for a file that the test writes at the end. Check that the report comes once, before the end, and that the thread shows as running at the report. See it fail. Then add the line to `sendShellCommand` (Decision 2), after the archived check and before `emitUserBash`. Extend the comment of `onAccepted` in `packages/session-driver/src/types.ts`: for a shell command it is called once the command runs.
-- [ ] 1.5 In `sendComposerSubmit`, give a shell command its own `onAccepted`, which calls `onRuns` and notes the start, and never `markTaken`. Put no files back when a started shell command fails. Change the comment "A shell command reports no accept" as Decision 2 says, and keep `taken || shell`.
+- [x] 1.1 Write `apps/desktop/tests/unit/send-order.spec.ts` with the three tests that "Scenario checks" names. The `conversation()` fake of `tests/unit/message-ids.spec.ts` has held sends, a queue, an open edit and a phone host: move it to a helper that both files use. Hold the first send before it reaches the driver. See the tests fail. The fake driver reports the start of a shell command only when the test says so.
+- [x] 1.2 In `app-store-composer.ts`, add the chain per thread and use it in `submitComposer` (the window's entry) and `submitPhoneMessage`. Keep the choice between `run` and `immediate` of `register-desktop-ipc.ts` inside the chain. Release the chain at `onOutcome`, and at `onRuns` for a shell or extension command.
+- [x] 1.3 Implement Decision 3 (take a waiting message out of the composer) and Decision 4 (own files, draft compare, edit read at the start).
+- [x] 1.4 Write "the driver reports the start of a shell command that does not end" in `packages/pi-sdk-driver/test/message-ids.test.mts`. The command waits for a file that the test writes at the end. Check that the report comes once, before the end, and that the thread shows as running at the report. See it fail. Then add the line to `sendShellCommand` (Decision 2), after the archived check and before `emitUserBash`. Extend the comment of `onAccepted` in `packages/session-driver/src/types.ts`: for a shell command it is called once the command runs.
+- [x] 1.5 In `sendComposerSubmit`, give a shell command its own `onAccepted`, which calls `onRuns` and notes the start, and never `markTaken`. Put no files back when a started shell command fails. Change the comment "A shell command reports no accept" as Decision 2 says, and keep `taken || shell`.
 - [ ] 1.6 Run `message-ids`, `composer-submit-recovery`, `overtaken-edit`, `phone-commands`, `unsent-messages`, `card-answer-race` and `thread-start` in `tests/unit`. They passed with the prototype without a change. Also run `pnpm --filter @pi-gui/pi-sdk-driver test` and `tests/core/composer-shell-commands.spec.ts`.
 
 ## 2. Shared core (Decision 5)
 
-- [ ] 2.1 Write `a_late_draft_of_any_pending_send_does_not_come_back` in `crates/pi-client-core/tests/draft_submit.rs`. See it fail. Change `clear_for_submit`, add `pending_texts`, and pass it in `pi-client-wasm/src/client.rs`.
+- [x] 2.1 Write `a_late_draft_of_any_pending_send_does_not_come_back` in `crates/pi-client-core/tests/draft_submit.rs`. See it fail. Change `clear_for_submit`, add `pending_texts`, and pass it in `pi-client-wasm/src/client.rs`.
 
 ## 3. Window (Decision 5)
 
-- [ ] 3.1 In `tests/core/composer-responsive-actions.spec.ts`, replace "a held send shows progress and a second send runs nothing" with "the next message goes out behind a held one", as its scenario says. The fake driver must call `onAccepted` when it is released, like the real one. Start another thread with `createNamedThread`. Measure the 150 ms in the page, from the key press to the row. See it fail.
-- [ ] 3.2 Add `beside` to `action-tracker.ts` and `use-desktop-actions.ts`. Remove the stop on a pending send in `submitComposerDraft`, in the Enter handler and on the Send button. Pass `attachmentIds`. Use `beside` in `use-slash-menu.tsx`. Keep the rest of `tests/unit/action-tracker.spec.ts` as it is.
+- [x] 3.1 In `tests/core/composer-responsive-actions.spec.ts`, replace "a held send shows progress and a second send runs nothing" with "the next message goes out behind a held one", as its scenario says. The fake driver must call `onAccepted` when it is released, like the real one. Start another thread with `createNamedThread`. Measure the 150 ms in the page, from the key press to the row. See it fail.
+- [x] 3.2 Add `beside` to `action-tracker.ts` and `use-desktop-actions.ts`. Remove the stop on a pending send in `submitComposerDraft`, in the Enter handler and on the Send button. Pass `attachmentIds`. Use `beside` in `use-slash-menu.tsx`. Keep the rest of `tests/unit/action-tracker.spec.ts` as it is.
 
 ## 4. Phone (Decision 6)
 

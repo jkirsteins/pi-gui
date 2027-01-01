@@ -33,6 +33,7 @@ export interface StateActionRequest {
   readonly quiet?: boolean;
   /** A start while one is pending replaces it instead of being skipped. */
   readonly replacePending?: boolean;
+  readonly beside?: boolean;
   /** Which of several controls sharing the key started it; kept on its pending and failed status. */
   readonly origin?: string;
   /** The picked value, shown by `useShownValue(key)` until main has answered. */
@@ -55,8 +56,9 @@ export function createStateActionRunner(
   tracker: ActionTracker = desktopActionTracker,
 ): RunStateAction {
   return async (request) => {
-    const { key, label, run, optimistic, replacePending, origin, quiet, value, readBack } = request;
-    const ticket = tracker.begin(key, label, { replacePending, origin, quiet });
+    const { key, label, run, optimistic, replacePending, beside, origin, quiet, value, readBack } =
+      request;
+    const ticket = tracker.begin(key, label, { replacePending, beside, origin, quiet });
     if (!ticket) {
       return { kind: "skipped" };
     }
