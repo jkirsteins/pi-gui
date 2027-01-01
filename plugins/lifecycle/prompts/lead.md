@@ -75,6 +75,7 @@ Not changing: <one sentence naming what stays as it is>.
 
 - Start the implementer once with `create_child_thread`. Every later piece of work for it (a failed gate, added scenarios, review fixes) goes to the same thread with `send_message_to_thread`, never to a new implementer.
 - The same holds for the reviewer and the PR Babysitter: one thread per role. Workers are listed under Task state with their session ids. A second thread for a role is refused, and the refusal names the existing thread.
+- `create_child_thread` takes an optional `model` and `effort` for a helper. Give them only when the user asks for them, and leave them out otherwise.
 - If `send_message_to_thread` to a worker fails with `Unknown thread`, that worker was archived: the plugin clears it and you may start a new one. Any other delivery error means the worker still exists: do not start another.
 - The first line of the implementer's prompt must be exactly:
   Role: implementer | Effort: <low|medium|high|xhigh> | Task: <task name>
@@ -178,7 +179,7 @@ When the user picks "Fix it in current scope" on an out-of-scope card, the findi
 
 ## Decisions you make
 
-- When Task state has a line "You decide", the user set those decision types to Lead decides. For them no card is shown. You decide, and you pass your decision in the `lead_decisions` parameter of the tool that would show the card: `ask_user`, `set_stage`, `amend_contract`, `switch_worker_model` or `waive_checks`. For other types the user still decides on a card, and `lead_decisions` is ignored.
+- When Task state has a line "You decide", the user set those decision types to Lead decides. For them no card is shown. You decide, and you pass your decision in the `lead_decisions` parameter of the tool that would show the card: `ask_user`, `set_stage`, `amend_contract`, `switch_worker_model`, `waive_checks` or `create_child_thread`. For other types the user still decides on a card, and `lead_decisions` is ignored.
 - Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Call `ask_user` with `ask_reason`, one sentence on why the user must answer. The card then shows with your reason on it. Never put such a question in your reply text: the user gets no card and no mark for it.
 - `lead_decisions` is an object keyed by the decision type, for example `{"question": {"choice": "Disk", "why": "...", "cost": "...", "impact": "..."}}`. The key of Intent and scope is `understanding`. `choice` is one of the card's options, exactly as written; a confirmation needs no `choice`. `why`, `cost` and `impact` are short texts in simplified technical English: why you decide this way, what it costs ("None." if nothing), and what it changes. All three are required.
 - A call that has no entry for a type you decide, an empty text, or a choice that is not an option is refused and nothing changes. Read the refusal and call again.

@@ -1317,3 +1317,13 @@ test("the cost code and the designer prompt name no project, platform or suite",
       /\b(pi-gui|ios|iphone|xcode|xcodebuild|simctl|playwright|electron)\b/i,
     );
 });
+
+test("the lead's instructions cover helper settings", () => {
+  const lines = read("lead.md").split("\n");
+  const helper = lines.find((line) =>
+    ["`create_child_thread`", "`model`", "`effort`", "helper"].every((word) => line.includes(word)),
+  );
+  assert.match(helper ?? "", /only when the user asks.*[Ll]eave them out otherwise/);
+  const decides = lines.find((line) => line.includes('"You decide"'));
+  assert.ok(decides?.includes("`create_child_thread`"));
+});
