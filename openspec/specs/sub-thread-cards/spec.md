@@ -22,7 +22,7 @@ pi-gui SHALL send every open choice and confirmation of a sub-thread to its entr
 
 ### Requirement: A sub-thread's text prompt stays with the user
 
-A text prompt of a sub-thread SHALL show in its entry point, with the sub-thread's label and, in an epic, the subtask, because an agent cannot answer it.
+A text prompt of a sub-thread SHALL show in its entry point, with the sub-thread's label and, in an epic, the subtask, because an agent cannot answer it. It SHALL show after the entry point's own cards and SHALL stay the sub-thread's card.
 
 #### Scenario: A worker asks for text
 
@@ -31,7 +31,7 @@ A text prompt of a sub-thread SHALL show in its entry point, with the sub-thread
 
 ### Requirement: A sub-thread keeps its own cards
 
-A sub-thread SHALL keep showing its own cards. A thread outside a task or workflow SHALL keep its cards in place.
+A sub-thread SHALL keep showing its own cards, with no sender label. A thread outside a task or workflow SHALL keep its cards in place.
 
 #### Scenario: A sub-thread is open
 
@@ -50,7 +50,7 @@ A sub-thread card SHALL have the decision type that `lead-decisions` gives every
 #### Scenario: The type is "Lead decides" at the entry point
 
 - **WHEN** the card's type is "lead" there
-- **THEN** the message says the agent decides and answers with `answer_subtask_question`, and uses `put_subtask_question_to_user` with `ask_reason` only when the answer is the user's own to give
+- **THEN** the message says the agent decides and answers with `answer_subtask_question`, `decided_by` `workflow`, a reason, a cost and an impact, and uses `put_subtask_question_to_user` with `ask_reason` only when the answer is the user's own to give
 
 #### Scenario: The type is "Ask me" at the entry point
 
@@ -59,7 +59,7 @@ A sub-thread card SHALL have the decision type that `lead-decisions` gives every
 
 ### Requirement: The agent answers a sub-thread card
 
-Only the entry point SHALL answer a card with `answer_subtask_question`. A self-made answer SHALL need a reason, a cost and an impact, and SHALL post a decision entry of the card's type in the entry point and in the sub-thread.
+Only the entry point SHALL answer a card with `answer_subtask_question`. A self-made answer SHALL need a reason, a cost and an impact, and SHALL post a decision entry of the card's type in the entry point and in the sub-thread. The entry SHALL say who decided, the workflow lead or the task lead. The one in the entry point SHALL also name the sub-thread and, in an epic, the subtask.
 
 #### Scenario: The agent decides
 
@@ -68,7 +68,7 @@ Only the entry point SHALL answer a card with `answer_subtask_question`. A self-
 
 ### Requirement: Wrong answers are refused
 
-pi-gui SHALL refuse an answer from a thread that is not the entry point, a self-made answer to a card of type "ask" with an error that says the type is set to Ask me, and an answer passed on as the user's before the agent put the card to the user. A refused answer SHALL answer no card.
+pi-gui SHALL refuse an answer from a thread that is not the entry point, a self-made answer to a card of type "ask" with an error that says the type is set to Ask me and to put the card to the user with `put_subtask_question_to_user` first, and an answer passed on as the user's before the agent put the card to the user. A refused answer SHALL answer no card.
 
 #### Scenario: Another thread answers
 
@@ -85,19 +85,32 @@ pi-gui SHALL refuse an answer from a thread that is not the entry point, a self-
 - **WHEN** the agent answers an "ask" card by its own decision, or passes an answer on before putting it to the user
 - **THEN** it is refused
 
-### Requirement: One card takes one answer
+### Requirement: A card takes only an answer of its kind
 
-A choice SHALL take the given text, a confirmation "Confirm" or "Decline". When the asking thread rejects the answer, the refusal SHALL give its error and the card SHALL stay open. Of two answers sent at once, exactly one SHALL be accepted.
+A choice SHALL take the given text. A confirmation SHALL take "Confirm" or "Decline".
+
+#### Scenario: A confirmation is answered
+
+- **WHEN** the entry point answers a confirmation with "Confirm" or "Decline"
+- **THEN** the sub-thread's card is confirmed or declined
+
+### Requirement: An answer that cannot be delivered leaves the card open
+
+When the asking thread rejects the answer, the tool SHALL refuse it with that thread's error, and the card SHALL stay open.
 
 #### Scenario: The asking thread's runtime rejects the answer
 
-- **WHEN** the entry point answers
-- **THEN** it is refused with the error and the card stays open
+- **WHEN** the entry point answers and the asking thread rejects it
+- **THEN** the result holds the error and the card stays open
+
+### Requirement: One card takes one answer
+
+Of two answers sent to one card at the same time, exactly one SHALL be accepted.
 
 #### Scenario: Two answers at once
 
-- **WHEN** both are sent
-- **THEN** the card is answered once and the other is refused
+- **WHEN** two answers to one card are sent at the same time
+- **THEN** the card is answered once and the other answer is refused
 
 ### Requirement: The agent puts a card to the user in its own words
 
@@ -134,7 +147,7 @@ The tool SHALL return at once while the card stays open, so the caller goes on w
 #### Scenario: The call returns
 
 - **WHEN** the card opens
-- **THEN** the result says the card is open, not to wait, and that pi-gui sends the pick on by itself
+- **THEN** the result says the card is open, names the subtask in an epic, says not to wait, and says that pi-gui sends the pick on by itself and records it here
 
 ### Requirement: The agent's card shows what it is about
 
@@ -153,6 +166,24 @@ When the user picks an option, pi-gui SHALL send that option's answer to the car
 
 - **WHEN** the user picks an option on the agent's card
 - **THEN** the sub-thread's card closes with that answer and both threads record that the user decided
+
+### Requirement: Each thread keeps the record of its own question
+
+The entry point SHALL hold one question record of the agent's card, open until that card closes, with the sub-thread's label and, in an epic, the subtask. It SHALL hold no record of the sub-thread's question. The sub-thread SHALL hold the record of its own question, with no label.
+
+#### Scenario: The user picks an option
+
+- **WHEN** the user picks an option on the agent's card
+- **THEN** the entry point's record shows the label the user picked, and the sub-thread's record shows the answer that was sent
+
+### Requirement: The entry point waits for the user only while its own card is open
+
+The entry point's sidebar row SHALL show waiting while the agent's card is open. A sub-thread's choice or confirmation that was only sent to the agent SHALL NOT mark it.
+
+#### Scenario: The user answers on the sub-thread instead
+
+- **WHEN** the user answers the sub-thread's own card while the agent's card is open
+- **THEN** the agent's card closes and the entry point's row does not show waiting
 
 ### Requirement: An "Ask me" exception needs a reason
 

@@ -115,7 +115,7 @@ Refuted, no change:
 
 ### R2. `sub-thread-cards`
 
-- [ ] R2.1 (F3) The message says how to answer.
+- [x] R2.1 (F3) The message says how to answer.
 
   In "The entry point decides who decides", replace:
 
@@ -129,7 +129,7 @@ Refuted, no change:
   answers with `answer_subtask_question`, `decided_by` `workflow`, a reason, a cost and an impact, and uses
   ````
 
-- [ ] R2.2 (F4) The decision entry names the source and the decider.
+- [x] R2.2 (F4) The decision entry names the source and the decider.
 
   In "The agent answers a sub-thread card", replace:
 
@@ -143,7 +143,7 @@ Refuted, no change:
   in the entry point and in the sub-thread. The entry SHALL say who decided, the workflow lead or the task lead. The one in the entry point SHALL also name the sub-thread and, in an epic, the subtask.
   ````
 
-- [ ] R2.3 (F5, F6, F7) The record of the agent's card, its outcome and the waiting mark. Add both requirements after the changed one.
+- [x] R2.3 (F5, F6, F7) The record of the agent's card, its outcome and the waiting mark. Add both requirements after the changed one.
 
   Replace the requirement "The user's pick goes on to the card it is about" with:
 
@@ -176,7 +176,7 @@ Refuted, no change:
   - **THEN** the agent's card closes and the entry point's row does not show waiting
   ````
 
-- [ ] R2.4 (F8) The result names the subtask and says where the pick is recorded.
+- [x] R2.4 (F8) The result names the subtask and says where the pick is recorded.
 
   In "The put tool does not wait for the user", replace:
 
@@ -190,7 +190,7 @@ Refuted, no change:
   the result says the card is open, names the subtask in an epic, says not to wait, and says that pi-gui sends the pick on by itself and records it here
   ````
 
-- [ ] R2.5 (F10) Order and owner of a text prompt.
+- [x] R2.5 (F10) Order and owner of a text prompt.
 
   In "A sub-thread's text prompt stays with the user", replace:
 
@@ -204,7 +204,7 @@ Refuted, no change:
   because an agent cannot answer it. It SHALL show after the entry point's own cards and SHALL stay the sub-thread's card.
   ````
 
-- [ ] R2.6 (F11) Three behaviours become three requirements.
+- [x] R2.6 (F11) Three behaviours become three requirements.
 
   Replace the requirement "One card takes one answer" with:
 
@@ -237,7 +237,7 @@ Refuted, no change:
   - **THEN** the card is answered once and the other answer is refused
   ````
 
-- [ ] R2.7 (F52) The refusal says what to do instead.
+- [x] R2.7 (F52) The refusal says what to do instead.
 
   In "Wrong answers are refused", replace:
 
@@ -251,7 +251,7 @@ Refuted, no change:
   with an error that says the type is set to Ask me and to put the card to the user with `put_subtask_question_to_user` first,
   ````
 
-- [ ] R2.8 (next to F5) The sub-thread's own card has no sender label.
+- [x] R2.8 (next to F5) The sub-thread's own card has no sender label.
 
   In "A sub-thread keeps its own cards", replace:
 
