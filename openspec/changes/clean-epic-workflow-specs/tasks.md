@@ -44,17 +44,17 @@ Each task takes the requirements it names. Proof of 4.1 to 4.4: `openspec valida
 
 ## 5. Finish
 
-- [ ] 5.1 Prove all 16 files. This exits 0:
+- [x] 5.1 Prove all 16 files. This exits 0:
 
   ```sh
   bash -c 'set -e; for s in epic-workflow merge-queue project-runs sub-thread-cards child-thread-control child-completion-notice child-restart-status child-thread-identity silence-watch same-project-threads start-thread-tool thread-messages base-branch-sync task-pull-requests worker-model-switch task-workers; do openspec validate "$s" --type spec --strict; if grep -n "Verified by" "openspec/specs/$s/spec.md"; then exit 1; fi; done'
   ```
 
-- [ ] 5.2 Prove that nothing else changed. `git diff --name-only $(git merge-base origin/jk HEAD)` shows only the 16 specs and this change folder.
-- [ ] 5.3 Prove the protected names. Each command prints 1:
+- [x] 5.2 Prove that nothing else changed. `git diff --name-only $(git merge-base origin/jk HEAD)` shows only the 16 specs and this change folder.
+- [x] 5.3 Prove the protected names. Each command prints 1:
   - `grep -cFx "### Requirement: Each started subtask runs as a normal task lead" openspec/specs/epic-workflow/spec.md`
   - `grep -cFx "### Requirement: The workflow thread is told when a subtask ends without a merge" openspec/specs/epic-workflow/spec.md`
   - `grep -cFx "### Requirement: The workflow thread changes its plan as Design and plan approval lets it" openspec/specs/epic-workflow/spec.md`
   - `grep -cFx "### Requirement: Workflow subtasks are read-only" openspec/specs/epic-workflow/spec.md`
   - `grep -cFx "### Requirement: A second thread for a role is refused" openspec/specs/task-workers/spec.md`
-- [ ] 5.4 In the pull request text, give for each file the old and new number of words, requirements and scenarios, and a short list of what was removed or merged and why. Take it from the commit messages. List the answers to D1 to D5 and P1 to P3, and every disagreement found during the build.
+- [x] 5.4 In the pull request text, give for each file the old and new number of words, requirements and scenarios, and a short list of what was removed or merged and why. Take it from the commit messages. List the answers to D1 to D5 and P1 to P3, and every disagreement found during the build.

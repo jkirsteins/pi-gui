@@ -798,7 +798,7 @@ A change saved with no card SHALL be checked against this rule again in the step
 
 ### Requirement: A saved plan decision always reaches the thread
 
-The decision entry SHALL be saved in one write with the plan it belongs to, and stay saved until the thread's session file has it. Until then pi-gui SHALL try again on each pass of the runner, also after a restart of the app or of the thread's runtime. The thread SHALL get each entry once.
+The decision entry SHALL be saved in one write with the plan it belongs to, and stay saved until the thread's session file has it. Until then pi-gui SHALL try again on each pass of the runner, also after a restart of the app or of the thread's runtime. The thread SHALL get each entry once. The window SHALL NOT get the saved entries.
 
 #### Scenario: Posting fails after the save
 
@@ -1127,7 +1127,7 @@ The message SHALL wait until the workflow thread is not running. With subtasks e
 
 ### Requirement: The message is sent once for a plan
 
-The message SHALL be sent once for the plan as it is, also across a restart. A plan change that brings a subtask back SHALL make the next such moment count again.
+The message SHALL be sent once for the plan as it is, also across a restart, and the window SHALL NOT get the saved mark of it. A plan change that brings a subtask back SHALL make the next such moment count again.
 
 #### Scenario: Nothing changes
 
