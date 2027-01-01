@@ -1524,7 +1524,7 @@ function lifecycle(
         [
           `Model: ${ref ? modelText : "your default"}`,
           `Effort: ${level ?? "your default"}`,
-          `Task: ${prompt.trim().split("\n")[0]}`,
+          `Task: ${prompt.trim()}`,
         ].join("\n"),
         { signal: ctx.signal, decisionType: "worker_model" } as ExtensionUIDialogOptions,
       );
