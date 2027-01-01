@@ -8,6 +8,11 @@ export interface Verdict {
   failures: { item: string; file?: string; line?: number; reason: string }[];
 }
 
+const contractItems = (scenarios: string): string[] => [
+  `None of ${scenarios} reads as a test description instead of one behavioural case. A scenario fails this item when it sets up arbitrary fixture values, lists input variants one by one, asserts internal calls or code structure, or uses AND to add an unrelated case. An exact value that is itself a product or protocol rule passes, and so does an important edge case. Name the scenario in the reason.`,
+  `None of ${scenarios} is a regression test added for a bug fix in place of an amended rule. It fails this item when it replays how a bug happened and no requirement text states the corrected rule. Name the scenario in the reason.`,
+];
+
 const CHECKLISTS: Record<GateKind, string[]> = {
   design: [
     "Every scenario's check command in the `## Scenario checks` section of tasks.md could actually fail if the behaviour were wrong. A command such as `true`, or one that only builds or lints, does not prove a behaviour scenario.",
@@ -17,6 +22,7 @@ const CHECKLISTS: Record<GateKind, string[]> = {
     'The proposal and design state no assumption as untested ("to verify", "TBD", "need to check") that an agent could have tested before design.',
     "No two scenarios prove the same behaviour. A scenario whose WHEN and THEN only repeat another scenario's behaviour with different input fails this item.",
     "Every requirement serves the why the proposal states. A requirement or scenario added for later, for a hypothetical need, or as an extension point fails this item.",
+    ...contractItems("the scenarios that new-scenarios.md lists"),
     "Every check that runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite says `expensive: <why>` in its cost line in the `## Scenario checks` section of tasks.md.",
   ],
   amendment: [
@@ -25,6 +31,7 @@ const CHECKLISTS: Record<GateKind, string[]> = {
     "Each of those scenarios states an outcome that can be observed, not an intention.",
     "Every added or changed scenario serves something proposal.md says will change. A scenario for behaviour the proposal does not mention fails this item.",
     "No added or changed scenario repeats the behaviour of an approved scenario (the approved specs) with a weaker check.",
+    ...contractItems("the added or changed scenarios"),
   ],
   scope: [
     "Every changed file serves something the proposal says will change. Unrelated edits fail this item.",
