@@ -2160,6 +2160,7 @@ const ThreadSessionRow = memo(
       stageTitle.stage,
       thread.session.pullRequests,
       thread.mergeStatus !== undefined,
+      thread.isWorkflow,
     );
     const quickAnswerShown =
       tree?.quickAnswersOn &&

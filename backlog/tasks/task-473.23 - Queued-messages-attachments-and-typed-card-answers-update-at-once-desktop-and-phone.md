@@ -3,10 +3,10 @@ id: TASK-473.23
 title: >-
   Queued messages, attachments and typed card answers update at once (desktop
   and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T03:55:58Z'
-updated_date: '2026-12-31T13:40:53Z'
+updated_date: '2027-01-01T06:05:48Z'
 labels:
   - desktop
   - ios
@@ -38,6 +38,7 @@ Scope: optimistic overlays in the shared client core for the queue list and atta
 - [ ] #4 A message queued for the next turn moves into the transcript at once, marked as queued with its queue actions, on desktop and phone, and the separate queued list above the input box goes away
 - [ ] #5 A typed card answer from the phone to an idle thread is confirmed once the thread took the text, not when the turn ends; a new card shown in that same turn can be answered from the phone
 - [ ] #6 On the phone, a card answer (picked option, typed text or both) goes out at once and shows as pending until the desktop confirms it, and never blocks answering the next card
+- [ ] #7 A card answer given on the phone with no connection waits, shows as pending, and goes out once after the reconnect if the card is still open; otherwise the phone says so and keeps the text
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -60,4 +61,8 @@ Cause:
 Proposal: confirm a typed card answer through onOutcome as submitPhoneMessage does, and let only an answer to the shown card block that card. PR #322 (TASK-473.7) does not change either cause.
 
 Workaround until then: answer on the Mac, or close and reopen the phone app.
+
+2027-01-01 OpenSpec change: instant-queue-and-card-answers. Confirmed understanding. User decisions: queued messages show in the transcript marked Queued, the separate list goes away; a phone card answer given with no connection waits and goes out after the reconnect. Not in scope: a waiting card answer that survives the end of the phone app, queue changes with no connection, TASK-473.6, TASK-473.24, TASK-473.41.
+
+2027-01-01 Design approved, build started. Main decisions: queued rows follow the transcript in one core order; queue changes and card answers are pending entries in the shared core; the desktop confirms a phone card answer when the thread has taken it; protocol version 20 makes a repeated card answer safe. Merge order: TASK-473.6, this task, TASK-473.24.
 <!-- SECTION:NOTES:END -->

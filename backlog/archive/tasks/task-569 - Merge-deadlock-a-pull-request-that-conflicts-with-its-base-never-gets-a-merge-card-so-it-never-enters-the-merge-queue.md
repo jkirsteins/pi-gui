@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T13:51:06Z'
+updated_date: '2027-01-01T03:13:32Z'
 labels:
   - lifecycle
   - merge-queue
@@ -34,3 +35,15 @@ Scope: a pull request that conflicts with its base can still reach the merge car
 - [ ] #2 A test shows the conflicting case end to end
 - [ ] #3 The Lead decides merge setting is honoured for epic subtask leads, or the card explains why not
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2027-01-01T03:13:32Z
+
+---
+
+Duplicate of TASK-567. All context from this task is in TASK-567.
+
+---
+<!-- COMMENTS:END -->

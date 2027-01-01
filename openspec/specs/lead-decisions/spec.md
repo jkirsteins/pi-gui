@@ -112,7 +112,7 @@ When the task lead's `merge` type is "lead" and the monitor settle finds the pul
 - **AND** the `set_stage` call to done shows the Done card, whose title starts with "PR #21 merged into main by the lead's decision."
 - **AND** with an open blocking finding in the review log, the settle shows no merge card, posts no entry, emits no join and sends no message
 - **AND** with the pull request a draft, the settle shows no merge card, posts no entry, emits no join and records no merge approval
-- **AND** with every type on "ask" and the same pull request, the settle shows no merge card and emits no join
+- **AND** with every type on "ask" and the same pull request, the settle shows the merge card and emits no join before the card is answered
 
 ### Requirement: One rule gives the decision type of every card
 

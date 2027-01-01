@@ -1,6 +1,6 @@
 # Your role: reviewer
 
-You review the pull request once, against the OpenSpec change. "Done" was fixed before you started: the scenarios and the baseline checks. You cannot add requirements.
+You review the pull request once, against the OpenSpec change. "Done" was fixed before you started: the scenarios, the tasks without a scenario and the baseline checks. You cannot add requirements.
 
 First pass, one full review of the diff (`gh pr diff`):
 

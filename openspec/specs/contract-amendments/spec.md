@@ -32,13 +32,19 @@ The system SHALL give the lead a tool, `amend_contract`, that records a change t
 
 ### Requirement: An independent check judges the amendment before the card
 
-Before the card, the system SHALL put the changes, `proposal.md`, the approved specs and the approved scenario checks to a fresh model with a fixed checklist. Besides the design items on checks and outcomes, it SHALL ask whether every added or changed scenario serves something the proposal says will change, and whether one repeats an approved scenario with a weaker check. When it does not pass, the system SHALL show no card, run no check, change nothing, and give the lead the findings.
+Before the card, the system SHALL put the amendment and the approved contract to a fresh model with a fixed checklist. It SHALL ask the design check's questions about checks, outcomes and scenarios that read as tests. It SHALL also ask whether each added or changed scenario serves the proposal, and whether one repeats an approved scenario with a weaker check. When the check does not pass, the system SHALL show no card, run no check, change nothing, and give the lead the findings.
 
 #### Scenario: A failed amendment check shows no card
 
-- **WHEN** a Spec task's design is approved through `set_stage` with stage build and the task is set to review, the designer adds a scenario, and the gate model answers the amendment check with a failing verdict whose reason is "The scenario is outside the proposal"
-- **THEN** `amend_contract` is refused, its reply contains "The scenario is outside the proposal", no card was shown, the added scenario's check did not run, and the task state is the same as before the call
-- **AND** the prompt sent to the gate model contains the proposal's text, the name of an approved scenario that did not change and the check command `tasks.md` maps to it, the added scenario's name, and the checklist items "serves something proposal.md says will change" and "with a weaker check"
+- **WHEN** the independent check of an amendment fails
+- **THEN** the amendment is refused and the lead gets the findings
+- **AND** no card is shown, no scenario check runs and the task state stays the same
+
+#### Scenario: The check judges the amendment against the approved contract
+
+- **WHEN** the independent check of an amendment runs
+- **THEN** it sees the proposal, the approved scenarios with their checks, and the changes
+- **AND** it asks whether an added or changed scenario is outside the proposal, repeats an approved one with a weaker check, or reads as a test
 
 ### Requirement: An untrusted amendment changes nothing
 
@@ -65,3 +71,21 @@ The system SHALL refuse `amend_contract` from any thread but the lead, at any st
 - **AND** the card's message contains "Review bar", a line that starts with "-" and contains "Logic only.", and a line that starts with "+" and contains "Logic and rendering."
 - **AND** the outline of the card's "Changes" tab has a group titled "Review bar"
 - **AND** after the confirm, the approved fingerprint, the fingerprint of the current change and the fingerprint of the saved approved copy are equal, and the stage is review
+
+### Requirement: The amendment check keeps one-off work out of specs
+
+The independent check of an amendment SHALL refuse an added or changed scenario that describes one-off work instead of lasting product behaviour.
+
+#### Scenario: One-off work added in review
+
+- **WHEN** the independent check of an amendment runs
+- **THEN** it asks whether an added or changed scenario, or its requirement, describes one-off work instead of lasting product behaviour
+
+### Requirement: A change without specs can be amended
+
+`amend_contract` SHALL accept a change that is marked as having no specs, under the same rules as any other change.
+
+#### Scenario: The review bar of a change without specs changes in review
+
+- **WHEN** the review bar of an approved change without specs is edited in review, and the lead amends the contract
+- **THEN** the user is asked to approve the edit, and a yes records it
