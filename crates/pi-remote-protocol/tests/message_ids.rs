@@ -38,6 +38,6 @@ fn message_ids_have_the_documented_json() {
         json(&entry),
         r#"{"index":0,"kind":"user","text":"hi","streaming":false}"#
     );
-    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 19 });
+    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 20 });
     assert_eq!(MESSAGE_ID_SINCE_VERSION, 16);
 }

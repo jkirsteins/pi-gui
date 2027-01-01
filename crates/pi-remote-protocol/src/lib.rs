@@ -10,17 +10,17 @@ mod rng;
 mod session;
 
 pub use envelope::{
-    BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
-    BacklogProject, BacklogTask, BacklogTaskDetail, BaseFolder, BoardApproval, BoardAttention,
-    BoardNodeKind, BoardRow, BoardStep, Card, CardClose, DecidedBy, DecisionEntry, DecisionPick,
-    DecisionRow, DecisionType, DecisionValue, EntryKind, Hello, HelloReply, ImagePage, ImageSource,
-    IntentKind, LimitLine, LimitTone, McpSignInLink, McpWait, McpWaitAction, McpWaitState,
-    MergeActivity, MergeEntry, MergeLane, Message, ModelChoice, ModelRef, PauseAction, Project,
-    ProjectAction, QuestionEntry, QueuedMessage, QuietKind, QuietMark, RedirectUrl, RunOutput,
-    RunState, Script, ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind,
-    StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadPause, ThreadStatus,
-    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage, UploadKind, VersionRange,
-    WorkflowBoard,
+    ArchivedTask, BacklogComment, BacklogCriterion, BacklogList, BacklogProblem,
+    BacklogProblemKind, BacklogProject, BacklogTask, BacklogTaskDetail, BaseFolder, BoardApproval,
+    BoardAttention, BoardNodeKind, BoardRow, BoardStep, Card, CardClose, DecidedBy, DecisionEntry,
+    DecisionPick, DecisionRow, DecisionType, DecisionValue, EntryKind, Hello, HelloReply,
+    ImagePage, ImageSource, IntentKind, LimitLine, LimitTone, McpSignInLink, McpWait,
+    McpWaitAction, McpWaitState, MergeActivity, MergeEntry, MergeLane, Message, ModelChoice,
+    ModelRef, PauseAction, Project, ProjectAction, QuestionEntry, QueuedMessage, QuietKind,
+    QuietMark, RedirectUrl, RunOutput, RunState, Script, ScriptGroup, ScriptList, SectionPage,
+    StartEnvironment, StartKind, StateChange, StateSnapshot, TaskThread, ThreadAction,
+    ThreadIntent, ThreadPause, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
+    TranscriptPage, UploadKind, VersionRange, WorkflowBoard,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,
@@ -36,7 +36,7 @@ pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};
 
 /// The protocol versions this build supports.
-pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 19 };
+pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 20 };
 
 /// The first protocol version that has image messages.
 pub const IMAGES_SINCE_VERSION: u16 = 2;
@@ -98,6 +98,9 @@ pub const LARGE_IMAGES_SINCE_VERSION: u16 = 18;
 
 /// The first protocol version that has the `pause` and `resume` thread actions.
 pub const PAUSE_SINCE_VERSION: u16 = 19;
+
+/// The first protocol version that has the list of archived tasks.
+pub const ARCHIVE_LIST_SINCE_VERSION: u16 = 20;
 
 /// The most bytes of one uploaded attachment.
 pub const MAX_UPLOAD_BYTES: u32 = 26_214_400;
