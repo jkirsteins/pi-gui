@@ -24,6 +24,8 @@ async function storeWithHeldSave(mode: "app-global" | "per-repo", held = 0) {
     defaultModelBilling: {},
     defaultModelSave: Promise.resolve(),
     runtimeByWorkspace: new Map(),
+    workspacesBeingRemoved: new Set(),
+    runtimeRemovals: new Map(),
     initialize: async () => undefined,
     resolveModelSettingsWorkspaceId: (id: string) => id,
     workspaceRefFromState: () => ({ workspaceId: "ws" }),

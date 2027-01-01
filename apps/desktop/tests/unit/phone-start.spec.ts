@@ -690,19 +690,23 @@ function viewOfUnloaded(project: string) {
     };
   });
   const view = new PhoneView({ ...fake.host, phoneVersion: 18, loadModels: () => load });
-  const of = <T extends Message["type"]>(type: T) =>
+  const results = () =>
     fake.sent.flatMap(({ message }) =>
-      message.type === type ? [(message as Extract<Message, { type: T }>).content] : [],
+      message.type === "command_result" ? [message.content] : [],
+    );
+  const lists = () =>
+    fake.sent.flatMap(({ message }) =>
+      message.type === "new_thread_options" ? [message.content] : [],
     );
   const go = async (id: string) => {
     view.receive({
       type: "start_thread",
       content: start(R(id), { project, environment: "local" }) as never,
     });
-    await expect.poll(() => of("command_result").some((result) => result.id === R(id))).toBe(true);
-    return of("command_result").find((result) => result.id === R(id))!;
+    await expect.poll(() => results().some((result) => result.id === R(id))).toBe(true);
+    return results().find((result) => result.id === R(id))!;
   };
-  return { view, go, finish, lists: () => of("new_thread_options") };
+  return { view, go, finish, lists };
 }
 
 test("a refused start of a project that is not loaded sends the loaded list", async () => {
