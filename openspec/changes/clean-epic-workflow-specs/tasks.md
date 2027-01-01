@@ -1749,7 +1749,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
 
 ### S8. Prove the round
 
-- [ ] S8.1 The command of R13.1 exits 0 and prints only "is valid" lines.
-- [ ] S8.2 The commands of R13.2 each print 1.
-- [ ] S8.3 The command of R13.3 shows only the 16 specs and this change folder.
-- [ ] S8.4 Push, and update the numbers of words, requirements and scenarios in the pull request text.
+- [x] S8.1 The command of R13.1 exits 0 and prints only "is valid" lines.
+- [x] S8.2 The commands of R13.2 each print 1.
+- [x] S8.3 The command of R13.3 shows only the 16 specs and this change folder.
+- [x] S8.4 Push, and update the numbers of words, requirements and scenarios in the pull request text.
