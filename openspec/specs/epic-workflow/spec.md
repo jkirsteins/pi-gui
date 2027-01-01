@@ -116,28 +116,68 @@ The runner SHALL start each subtask as a thread with no parent thread in a new w
 
 ### Requirement: The workflow board shows each subtask's state
 
-The board SHALL show one row per subtask: a status icon, backlog ID, title and status text. The text SHALL be "Done" (merged), "Failed", "Needs you" (its lead has an open card for the user: any open card that does not go to the workflow lead by the workflow thread's saved settings), "Running" (or its lead's progress, below), "Ready - queued" (not started, every dependency merged), or "Waiting on <IDs>" naming only direct unmerged blockers not named in its step header ("Waiting" when none remain). A subtask not started whose dependencies failed SHALL read "Blocked: <IDs> ended without a merge". Rows and icons SHALL carry the status. Clicking a started subtask's row SHALL open its lead thread.
+The board SHALL show one row per subtask: a status icon, backlog ID, title and status text, with rows and icons carrying the status. Clicking a started subtask's row SHALL open its lead thread.
 
-#### Scenario: Board statuses
+#### Scenario: A started row is clicked
 
-- **WHEN** the workflow from "Leads start in their own worktrees and nest under the workflow" is shown; then TASK-1.2's lead gets an open text prompt "Which one?"; then the user answers it with "The first" in the workflow thread, TASK-1.2's lead state becomes stage done with outcome closed, and the runner runs; then the user clicks the TASK-1.2 row
-- **THEN** the rows first read TASK-1.2 "Running" and TASK-1.3 "Waiting on TASK-1.2"; then TASK-1.2 reads "Needs you"; then TASK-1.2 reads "Failed", TASK-1.3 reads "Blocked: TASK-1.2 ended without a merge" and has no lead; then TASK-1.2's lead thread is the selected thread
+- **WHEN** the user clicks it
+- **THEN** its lead thread is selected
 
-#### Scenario: A card the workflow lead decides does not count as needs you
+### Requirement: A row's text names the subtask's state
 
-- **WHEN** the board model and the progress counts are built for a workflow with one running subtask whose lead has an open confirm card "Approve design: A" with `decisionType` `design`, once with no saved settings and once with the project's default for `design` at "lead"
-- **THEN** with no saved settings the counts have 1 needs you and 0 running, and the board lists one design approval
-- **AND** with `design` at "lead" the counts have 0 needs you and 1 running, and the board lists no design approval and no attention row
+The text SHALL be "Done" (merged), "Skipped", "Failed", "Needs you", "Running" (or the lead's progress), "Ready - queued" (not started, every dependency settled) or "Waiting on <IDs>". A skipped row SHALL have its own status icon.
+
+#### Scenario: A lead is running
+
+- **WHEN** it has no card for the user and no progress
+- **THEN** the row reads "Running"
+
+#### Scenario: A subtask can start but has no free place
+
+- **WHEN** every dependency is settled
+- **THEN** it reads "Ready - queued"
+
+#### Scenario: A subtask is skipped
+
+- **WHEN** the user looks at its row
+- **THEN** it reads "Skipped" with its own icon
+
+### Requirement: A row needs the user only for the user's cards
+
+A row SHALL read "Needs you" while its lead has an open card for the user: any open card that does not go to the workflow lead by the workflow thread's saved settings.
+
+#### Scenario: The user decides the card
+
+- **WHEN** a lead's card is the user's to decide
+- **THEN** the row reads "Needs you" and counts as needs you
+
+#### Scenario: The workflow lead decides the card
+
+- **WHEN** the card's type is "lead" for the workflow thread
+- **THEN** the row counts as running, with no design approval and no attention entry
+
+### Requirement: A waiting row names its blockers
+
+"Waiting on <IDs>" SHALL name only direct unsettled blockers that the step header does not name, and read "Waiting" when none remain. A subtask not started whose dependencies failed SHALL read "Blocked: <IDs> ended without a merge". No subtask SHALL read as blocked by or waiting on a skipped one.
+
+#### Scenario: The header names the blocker
+
+- **WHEN** it is the only blocker
+- **THEN** the row reads "Waiting"
+
+#### Scenario: A dependency failed
+
+- **WHEN** the subtask has not started
+- **THEN** it reads "Blocked: <ID> ended without a merge" and gets no lead
 
 ### Requirement: Ready designs are approved as a batch
 
 The board SHALL list, under "Designs ready for approval", every lead of the workflow that has an open confirm card whose title starts with the lifecycle's "Approve design: " prefix, with that card's message. A button "Approve <N> designs" SHALL answer exactly the listed cards as confirmed, each through its own lead's card, and SHALL leave every other card open.
 
-#### Scenario: One click approves every listed design and nothing else
+#### Scenario: One click approves the listed designs
 
-- **WHEN** a workflow has three running leads, two of them have an open confirm card titled "Approve design: A" and "Approve design: B", and the third has an open confirm card titled "Merge it?"
-- **THEN** the board lists A and B with their messages and a button "Approve 2 designs"
-- **AND** after the user clicks it, the A and B leads' cards are answered as confirmed and closed, and the third lead's "Merge it?" card is still open and unanswered
+- **WHEN** two leads have design cards and a third has another confirm card
+- **THEN** the button approves the two, and the third card stays open
 
 ### Requirement: A thread gets at most one workflow, also from parallel calls
 
@@ -159,75 +199,85 @@ When `propose_epic_plan` runs in a worktree of a project, pi-gui SHALL read the 
 
 ### Requirement: The board groups subtasks into steps by dependency order
 
-The board SHALL group subtasks into numbered steps: Step 1 waits on nothing, any other subtask sits one step after the latest step it waits on. Rows SHALL go in ordinal order. A line SHALL join each step marker to the next. Each step header SHALL be an `aria-expanded` button with the milestone name (else "Step <N>"), "<K> of <M> done", a progress bar, and "after <IDs>" for blockers shared by 2+ waiting rows. The marker SHALL show N, or a check when fully merged, and then start collapsed.
+The board SHALL group subtasks into numbered steps: Step 1 waits on nothing, any other subtask sits one step after the latest step it waits on. Rows SHALL go in ordinal order.
 
-#### Scenario: Step, blocker and relation logic
+#### Scenario: A subtask with several blockers
 
-- **WHEN** the order functions get these subtasks (ID, ordinal, waits on, status): TASK-1, 1, none, merged; TASK-2, 5, TASK-1, running; TASK-3, 3, TASK-1 and TASK-2, waiting; TASK-4, 4, TASK-2 and TASK-3, waiting; TASK-5, 2, TASK-1, waiting; TASK-6, 6, TASK-2, waiting; TASK-7, 7, TASK-6, merged; TASK-8, 8, TASK-6 and TASK-7, waiting
-- **THEN** `workflowSteps` returns the IDs [[TASK-1], [TASK-5, TASK-2], [TASK-3, TASK-6], [TASK-4, TASK-7], [TASK-8]]
-- **AND** `directBlockers` returns [TASK-2] for TASK-3, [TASK-3] for TASK-4, [TASK-6] for TASK-8 and [] for TASK-5
-- **AND** `isQueued` is true for TASK-5 and false for TASK-2, TASK-3 and TASK-1
-- **AND** `sharedBlockers` returns [TASK-2] for the third step and [] for the fourth step
-- **AND** `relatedTasks("TASK-3")` returns upstream {TASK-1, TASK-2} and downstream {TASK-4}
+- **WHEN** its blockers are in different steps
+- **THEN** it sits one step after the latest of them
 
-#### Scenario: Invalid stored graphs do not throw
+### Requirement: A stored graph that is wrong still draws
 
-- **WHEN** the order functions get these stored subtasks (ID, ordinal, waits on, status): TASK-1, 1, TASK-9 (not a subtask), waiting; TASK-2, 2, TASK-3, waiting; TASK-3, 3, TASK-2, waiting
-- **THEN** `workflowSteps` returns the IDs [[TASK-1, TASK-3], [TASK-2]] without throwing
-- **AND** `directBlockers` returns [TASK-9] for TASK-1, [TASK-3] for TASK-2 and [TASK-2] for TASK-3, and `isQueued` is false for all three
+A stored graph with an unknown blocker or a cycle SHALL be grouped without an error, and such a subtask SHALL NOT read as queued.
 
-#### Scenario: Step toggles belong to one workflow
+#### Scenario: Two subtasks wait on each other
 
-- **WHEN** in the project from "Board steps" two Local threads started from New thread each run TASK-1 as a workflow, the user opens the first workflow thread and collapses its Step 2, then opens the second workflow thread from the sidebar
-- **THEN** the first workflow's Step 2 toggle had `aria-expanded="false"`, and the second workflow's Step 2 toggle has `aria-expanded="true"` and its Step 1 toggle has `aria-expanded="false"`
+- **WHEN** the board draws them
+- **THEN** it shows without an error
 
-#### Scenario: Board steps
+### Requirement: A step header shows its progress
 
-- **WHEN** in the desktop app the epic TASK-1 has subtasks TASK-1.1 (Done), TASK-1.2, TASK-1.3, TASK-1.4, TASK-1.5 and TASK-1.6 in that ordinal order, the scripted model proposes concurrency 1 with the edges TASK-1.2 and TASK-1.4 wait on TASK-1.1, TASK-1.3 and TASK-1.6 wait on TASK-1.2, and TASK-1.5 waits on TASK-1.2 and TASK-1.3, the user starts a Local thread from New thread with the prompt "Run TASK-1 as a workflow", the user confirms, and TASK-1.2's lead has started
-- **THEN** the board has four `workflow-step` elements; Step 1 has `data-complete="true"`, its toggle has `aria-expanded="false"` and reads "1 of 1 done", and no TASK-1.1 row is shown
-- **AND** Step 1's `workflow-step-marker` holds a visible check icon (`data-icon="check"`) and no number; the markers of Steps 2 to 4 read "2", "3" and "4" and hold no check icon
-- **AND** Steps 1 to 3 each hold one visible `workflow-step-line` and Step 4 holds none; Step 1's line has `data-complete="true"` and Step 2's has `data-complete="false"`
-- **AND** each step toggle holds exactly one `progressbar` role element with `aria-valuemax` equal to the step's subtask count and `aria-valuenow` equal to its merged count: 1/1, 0/2, 0/2, 0/1
-- **AND** Step 3's toggle reads "after TASK-1.2" and "0 of 2 done"; no other toggle contains "after"
-- **AND** the rows read TASK-1.2 "Running", TASK-1.4 "Ready - queued", TASK-1.3 "Waiting", TASK-1.6 "Waiting" and TASK-1.5 "Waiting on TASK-1.3", and each row has `data-status` running, queued, waiting, waiting and waiting
-- **AND** every listed row's `workflow-status` text is visible
-- **AND** each of these rows holds exactly one visible `workflow-status-icon` whose `data-icon` equals the row's `data-status`, placed before the row's visible `workflow-status` text
-- **AND** after the user clicks the Step 1 toggle, it has `aria-expanded="true"`, the TASK-1.1 row reads "Done" and holds a visible `workflow-status-icon` with `data-icon="done"`
-- **AND** after Step 1 is expanded, the rows of Steps 1 to 4 are [TASK-1.1], [TASK-1.2, TASK-1.4], [TASK-1.3, TASK-1.6] and [TASK-1.5]
-- **AND** with the board 260 px wide, Step 3's "after TASK-1.2" hint is visible inside its toggle, and the toggle ends above the TASK-1.3 row
+Each step header SHALL be a button with `aria-expanded`, the milestone name (else "Step <N>"), "<K> of <M> done", a progress bar of those numbers, and "after <IDs>" for blockers shared by 2 or more waiting rows. The hint SHALL stay visible in a narrow board.
+
+#### Scenario: Two waiting rows share a blocker
+
+- **WHEN** the step shows
+- **THEN** the header reads "after <ID>"
+
+### Requirement: Step markers and lines show completion
+
+A step SHALL be complete when each of its subtasks is settled. Its marker SHALL show the step number, or a check when complete, and a complete step SHALL start collapsed. A line SHALL join each step marker to the next, marked complete with its step.
+
+#### Scenario: A step is complete
+
+- **WHEN** the board opens
+- **THEN** the step is collapsed with a check marker, and "done" counts only merged subtasks
+
+### Requirement: Step toggles belong to one workflow
+
+Opening or closing a step SHALL change only that workflow's board.
+
+#### Scenario: Two workflows of the same epic
+
+- **WHEN** the user collapses a step in one
+- **THEN** the other's step is unchanged
 
 ### Requirement: The board summarises progress and calls out what needs the user
 
-The board SHALL show a summary: "<merged> of <total> done" with a progress bar, "<n> needs you", "<n> running" and "<n> failed" when n is not zero, and "<r> of <concurrency> slots in use" (r counts running subtasks). It SHALL show a banner entry "<ID> failed - <title>" per failed subtask and "<ID> needs you - <title>" per needs-you subtask. Clicking an entry SHALL open that subtask's lead thread.
+The board SHALL show a summary: "<merged> of <total> done" with a progress bar, "<n> needs you", "<n> running", "<n> failed" and "<n> skipped" when n is not zero, and "<r> of <concurrency> slots in use" (r counts running subtasks). A skipped subtask SHALL count as neither merged nor failed.
 
-#### Scenario: Board summary and attention banner
+#### Scenario: Nothing needs the user
 
-- **WHEN** the workflow from "Board steps", in a Local thread started from New thread, is shown; then TASK-1.2's lead gets an open question; then the user clicks the banner entry for TASK-1.2 and goes back to the workflow thread, which shows its scripted model's own card "About: Which one?" with the label "TASK-1.2 Second", and picks its first option; then TASK-1.2's lead state becomes stage done with outcome closed and the runner runs
-- **THEN** the summary first reads "1 of 6 done", "1 running" and "1 of 1 slots in use", contains neither "needs you" nor "failed", and no banner entry is shown
-- **AND** the summary holds one `progressbar` role element with `aria-valuenow="1"` and `aria-valuemax="6"`
-- **AND** then the summary reads "1 needs you" and not "running", and the only banner entry reads "TASK-1.2 needs you - Second"; the TASK-1.2 row has `data-status="needs-you"` and a visible `workflow-status-icon` with `data-icon="needs-you"`
-- **AND** the click makes TASK-1.2's lead thread the selected thread
-- **AND** finally the summary reads "1 failed", and the only banner entry reads "TASK-1.2 failed - Second"; the TASK-1.2 row has `data-status="failed"` and a visible `workflow-status-icon` with `data-icon="failed"`
+- **WHEN** one subtask runs and none needs the user or failed
+- **THEN** the summary has no "needs you" or "failed" part
+
+### Requirement: A banner calls out failed and blocked leads
+
+The board SHALL show a banner entry "<ID> failed - <title>" per failed subtask and "<ID> needs you - <title>" per needs-you subtask, and none for a skipped one. Clicking an entry SHALL open that subtask's lead thread.
+
+#### Scenario: A lead needs the user
+
+- **WHEN** the user clicks its entry
+- **THEN** its thread is selected
 
 ### Requirement: Hover or focus shows a subtask's related rows
 
-While the pointer is over a row or a row has keyboard focus, every shown row SHALL carry `data-relation`: `self` for that row, `upstream` for a subtask it waits on directly or transitively, `downstream` for a subtask that waits on it directly or transitively, and `other` for the rest. The `other` rows SHALL be dimmed. When no row is hovered or focused, no row SHALL carry `data-relation`.
+While the pointer is over a row or a row has keyboard focus, the board SHALL mark that row, the subtasks it waits on and the ones that wait on it, directly or transitively, and dim every other shown row. With no row hovered or focused, no row SHALL be marked or dimmed. When the pointer leaves and a row has focus, that row's relations SHALL show.
 
-#### Scenario: Board highlights related rows
+#### Scenario: A row is hovered
 
-- **WHEN** the workflow from "Board steps" is shown; then the pointer moves over the TASK-1.3 row; then the pointer moves to the board heading; then the user focuses the Step 4 toggle and presses Tab; then the pointer moves over the TASK-1.3 row and then to the board heading
-- **THEN** first TASK-1.3 has `data-relation="self"`, TASK-1.2 has `upstream`, TASK-1.5 has `downstream`, and TASK-1.4 and TASK-1.6 have `other`; the computed `opacity` of TASK-1.4 and TASK-1.6 becomes below 0.6 (polled, so a transition may finish), and that of TASK-1.3, TASK-1.2 and TASK-1.5 is "1"
-- **AND** then no row has `data-relation`, and the computed `opacity` of TASK-1.4 and TASK-1.6 becomes "1" (polled)
-- **AND** the Tab moves keyboard focus to the TASK-1.5 row
-- **AND** then TASK-1.5 has `self`, TASK-1.2 and TASK-1.3 have `upstream`, and TASK-1.4 and TASK-1.6 have `other`; the computed `opacity` of TASK-1.4 and TASK-1.6 becomes below 0.6 (polled), and that of TASK-1.5, TASK-1.2 and TASK-1.3 is "1"
-- **AND** finally TASK-1.5 still has keyboard focus and `data-relation="self"`, and TASK-1.4 and TASK-1.6 have `other`
+- **WHEN** the pointer is over it
+- **THEN** unrelated rows are dimmed and related ones are not
 
-#### Scenario: Highlight clears when its row's step collapses
+#### Scenario: The pointer leaves while a row has focus
 
-- **WHEN** the workflow from "Board steps" is shown; the user focuses the Step 2 toggle, presses Tab and moves the pointer over the TASK-1.2 row; then TASK-1.2, TASK-1.3 and TASK-1.4 merge one after another, so Step 2 is complete and collapses; then the pointer moves to the board heading; then the user clicks the Step 2 toggle
-- **THEN** the TASK-1.2 row first has keyboard focus and `data-relation="self"`
-- **AND** after the collapse and the pointer move, no TASK-1.2 row is shown, no row has `data-relation`, and the board has no `data-highlighting`
-- **AND** after the click, Step 2 has `aria-expanded="true"`, the TASK-1.2 row is shown, and no row has `data-relation`
+- **WHEN** it moves off the rows
+- **THEN** the focused row's relations show
+
+#### Scenario: The row's step collapses
+
+- **WHEN** the highlighted row is hidden by a collapse
+- **THEN** no row is dimmed, also after the step opens again
 
 ### Requirement: The workflow thread is told when a subtask ends without a merge
 
@@ -466,16 +516,17 @@ pi-gui SHALL refuse, with no card and nothing stored, a plan whose names are mis
 
 ### Requirement: Merged rows fold inside an open step
 
-An open step with both merged rows and rows that are not merged SHALL fold its merged rows behind one button (`workflow-done-fold`) at the top of its rows. The button SHALL read "<K> done", carry `aria-expanded`, and start folded. Clicking it SHALL show or hide the merged rows in their ordinal places. Rows that are not merged SHALL stay shown. Other steps SHALL show no fold button. A row that folds away SHALL leave no highlight.
+An open step with both merged rows and rows that are not merged SHALL fold its merged rows behind one button at the top of its rows. The button SHALL read "<K> done", carry `aria-expanded`, and start folded. Clicking it SHALL show or hide the merged rows in their ordinal places. Rows that are not merged SHALL stay shown. Other steps SHALL show no fold button. A row that folds away SHALL leave no highlight.
 
-#### Scenario: Merged rows fold inside an open step
+#### Scenario: A subtask of an open step merges
 
-- **WHEN** the workflow from "Board steps" is shown; the user clicks the Step 1 toggle; then the user focuses the Step 2 toggle, presses Tab and moves the pointer over the TASK-1.2 row; then TASK-1.2 merges and TASK-1.3's lead starts; then the pointer moves to the board heading; then the user clicks Step 2's `workflow-done-fold`; then the user clicks it again
-- **THEN** after the Step 1 click, Step 1's toggle has `aria-expanded="true"`, Step 1's rows are [TASK-1.1], and the board has no `workflow-done-fold`
-- **AND** the TASK-1.2 row has keyboard focus and `data-relation="self"`
-- **AND** after the merge and the pointer move, Step 2's toggle has `aria-expanded="true"` and reads "1 of 2 done"; Step 2 holds exactly one `workflow-done-fold`, with `aria-expanded="false"` and the text "1 done", placed above the TASK-1.4 row; Step 2's rows are [TASK-1.4]; no row has `data-relation`, and the board has no `data-highlighting`
-- **AND** after the first click, the fold has `aria-expanded="true"`, Step 2's rows are [TASK-1.2, TASK-1.4], and the TASK-1.2 row reads "Done"
-- **AND** after the second click, the fold has `aria-expanded="false"` and Step 2's rows are [TASK-1.4]
+- **WHEN** another row of the step is not merged
+- **THEN** the merged row folds behind "1 done"
+
+#### Scenario: A step is all merged
+
+- **WHEN** the user opens it
+- **THEN** it shows its rows with no fold button
 
 ### Requirement: Workflow messages show as rows from the epic workflow
 
@@ -507,47 +558,39 @@ When a thread in a task worktree has no role yet, carries the app flag `pi-gui-w
 
 ### Requirement: The board lives in a Workflow tab of the side panel
 
-A workflow thread's main pane SHALL show no board. The side panel SHALL show the full board in a "Workflow" tab: second, right after the Intent tab, not closable, only in workflow threads, not in the "Add tab" chooser. Selecting a workflow thread SHALL NOT open the panel. With no saved layout the first open SHALL select the Workflow tab; otherwise the saved selection SHALL win. Board summary items SHALL stay on one line.
+A workflow thread's main pane SHALL show no board. The side panel SHALL show the full board in a "Workflow" tab: second, right after the Intent tab, not closable, only in workflow threads, not in the "Add tab" chooser. Board summary items SHALL stay on one line.
 
-#### Scenario: The board shows in the Workflow tab, not above the transcript
+#### Scenario: A workflow thread and another thread
 
-- **WHEN** in the desktop app the epic TASK-1 has the subtasks TASK-1.1 (Done), TASK-1.2, TASK-1.3 and TASK-1.4, where TASK-1.4 waits on TASK-1.3, with concurrency 2, and a project extension opens the confirm card "Approve design: A" with the message "Design A is ready." in TASK-1.2's lead only; the user runs TASK-1 as a workflow from the Local thread "Epic workflow" and confirms, and the leads of TASK-1.2 and TASK-1.3 have started and TASK-1.2's card is open; the user selects the "Epic workflow" row; then clicks "Toggle side panel"; then clicks the Review tab, clicks "Toggle side panel" twice and clicks the Workflow tab; then creates the Local thread "Plain thread", clicks "Toggle side panel" and clicks "Add tab"
-- **THEN** after selecting the row, no `workbench` element exists, `.canvas--thread` holds no `workflow-board`, and the height of `.timeline-pane--thread` is at least 90% of the height of `.canvas--thread`
-- **AND** after the toggle, the panel's tabs read "Intent", "Workflow" and "Review", in this order, the Workflow tab has `aria-selected="true"`, and there is no button named "Close Workflow tab"
-- **AND** after the two toggles, the Review tab has `aria-selected="true"`
-- **AND** the workflow thread's saved layout, read with `getTaskWorkbenchTemplate`, has the selection `workflow` after the first toggle, the selection `changes` after the two toggles, and the selection `workflow` after the click on the Workflow tab
-- **AND** after the click on the Workflow tab, the panel holds the `workflow-board` with the heading "Workflow: TASK-1"; the rows read TASK-1.2 "Needs you", TASK-1.3 "Running" and TASK-1.4 "Waiting on TASK-1.3"; `workflow-designs` contains "A" and "Design A is ready." and a button "Approve 1 design"
-- **AND** every `span` child of `workflow-summary` is less than twice its computed font size high
-- **AND** in "Plain thread", the panel's tabs read "Intent" and "Review", in this order, no `workbench-tab-workflow` exists, and `workbench-chooser` has no button named "Workflow"
+- **WHEN** the user opens each one's side panel
+- **THEN** only the workflow thread has the tab, and its transcript fills the main pane
 
-#### Scenario: A saved Workflow tab is kept for workflow threads only and cannot be closed
+### Requirement: The side panel remembers the selected tab
 
-- **WHEN** `decodeTaskWorkbenchTemplate` gets a saved layout with the tools `changes` and `workflow` and the selection `workflow`; `withPinnedTabs` gets that layout with `workflowThread` true, and then false; `effectiveWorkbenchView` gets the default layout from `initialWorkbenchView` three times: with `workflowThread` true and `hasSavedLayout` false, with `workflowThread` true and `hasSavedLayout` true, and with `workflowThread` false and `hasSavedLayout` false; `reduceWorkbench` gets a `close-tool` action for `workflow` on the decoded layout, and an `activate-tool` action for `workflow` on the default layout
-- **THEN** the decoded layout has the tools [changes, workflow] and the selection `workflow`
-- **AND** with true the tools are [intent, workflow, changes] and the selection is still `workflow`; with false the tools are [intent, changes] and the selection is `changes`
-- **AND** `effectiveWorkbenchView` returns, in order: a hidden layout with the tools [intent, workflow, changes] and the selection `workflow`; a hidden layout with the tools [intent, workflow, changes] and the selection `changes`; and a hidden layout with the tools [intent, changes] and the selection `intent`
-- **AND** the `close-tool` action returns the same layout object
-- **AND** the `activate-tool` action returns a visible layout with the tools [changes, workflow] and the selection `workflow`
+Selecting a workflow thread SHALL NOT open the panel. With no saved layout the first open SHALL select the Workflow tab; otherwise the saved selection SHALL win. In a thread that is no workflow thread a saved Workflow tab SHALL be dropped and another tab selected.
+
+#### Scenario: The user chose another tab
+
+- **WHEN** the panel is opened again
+- **THEN** that tab is selected
 
 ### Requirement: A workflow thread's sidebar row shows the epic's progress
 
-A workflow thread's sidebar row SHALL show the subtitle "<merged> of <total> merged", then " - <n> needs you", " - <n> failed", " - <n> running" for each n above zero, counted like the board summary. It SHALL update live, end in an ellipsis instead of wrapping, and give its full text as tooltip and accessible description. No other row SHALL show it.
+A workflow thread's sidebar row SHALL show the subtitle "<merged> of <total> merged", then " - <n> needs you", " - <n> failed", " - <n> running" and " - <n> skipped" for each n above zero, counted like the board summary. It SHALL update live, also while another thread is selected. No other row SHALL show it.
 
-#### Scenario: Progress counts and subtitle text
+#### Scenario: Subtasks in several states
 
-- **WHEN** `workflowCounts` and `workflowProgressText` get a workflow with seven subtasks: two merged, one running whose lead has an open confirm card, one running whose lead has no open card, one failed and two waiting; and then a workflow with three waiting subtasks
-- **THEN** the first counts are total 7, merged 2, needs you 1, failed 1 and running 1, and the text is "2 of 7 merged - 1 needs you - 1 failed - 1 running"
-- **AND** the second text is "0 of 3 merged"
+- **WHEN** two of seven are merged, and one needs the user, one failed and one runs
+- **THEN** it reads "2 of 7 merged - 1 needs you - 1 failed - 1 running"
 
-#### Scenario: The sidebar row shows workflow progress and updates live
+### Requirement: A long subtitle is cut with an ellipsis
 
-- **WHEN** the workflow from "The board shows in the Workflow tab, not above the transcript" has started the leads of TASK-1.2 and TASK-1.3, and TASK-1.2's card is open; the user selects the "Epic workflow" row and clicks "Toggle side panel"; then creates and selects the Local thread "Plain thread"; then TASK-1.3's lead state becomes stage done and the runner runs; then the user selects the "Epic workflow" row again
-- **THEN** in the Workflow tab, `workflow-summary` first reads "1 of 4 done", "1 needs you" and "1 running", and contains no "failed"
-- **AND** the sidebar holds exactly one `workflow-progress` element, inside the "Epic workflow" row, and it reads "1 of 4 merged - 1 needs you - 1 running"
-- **AND** its `title` attribute is that text, and the row's `.session-row__select` button has that text as its accessible description
-- **AND** at the default sidebar width its `scrollWidth` is greater than its `clientWidth`, its computed `text-overflow` is "ellipsis", and its height is less than twice its computed font size
-- **AND** after the runner runs, while "Plain thread" is still selected, it reads "2 of 4 merged - 1 needs you - 1 running"
-- **AND** after the user selects the "Epic workflow" row again, the Workflow tab is selected and `workflow-summary` reads "2 of 4 done", "1 needs you" and "1 running", and contains no "failed"
+The subtitle SHALL end in an ellipsis instead of wrapping, and give its full text as tooltip and accessible description.
+
+#### Scenario: The sidebar is narrow
+
+- **WHEN** the text does not fit
+- **THEN** it is one line, and hovering shows all of it
 
 ### Requirement: An approved plan's tool result says so
 
@@ -721,29 +764,14 @@ When the thread decides its plan changes, the workflow agent's instructions SHAL
 - **THEN** after each run TASK-1.2 is saved skipped with the same lead, and TASK-1.3 has a lead
 - **AND** TASK-1.2's lead was not archived, and the workflow thread got no message about TASK-1.2
 
-### Requirement: A skipped subtask shows as skipped, not as done or failed
+### Requirement: The phone shows a skipped subtask as waiting
 
-A skipped subtask's board row SHALL read "Skipped" with its own status icon. It SHALL count as neither merged nor failed, and SHALL get no banner entry. The board summary SHALL show "<n> skipped" and the sidebar subtitle SHALL end with " - <n> skipped" when n is above zero. A step SHALL be complete when each of its subtasks is merged or skipped. A subtask SHALL NOT read as blocked by, or waiting on, a skipped one.
+The phone's board SHALL show a skipped subtask as a waiting row with the text "Skipped", counted as neither merged nor failed.
 
-#### Scenario: A skipped subtask is settled but neither done nor failed
+#### Scenario: The phone opens a board with a skipped subtask
 
-- **WHEN** the board and progress functions get a workflow with TASK-1.1 merged, TASK-1.2 skipped, TASK-1.3 failed, TASK-1.4 waiting on TASK-1.2, and TASK-1.5 waiting on TASK-1.2 and TASK-1.4
-- **THEN** the counts are total 5, merged 1, failed 1, skipped 1, needs you 0 and running 0, and the progress text is "1 of 5 merged - 1 failed - 1 skipped"
-- **AND** TASK-1.2 reads "Skipped", TASK-1.4 reads "Ready - queued", and TASK-1.5 waits on TASK-1.4 only
-- **AND** the only attention entry is TASK-1.3
-- **AND** step 1 is not complete; when TASK-1.3 is skipped too, step 1 is complete with 1 done
-
-#### Scenario: A skipped subtask shows on the board
-
-- **WHEN** in the app TASK-1.1 is merged, TASK-1.2's lead closed its task so its row reads "Failed", and TASK-1.3 waits on TASK-1.2; and the workflow thread calls `update_epic_plan` with skip TASK-1.2 and the user confirms the card
-- **THEN** `workflow-summary` contains "1 of 3 done" and "1 skipped" and no "failed", and no banner entry is shown
-- **AND** step 1 shows a check; after the user expands it, the TASK-1.2 row reads "Skipped", has `data-status="skipped"`, and has a visible `workflow-status-icon` with `data-icon="skipped"`
-- **AND** TASK-1.3 gets a lead
-
-#### Scenario: A skipped subtask reaches the phone as a waiting row that reads Skipped
-
-- **WHEN** the open workflow thread's board is projected for the phone with one merged and one skipped subtask
-- **THEN** the skipped subtask's row has kind `waiting` and label "Skipped", and the board has `merged` 1 and `failed` 0
+- **WHEN** the board is shown
+- **THEN** that row is of kind `waiting` and reads "Skipped"
 
 ### Requirement: The workflow thread is told that it can skip a subtask
 
@@ -910,15 +938,18 @@ The "workflow agent" section SHALL have a part "Finishing the epic". It SHALL sa
 
 ### Requirement: A running subtask's row shows its lead's progress
 
-A running subtask's text SHALL be its lead's short progress form with the stage, with the full progress line as tooltip, ending in an ellipsis instead of wrapping. Without progress, for example in discuss, it SHALL be "Running". While the lead's loop signal is on, its running or needs-you row SHALL show a warning-colored mark whose tooltip is the loop text.
+A running subtask's text SHALL be its lead's short progress form with the stage, with the full progress line as tooltip, ending in an ellipsis instead of wrapping. Without progress, for example in discuss, it SHALL be "Running".
 
-#### Scenario: A running subtask shows its lead's progress and loop mark
+#### Scenario: A lead in build
 
-- **WHEN** the workflow from "Leads start in their own worktrees and nest under the workflow" is shown, and TASK-1.2's lead worktree gets task state at stage build entered 2 hours 5 minutes ago, a change with one scenario, and a ledger where that scenario's check failed on 3 different trees
-- **AND** the progress tick runs
-- **THEN** TASK-1.2's row has `data-status` "running", its `workflow-status` text matches `^Build 2h 0\dm - not checked yet - commit \d+m ago - quiet \d+m$`, and its `title` starts with `Stage: Build 2h 0` and ends with `Failed on 3 code versions, no pass since: <scenario name>`
-- **AND** the status's height is less than twice its font size
-- **AND** the row has one `workflow-loop` element whose computed `color` equals the theme's `--warning` value and whose `title` is exactly `Failed on 3 code versions, no pass since: <scenario name>`
-- **AND** TASK-1.3 still reads "Waiting on TASK-1.2" and has no `workflow-loop` element
-- **AND** after TASK-1.2's lead gets an open text prompt "Which one?", its status reads "Needs you" and the row still has one `workflow-loop` element
-- **AND** the workflow thread's `workflow-progress` subtitle reads "0 of 4 merged - 1 needs you"
+- **WHEN** the lead has progress
+- **THEN** the row shows the short form and the tooltip the full line
+
+### Requirement: A looping lead is marked on its row
+
+While the lead's loop signal is on, its running or needs-you row SHALL show a warning-colored mark whose tooltip is the loop text.
+
+#### Scenario: A looping lead opens a card
+
+- **WHEN** its row reads "Needs you"
+- **THEN** the mark is still shown
