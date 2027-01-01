@@ -1112,6 +1112,8 @@ export interface PiDesktopApi {
       readonly withAttachments?: boolean;
       /** The sidebar's quick answer: return only when the answer's outcome has landed. */
       readonly untilOutcome?: boolean;
+      /** The message id of the answer's text. A failed message that keeps the text has it. */
+      readonly messageId?: string;
     },
   ): Promise<DesktopAppState>;
   setNotificationPreferences(

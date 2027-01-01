@@ -38,7 +38,12 @@ import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands
 import { recordSendError } from "../application/action-error-scope";
 import { describeStoreError } from "../application/describe-store-error";
 import { phoneSubmitOptions } from "../remote/phone-commands";
-import { SentMessages, type SendAttempt, type SendOutcomeListener } from "./sent-messages";
+import {
+  MAX_ACCEPTED,
+  SentMessages,
+  type SendAttempt,
+  type SendOutcomeListener,
+} from "./sent-messages";
 import { CardClaims, lostMessage, type CardAnswerer, type CardClaim } from "./card-claims";
 import {
   formatSessionConfigStatus,
@@ -273,8 +278,9 @@ export interface ConversationOwner {
       readonly text?: string;
       readonly withAttachments?: boolean;
       readonly untilOutcome?: boolean;
+      readonly messageId?: string;
     },
-    attachmentsFrom?: SessionRef,
+    from?: SessionRef,
   ): Promise<DesktopAppState>;
   /** Dismisses a choice or cancels a confirmation from the window. */
   closeQuestionCard(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
@@ -384,8 +390,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       editFailedMessage(store, sessionRef, messageId, draft),
     hasMessage: (sessionRef, messageId) => hasMessage(store, sessionRef, messageId),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
-    answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
-      answerQuestionCard(store, sessionRef, answer, attachmentsFrom),
+    answerQuestionCard: (sessionRef, answer, from) =>
+      answerQuestionCard(store, sessionRef, answer, from),
     closeQuestionCard: (sessionRef, response) => closeQuestionCard(store, sessionRef, response),
     answerCardFromPhone: (sessionRef, answer) => answerCardFromPhone(store, sessionRef, answer),
     setSessionModelFromPhone: (sessionRef, provider, modelId, billing) =>
@@ -1088,6 +1094,15 @@ async function sendComposerSubmit(
   /** Whether this send already took its text out of the saved draft. */
   let draftCleared = false;
   const draftAtSend = store.conversationState.composerDraftsBySession.get(key) ?? "";
+  // A shell command leaves the composer's files there, and the next message may take them while it
+  // runs. Only files that the composer never held go back.
+  const filesAtSend = new Set(
+    (store.conversationState.composerAttachmentsBySession.get(key) ?? []).map(({ id }) => id),
+  );
+  const returnedFiles =
+    !keepsComposer && shellDraftMode(text) !== undefined
+      ? attachments.filter(({ id }) => !filesAtSend.has(id))
+      : attachments;
   /** What was typed since the send. The saved draft from before it is the sent text. */
   const draftSinceSend = (): string => {
     const draft = store.conversationState.composerDraftsBySession.get(key) ?? "";
@@ -1110,7 +1125,10 @@ async function sendComposerSubmit(
     edit: QueuedComposerEditState | undefined,
     publishDraft = false,
   ): Promise<void> => {
-    const back = joinReturnedInput({ text: textInput, attachments }, composerNow(edit));
+    const back = joinReturnedInput(
+      { text: textInput, attachments: returnedFiles },
+      composerNow(edit),
+    );
     holdComposerInput(store, key, back);
     if (publishDraft) store.setComposerDraftForSession(sessionRef, back.text, "command");
     if (edit && store.getQueuedComposerEditState(sessionRef)?.messageId === edit.messageId) {
@@ -1187,7 +1205,7 @@ async function sendComposerSubmit(
       sessionRef,
       { ...edit, restoreDraft: now.text },
       textInput,
-      attachmentsWith(attachments, now.attachments),
+      attachmentsWith(returnedFiles, now.attachments),
     );
     attempt.failed();
     return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
@@ -1510,24 +1528,36 @@ async function sendComposerSubmit(
       // An extension command cleared the shown draft before sending, so the text goes there too.
       await putBack(editingState, resolvedRuntimeSlashCommand?.source === "extension");
     }
-    if (cardText) throw error;
+    // Card text that pi took is not refused; only its run failed.
+    if (cardText && !taken) throw error;
     if (!taken) attempt.failed(describeStoreError(error));
     return store.withSessionError(sessionRef, error);
   }
 }
 
 /** The text typed on a card reaches the thread as the user's own message, not through its composer. */
+/** Resolves once the thread has the text. A send that closes questions ends soon and closes them first. */
 function deliverCardText(
   store: ComposerStore,
   sessionRef: SessionRef,
   text: string,
   attachments: readonly ComposerAttachment[],
-  options: { readonly closesQuestions: boolean },
-): Promise<DesktopAppState> {
-  return submitComposerToSession(store, sessionRef, text, attachments, {
-    userSubmit: true,
-    allowCommands: false,
-    cardText: options,
+  options: { readonly closesQuestions: boolean; readonly messageId?: string },
+): Promise<void> {
+  const { closesQuestions, messageId } = options;
+  return new Promise((resolve, reject) => {
+    submitComposerToSession(store, sessionRef, text, attachments, {
+      userSubmit: true,
+      allowCommands: false,
+      cardText: { closesQuestions },
+      ...(messageId !== undefined ? { messageId } : {}),
+      ...(closesQuestions
+        ? {}
+        : {
+            onOutcome: (error?: string) =>
+              error === undefined ? resolve() : reject(new Error(error)),
+          }),
+    }).then(() => resolve(), reject);
   });
 }
 
@@ -1537,12 +1567,16 @@ type CardAnswer = {
   readonly text?: string;
   readonly withAttachments?: boolean;
   readonly untilOutcome?: boolean;
+  /** The message id of the answer's text. */
+  readonly messageId?: string;
 };
 type CardOutcome =
-  | { readonly state: DesktopAppState; readonly refused?: string }
+  | { readonly state: DesktopAppState; readonly refused?: string; readonly textError?: string }
   | { readonly lost: CardClaim | undefined };
 interface CardAttempt {
   refused?: string;
+  /** Why the thread did not take the answer's text. */
+  textError?: string;
 }
 
 async function respondToCard(
@@ -1575,14 +1609,72 @@ async function answerQuestionCard(
   store: ComposerStore,
   sessionRef: SessionRef,
   answer: CardAnswer,
-  attachmentsFrom?: SessionRef,
+  /** The thread whose composer the answer came from. */
+  from?: SessionRef,
 ): Promise<DesktopAppState> {
-  const outcome = await answerCardAs(store, sessionRef, answer, attachmentsFrom, "desktop");
-  if ("state" in outcome) return outcome.state;
-  if (answer.text?.trim() || answer.withAttachments === true) {
-    throw new Error(CARD_CLOSED_ERROR);
+  await store.initialize();
+  const attachments =
+    from && answer.withAttachments === true
+      ? [...(store.conversationState.composerAttachmentsBySession.get(sessionKey(from)) ?? [])]
+      : [];
+  const dialog = store.pendingDialog(sessionRef, answer.requestId);
+  const sendsNote =
+    answer.option !== undefined && dialog?.kind === "select" && dialog.takesNote === true;
+  const outcome = await answerCardAs(
+    store,
+    sessionRef,
+    answer,
+    answer.withAttachments === true ? from : undefined,
+    "desktop",
+  );
+  const text = answer.text?.trim() ?? "";
+  const lost = "lost" in outcome;
+  if (lost && !text && answer.withAttachments !== true) {
+    return store.refreshState({ clearLastError: true });
   }
-  return store.refreshState({ clearLastError: true });
+  // A note goes with the pick, so a refused pick of a closed card loses it.
+  const noteLost = "state" in outcome && sendsNote && text !== "";
+  const reason = lost
+    ? CARD_CLOSED_ERROR
+    : (outcome.textError ?? (noteLost ? outcome.refused : undefined));
+  if (reason === undefined || (!lost && store.pendingDialog(sessionRef, answer.requestId))) {
+    return "state" in outcome ? outcome.state : store.refreshState({ clearLastError: true });
+  }
+  // A card of another thread keeps nothing: the caller puts the text back into its composer.
+  if (!from || sessionKey(from) === sessionKey(sessionRef)) {
+    await keepFailedAnswer(store, sessionRef, answer.messageId, text, attachments, reason);
+  }
+  throw new Error(reason);
+}
+
+/** Keeps a lost card answer's input as a failed message of the thread, with Retry and Edit. */
+async function keepFailedAnswer(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string | undefined,
+  text: string,
+  attachments: readonly ComposerAttachment[],
+  reason: string,
+): Promise<void> {
+  if ((!text && attachments.length === 0) || !store.sessionFromState(sessionRef)) return;
+  const key = sessionKey(sessionRef);
+  putUnsent(store.conversationState.unsentMessagesBySession, key, {
+    id: messageId ?? `m-${randomUUID().replaceAll("-", "")}`,
+    text,
+    reason,
+    attachments: cloneComposerAttachments(attachments),
+  });
+  const ids = new Set(attachments.map((attachment) => attachment.id));
+  const composer = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
+  if (composer.some((attachment) => ids.has(attachment.id))) {
+    await setComposerAttachments(
+      store,
+      sessionRef,
+      composer.filter((attachment) => !ids.has(attachment.id)),
+    );
+  }
+  await store.persistUiState();
+  await store.refreshState({ markSelectedSessionViewed: false });
 }
 
 async function closeQuestionCard(
@@ -1634,7 +1726,34 @@ function finishAttempt(
   }
 }
 
-async function answerCardFromPhone(
+const phoneAnswers = new WeakMap<ComposerStore, Map<string, Promise<CardAnswerResult>>>();
+
+/** One result per answer id. The id is free again when the answer failed and its card is open. */
+function answerCardFromPhone(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  answer: PhoneCardAnswer,
+): Promise<CardAnswerResult> {
+  const messageId = "dismiss" in answer ? undefined : answer.messageId;
+  if (messageId === undefined) return runPhoneAnswer(store, sessionRef, answer);
+  let results = phoneAnswers.get(store);
+  if (!results) {
+    results = new Map();
+    phoneAnswers.set(store, results);
+  }
+  const key = `${sessionKey(sessionRef)}\n${messageId}`;
+  const earlier = results.get(key);
+  if (earlier) return earlier;
+  const result = runPhoneAnswer(store, sessionRef, answer).then((ended) => {
+    if (!ended.ok && store.pendingDialog(sessionRef, answer.requestId)) results.delete(key);
+    return ended;
+  });
+  results.set(key, result);
+  if (results.size > MAX_ACCEPTED) results.delete(results.keys().next().value!);
+  return result;
+}
+
+async function runPhoneAnswer(
   store: ComposerStore,
   sessionRef: SessionRef,
   answer: PhoneCardAnswer,
@@ -1644,7 +1763,15 @@ async function answerCardFromPhone(
   try {
     await store.initialize();
     const dialog = store.pendingDialog(sessionRef, requestId);
-    if (!dialog) return { ok: false, error: lostMessage(store.cardClaims.decided(key)) };
+    if (!dialog) {
+      const claim = store.cardClaims.decided(key);
+      const messageId = "dismiss" in answer ? undefined : answer.messageId;
+      // After a restart, the saved text says that the answer was taken.
+      if (!claim && messageId !== undefined && (await hasMessage(store, sessionRef, messageId))) {
+        return { ok: true };
+      }
+      return { ok: false, error: lostMessage(claim) };
+    }
     if (dialog.kind !== "select" && dialog.kind !== "confirm") {
       return { ok: false, error: "This is not a card." };
     }
@@ -1669,6 +1796,7 @@ async function answerCardFromPhone(
           requestId,
           ...(option !== undefined ? { option } : {}),
           ...(answer.text !== undefined ? { text: answer.text } : {}),
+          ...(answer.messageId !== undefined ? { messageId: answer.messageId } : {}),
         },
         undefined,
         "phone",
@@ -1676,6 +1804,7 @@ async function answerCardFromPhone(
     }
     if ("lost" in outcome) return { ok: false, error: lostMessage(outcome.lost) };
     if (outcome.refused !== undefined) return { ok: false, error: outcome.refused };
+    if (outcome.textError !== undefined) return { ok: false, error: outcome.textError };
     if (!store.pendingDialog(sessionRef, requestId)) return { ok: true };
     return {
       ok: false,
@@ -1696,7 +1825,7 @@ async function answerCardAs(
   by: CardAnswerer,
 ): Promise<CardOutcome> {
   await store.initialize();
-  const { requestId, option } = answer;
+  const { requestId, option, messageId } = answer;
   const text = answer.text?.trim() || undefined;
   const key = cardKey(sessionRef, requestId);
   const dialog = store.pendingDialog(sessionRef, requestId);
@@ -1727,18 +1856,32 @@ async function answerCardAs(
     : [];
   const note = pick && dialog.kind === "select" && dialog.takesNote === true ? text : undefined;
   const messageText = note ? "" : (text ?? "");
-  const hasMessage = messageText !== "" || attachments.length > 0;
-  const deliver = (closesQuestions: boolean) =>
-    tryDeliverCardText(
-      store,
-      sessionRef,
-      messageText,
-      attachments,
-      attachmentsFrom,
-      closesQuestions,
-    );
+  const sendsMessage = messageText !== "" || attachments.length > 0;
 
   const attempt: CardAttempt = {};
+  const deliver = async (closesQuestions: boolean) => {
+    // A repeat of a phone answer does not send its text again, also after a restart.
+    if (
+      by === "phone" &&
+      messageId !== undefined &&
+      (await hasMessage(store, sessionRef, messageId))
+    ) {
+      return undefined;
+    }
+    try {
+      await deliverCardText(store, sessionRef, messageText, attachments, {
+        closesQuestions,
+        ...(messageId !== undefined ? { messageId } : {}),
+      });
+    } catch (error) {
+      attempt.textError = describeStoreError(error);
+      return store.withSessionError(sessionRef, error);
+    }
+    if (attachmentsFrom && attachments.length > 0) {
+      await removeDeliveredAttachments(store, attachmentsFrom, attachments);
+    }
+    return undefined;
+  };
   const runCardAnswer = async (): Promise<DesktopAppState> => {
     if (pick) {
       const answerPick = () =>
@@ -1747,7 +1890,7 @@ async function answerCardAs(
           : !text && answer.untilOutcome
             ? store.answerQuickQuestion(sessionRef, pick)
             : respondToCard(store, sessionRef, pick, attempt);
-      if (!hasMessage) return answerPick();
+      if (!sendsMessage) return answerPick();
       if (running) {
         // The card is answered only once its text is in the turn, so a refused write leaves it open.
         const failed = await deliver(false);
@@ -1771,7 +1914,7 @@ async function answerCardAs(
     return (await deliver(false)) ?? store.refreshState({ clearLastError: true });
   };
 
-  if (!pick && !hasMessage) return { state: await store.refreshState({ clearLastError: true }) };
+  if (!pick && !sendsMessage) return { state: await store.refreshState({ clearLastError: true }) };
   const lost = store.cardClaims.take(key, {
     by,
     outcome: option !== undefined ? { type: "picked", option } : { type: "replied" },
@@ -1779,30 +1922,14 @@ async function answerCardAs(
   if (lost) return { lost };
   try {
     const state = await runCardAnswer();
-    return { state, ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}) };
+    return {
+      state,
+      ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}),
+      ...(attempt.textError !== undefined ? { textError: attempt.textError } : {}),
+    };
   } finally {
     finishAttempt(store, sessionRef, requestId, attempt);
   }
-}
-
-/** Delivers a card's message; a failure becomes the thread's error and is returned, else undefined. */
-async function tryDeliverCardText(
-  store: ComposerStore,
-  sessionRef: SessionRef,
-  text: string,
-  attachments: readonly ComposerAttachment[],
-  attachmentsFrom: SessionRef | undefined,
-  closesQuestions: boolean,
-): Promise<DesktopAppState | undefined> {
-  try {
-    await deliverCardText(store, sessionRef, text, attachments, { closesQuestions });
-  } catch (error) {
-    return store.withSessionError(sessionRef, error);
-  }
-  if (attachmentsFrom && attachments.length > 0) {
-    await removeDeliveredAttachments(store, attachmentsFrom, attachments);
-  }
-  return undefined;
 }
 
 async function removeDeliveredAttachments(

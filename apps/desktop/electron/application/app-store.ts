@@ -2410,10 +2410,11 @@ export class DesktopAppStore {
       readonly text?: string;
       readonly withAttachments?: boolean;
       readonly untilOutcome?: boolean;
+      readonly messageId?: string;
     },
-    attachmentsFrom?: SessionRef,
+    from?: SessionRef,
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.answerQuestionCard(sessionRef, answer, attachmentsFrom);
+    return this.conversationOwner.answerQuestionCard(sessionRef, answer, from);
   }
 
   /** Shows why a card button did nothing, as the same toast an extension's notify uses. */

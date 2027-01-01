@@ -366,6 +366,16 @@ test("a failed edit or command loses no text and no image", async () => {
   });
   const both = [image("sent-image"), image("added-image")];
   expect(command.held()).toEqual({ draft: "/deploy\n\ntyped", attachments: both, saved: both });
+
+  const shell = composerHost("idle", "!ls", "one");
+  shell.host.driver.sendUserMessage = async () => {
+    shell.host.conversationState.composerAttachmentsBySession.set(key, [image("later")]);
+    throw new Error("the shell command failed");
+  };
+  await createConversationOwner(shell.host as never).submitComposer(sessionRef, "!ls", {
+    messageId: `m-${"7".repeat(32)}`,
+  });
+  expect(shell.held()).toMatchObject({ draft: "!ls", attachments: [image("later")] });
 });
 
 test("a failure after the thread was removed is not kept", async () => {

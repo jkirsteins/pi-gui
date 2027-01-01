@@ -566,6 +566,7 @@ export function expectCardAnswer(value: unknown): {
   readonly text?: string;
   readonly withAttachments?: true;
   readonly untilOutcome?: true;
+  readonly messageId?: string;
 } {
   const record = expectRecord(value, "answer");
   const requestId = expectNonEmptyString(record.requestId, "answer.requestId");
@@ -579,8 +580,13 @@ export function expectCardAnswer(value: unknown): {
     throw new TypeError("answer must contain an option, text or attachments");
   }
   const untilOutcome = expectOptionalBoolean(record.untilOutcome, "answer.untilOutcome") === true;
+  const { messageId } = record;
+  if (messageId !== undefined && !isMessageId(messageId)) {
+    throw new TypeError("answer.messageId must be a message id");
+  }
   return {
     requestId,
+    ...(messageId !== undefined ? { messageId } : {}),
     ...(option !== undefined ? { option } : {}),
     ...(text ? { text } : {}),
     ...(withAttachments ? { withAttachments: true as const } : {}),

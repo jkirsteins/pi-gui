@@ -966,7 +966,7 @@ export function registerDesktopIpc({
             sessionId: expectNonEmptyString(rawSessionId, "sessionId"),
           },
           answer,
-          answer.withAttachments ? windows.targetForSender(event.sender) : undefined,
+          windows.targetForSender(event.sender),
         );
       }),
   );

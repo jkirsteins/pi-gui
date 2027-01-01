@@ -1,7 +1,7 @@
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import { describeStoreError } from "../application/describe-store-error";
 
-const MAX_ACCEPTED = 100;
+export const MAX_ACCEPTED = 100;
 
 export interface SendAttempt {
   /** The message was not taken, so a repeat of its id sends it again. */

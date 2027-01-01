@@ -637,6 +637,7 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly text?: string;
       readonly withAttachments?: boolean;
       readonly untilOutcome?: boolean;
+      readonly messageId?: string;
     },
   ) =>
     ipcRenderer.invoke(

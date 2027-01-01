@@ -376,6 +376,7 @@ function cardConversation() {
       sessionErrorsBySession: new Map<string, { message: string }>(),
       composerDraftsBySession: new Map<string, string>(),
       composerAttachmentsBySession: new Map<string, readonly unknown[]>(),
+      unsentMessagesBySession: new Map(),
       loadedTranscriptKeys: new Set<string>(["ws:idle", "ws:busy"]),
       sessionCommandsBySession: new Map<string, readonly unknown[]>(),
     },
@@ -383,8 +384,10 @@ function cardConversation() {
       sendUserMessage: write("send"),
       replaceQueuedMessages: write("queue"),
       unarchiveSession: async () => undefined,
+      hasUserMessage: async () => false,
     },
     cardClaims: new CardClaims(),
+    unsentMessageTaken: async () => undefined,
     ensureSessionReady: async () => undefined,
     runtimeForWorkspace: () => undefined,
     sessionFromState: (r: SessionRef) => ({
@@ -890,4 +893,99 @@ test("each MCP action reaches the waiting server, and a closed wait refuses", as
     });
   }
   expect(calls).toEqual([]);
+});
+
+const answerId = (digit: string) => `m-${digit.repeat(32)}`;
+
+function phoneAnswer(
+  made: ReturnType<typeof cardConversation>,
+  id: string,
+  thread: string,
+  content: { card: string; option?: number; text?: string },
+) {
+  return handlePhoneCommand(command(id, thread, { type: "answer", content }), made.phone);
+}
+
+const answered = (id: string) => ({ type: "command_result", content: { id, ok: true } });
+const notAnswered = (id: string, error: string) => ({
+  type: "command_result",
+  content: { id, ok: false, error },
+});
+
+test("a typed card answer is confirmed when the thread takes its text", async () => {
+  const made = cardConversation();
+  let next = "";
+  // pi takes the text, and the turn that it starts shows a card and does not end.
+  made.host.driver.sendUserMessage = (async (
+    _ref: SessionRef,
+    _input: unknown,
+    options?: { onAccepted?: () => void },
+  ) => {
+    next = made.choice();
+    options?.onAccepted?.();
+    await new Promise<never>(() => undefined);
+  }) as never;
+  expect(
+    await phoneAnswer(made, answerId("1"), "ws:idle", { card: made.choice(), text: "neither" }),
+  ).toEqual(answered(answerId("1")));
+  expect(await phoneAnswer(made, answerId("2"), "ws:idle", { card: next, option: 0 })).toEqual(
+    answered(answerId("2")),
+  );
+
+  const refused = cardConversation();
+  refused.host.driver.sendUserMessage = async () => {
+    throw new Error("the thread refused it");
+  };
+  const card = refused.choice();
+  expect(await phoneAnswer(refused, answerId("3"), "ws:idle", { card, text: "neither" })).toEqual(
+    notAnswered(answerId("3"), "the thread refused it"),
+  );
+  expect(refused.dialogs.has(card)).toBe(false);
+});
+
+test("a repeated card answer acts once", async () => {
+  const made = cardConversation();
+  const card = made.choice();
+  const content = { card, option: 1, text: "keep it small" };
+  const first = phoneAnswer(made, answerId("1"), "ws:idle", content);
+  const during = phoneAnswer(made, answerId("1"), "ws:idle", content);
+  expect(await first).toEqual(answered(answerId("1")));
+  expect(await during).toEqual(answered(answerId("1")));
+  expect(await phoneAnswer(made, answerId("1"), "ws:idle", content)).toEqual(
+    answered(answerId("1")),
+  );
+  expect(made.calls).toEqual([
+    { kind: "respond", thread: "idle", response: { requestId: card, value: "SQLite" } },
+    { kind: "send", thread: "idle", text: "keep it small" },
+  ]);
+  expect(await phoneAnswer(made, answerId("2"), "ws:idle", content)).toEqual(
+    notAnswered(answerId("2"), "Answered on the phone: SQLite"),
+  );
+
+  // The card stays open: the same answer is tried again, and its text goes once.
+  const open = cardConversation();
+  const openCard = open.choice();
+  const pick = open.host.sendHostUiResponse;
+  open.host.sendHostUiResponse = async () => {
+    throw new Error("the runtime refused it");
+  };
+  open.host.withError = (async () => ({})) as never;
+  const again = { card: openCard, option: 0, text: "note" };
+  expect(await phoneAnswer(open, answerId("3"), "ws:busy", again)).toMatchObject({
+    content: { ok: false },
+  });
+  open.host.sendHostUiResponse = pick;
+  expect(await phoneAnswer(open, answerId("3"), "ws:busy", again)).toEqual(answered(answerId("3")));
+  expect(open.calls).toEqual([
+    { kind: "queue", thread: "busy", text: "note" },
+    { kind: "respond", thread: "busy", response: { requestId: openCard, value: "Postgres" } },
+  ]);
+
+  // After a restart the card and the claim are gone, and the session file has the text.
+  const restarted = cardConversation();
+  restarted.host.driver.hasUserMessage = async () => true;
+  expect(await phoneAnswer(restarted, answerId("1"), "ws:idle", content)).toEqual(
+    answered(answerId("1")),
+  );
+  expect(restarted.calls).toEqual([]);
 });
