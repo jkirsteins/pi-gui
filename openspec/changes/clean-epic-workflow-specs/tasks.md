@@ -1568,7 +1568,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
 
 ### S6. `merge-queue`
 
-- [ ] S6.1 (G5) The re-run goes to the repository of the failed run.
+- [x] S6.1 (G5) The re-run goes to the repository of the failed run.
 
   In "A failed check of the head is re-run once", replace:
 
@@ -1582,7 +1582,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
   with `gh run rerun <run> --failed`, in the repository of that run, and the old
   ````
 
-- [ ] S6.2 (G8) A queued lead and a lead that is not queued are two cases. Only a lead titled Ready has the ready mark.
+- [x] S6.2 (G8) A queued lead and a lead that is not queued are two cases. Only a lead titled Ready has the ready mark.
 
   In "An approved task's row and thread say it is approved for merge and what it does", replace:
 
@@ -1603,7 +1603,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
   - **THEN** it shows "Ready" and is marked ready
   ````
 
-- [ ] S6.3 (G6) Every lane with tasks has its place in the order. The place of a lane with no task goes out, because the old spec does not give it.
+- [x] S6.3 (G6) Every lane with tasks has its place in the order. The place of a lane with no task goes out, because the old spec does not give it.
 
   In "The sidebar has one Merge queue section for all projects", replace:
 

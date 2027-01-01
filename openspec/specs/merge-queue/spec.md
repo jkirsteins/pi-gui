@@ -120,7 +120,7 @@ A waiting task whose checks still run, or whose failed checks ran without the ba
 
 ### Requirement: A failed check of the head is re-run once
 
-When a check of the head's tested commit fails, the queue SHALL re-run its GitHub Actions run once with `gh run rerun <run> --failed`, and the old failed jobs SHALL count as pending.
+When a check of the head's tested commit fails, the queue SHALL re-run its GitHub Actions run once with `gh run rerun <run> --failed`, in the repository of that run, and the old failed jobs SHALL count as pending.
 
 #### Scenario: A check fails the first time
 
@@ -299,8 +299,13 @@ While a task is in the queue, its lead's row SHALL show the stage pill "Queued" 
 
 #### Scenario: A queued lead
 
-- **WHEN** a queued lead is titled with the stage Ready or Merge
-- **THEN** it shows "Queued" and is not marked ready, and a lead that is not queued shows the stage of its title and its ready mark
+- **WHEN** a lead titled with the stage Ready or Merge is in the queue and its pull request is not merged
+- **THEN** it shows "Queued" and is not marked ready
+
+#### Scenario: A lead that is not queued
+
+- **WHEN** a lead titled with the stage Ready is not in the queue, its pull request is not merged, and its row has no mark that goes before the ready mark
+- **THEN** it shows "Ready" and is marked ready
 
 #### Scenario: A merged task
 
@@ -407,7 +412,7 @@ A queued task's thread SHALL show a status above its composer: the lane, the "Ap
 
 ### Requirement: The sidebar has one Merge queue section for all projects
 
-The sidebar SHALL always show one "Merge queue" row above the project folders in every grouping, also when the queue is empty. The row SHALL be collapsed until the user opens it, and the open state is not saved. Open, it SHALL show the lanes and then "Recently merged". The lane whose task joined first SHALL be first, and lanes with no task last.
+The sidebar SHALL always show one "Merge queue" row above the project folders in every grouping, also when the queue is empty. The row SHALL be collapsed until the user opens it, and the open state is not saved. Open, it SHALL show the lanes and then "Recently merged". Lanes with tasks SHALL be in the order in which the earliest task of each joined.
 
 #### Scenario: Tasks of several projects are queued
 
