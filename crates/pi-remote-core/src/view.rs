@@ -1322,6 +1322,8 @@ pub struct ViewModel {
     pub merge_queue_error: Option<String>,
     /// The Decisions sheet of the open thread or of a project, when it is open.
     pub decisions: Option<DecisionsView>,
+    /// The Archive tab, when it is open.
+    pub archive: Option<ArchiveView>,
     /// The draft the core holds for each thread, sorted by thread. The field does not read them yet.
     pub drafts: Vec<DraftView>,
 }
@@ -1371,6 +1373,36 @@ pub struct DecisionsView {
     pub pending: bool,
     /// Why the last pick failed.
     pub error: Option<String>,
+}
+
+/// One archived task or thread of the Archive tab.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ArchiveRowView {
+    /// The thread id.
+    pub id: String,
+    /// The thread's title.
+    pub title: String,
+    /// The project's name, then the epic for a subtask of one.
+    pub context: String,
+    /// The task's length and disk space in a few words, when it has a report.
+    pub summary: Option<String>,
+    /// When the thread was archived, as an ISO 8601 time.
+    pub archived_at: String,
+    /// The lines of the task's closing report; empty for a thread without one.
+    pub report: Vec<String>,
+    /// The thread's own account of what it cleaned up, when it gave one.
+    pub cleanup: Option<String>,
+}
+
+/// The Archive tab.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ArchiveView {
+    /// The archived tasks and threads, newest first.
+    pub rows: Vec<ArchiveRowView>,
+    /// Whether the desktop has not answered yet.
+    pub loading: bool,
+    /// Why the list cannot be shown, when the desktop cannot send it.
+    pub unavailable: Option<String>,
 }
 
 /// The screen the shell shows.
