@@ -29,8 +29,8 @@ The second one finds common left-overs only. Step 5 of the method is the real ch
 ## 3. Cards and the merge queue
 
 - [x] 3.1 `sub-thread-cards`. It owns the two card tools. Prove it.
-- [ ] 3.2 `merge-queue`, the order and the steps: every requirement except the ones in 3.3. Proof: `openspec validate merge-queue --type spec` exits 0.
-- [ ] 3.3 `merge-queue`, what the user sees (P3): "An approved task's row and thread say it is approved for merge and what it does", "The thread shows its place in the queue", "The sidebar has one Merge queue section for all projects", "The queue keeps its last 10 merges", "A task's row says what its checks are doing", "The queue shows that a failed check waits for a new run". Prove the whole file.
+- [x] 3.2 `merge-queue`, the order and the steps: every requirement except the ones in 3.3. Proof: `openspec validate merge-queue --type spec` exits 0.
+- [x] 3.3 `merge-queue`, what the user sees (P3): "An approved task's row and thread say it is approved for merge and what it does", "The thread shows its place in the queue", "The sidebar has one Merge queue section for all projects", "The queue keeps its last 10 merges", "A task's row says what its checks are doing", "The queue shows that a failed check waits for a new run". Prove the whole file.
 
 ## 4. epic-workflow
 
