@@ -577,7 +577,10 @@ export type Unsubscribe = () => void;
 export const QUEUED_MESSAGE_GONE_ERROR = "The queued message is gone.";
 
 export interface SendMessageOptions {
-  /** Called once pi took the message. With it, a message pi would defer is refused as busy. */
+  /**
+   * Called once pi took the message. With it, a message pi would defer is refused as busy. For a
+   * shell command it is called once the command runs.
+   */
   readonly onAccepted?: () => void;
 }
 

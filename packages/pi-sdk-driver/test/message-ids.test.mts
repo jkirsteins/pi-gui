@@ -1166,3 +1166,33 @@ await test("a message pi took but did not start is sent once", async (t) => {
     );
   }
 });
+
+await test("the driver reports the start of a shell command that does not end", async (t) => {
+  const { cwd, workspace, makeDriver } = await setup(t);
+  const driver = makeDriver((model) => reply(model, "ok"));
+  const ref = await create(driver, workspace);
+  let status: string | undefined;
+  const unsubscribe = driver.subscribe(ref, (event) => {
+    if (event.type === "sessionUpdated") status = event.snapshot.status;
+  });
+  t.after(unsubscribe);
+  const reports: (string | undefined)[] = [];
+  let ended = false;
+  const command = driver
+    .sendUserMessage(
+      ref,
+      { text: "!while [ ! -f go ]; do sleep 0.05; done" },
+      { onAccepted: () => reports.push(status) },
+    )
+    .then(() => {
+      ended = true;
+    });
+  try {
+    await waitFor(() => reports.length === 1);
+    assert.equal(ended, false);
+  } finally {
+    await writeFile(join(cwd, "go"), "");
+    await command;
+  }
+  assert.deepEqual(reports, ["running"]);
+});

@@ -2341,8 +2341,9 @@ export class DesktopAppStore {
     sessionRef: SessionRef | undefined,
     textInput: string,
     options?: DesktopSubmitOptions,
+    dispatch?: (send: () => Promise<DesktopAppState>) => Promise<DesktopAppState>,
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.submitComposer(sessionRef, textInput, options);
+    return this.conversationOwner.submitComposer(sessionRef, textInput, options, dispatch);
   }
 
   async editFailedMessage(

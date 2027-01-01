@@ -1377,7 +1377,9 @@ export function registerDesktopIpc({
       const dispatch = owners.conversation.composerSubmitNeedsSenderView(target, text)
         ? run
         : immediate;
-      return dispatch(event, () => owners.conversation.submitComposer(target, text, options));
+      return owners.conversation.submitComposer(target, text, options, (send) =>
+        dispatch(event, send),
+      );
     },
   );
   ipcMain.handle(
