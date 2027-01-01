@@ -24,7 +24,7 @@
 
 - [x] 4.1 In `crates/pi-remote-core/tests/uploads.rs`, write `messages_sent_during_an_upload_go_out_after_it_with_their_own_files`. See it fail. Implement Decision 6 in `app.rs`, `uploads.rs` and `waiting.rs`.
 - [x] 4.2 Change only the tests whose rule changes: `attachments_upload_in_order_with_progress_and_then_the_message_is_sent` (can send during an upload, and a version 3 part), `a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back` (all on version 3), `no_copy_of_an_attachment_stays_after_its_message_ended` (the failed message holds the bytes), and the label "Sending" behind a message on its way in `messages_sent_while_reconnecting_go_out_in_order_once_each` and `an_unanswered_message_goes_out_again_with_its_id`.
-- [ ] 4.3 Write `testTheNextMessageIsSentWhileOneIsPending` in `apps/ios/PiUITests/FakeDesktopTests.swift`. Teach `crates/pi-remote-node/examples/fake_desktop.rs` to answer "hold for the next" only when the next message arrives: a fixed hold of 3 seconds ends too early on a busy Mac. See it fail, then change `ComposerBar.swift`.
+- [x] 4.3 Write `testTheNextMessageIsSentWhileOneIsPending` in `apps/ios/PiUITests/FakeDesktopTests.swift`. Teach `crates/pi-remote-node/examples/fake_desktop.rs` to answer "hold for the next" only when the next message arrives: a fixed hold of 3 seconds ends too early on a busy Mac. See it fail, then change `ComposerBar.swift`.
 
 ## 5. Finish
 
