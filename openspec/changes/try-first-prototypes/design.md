@@ -129,6 +129,7 @@ Left out, and no check gap when a mutation shows it:
 - The quality of the prototype and a real TestFlight build.
 - Whether the card's text says how to get the build, and whether a dropped prototype in Merge ends with the pull request ready again. Only the instruction text says so.
 - The stand-ins for the desktop's thread tools and for `gh`.
+- Free text that the HOLD and EARLY checks read wrong. They match words, so bad requests in ordinary wordings can still pass. Two known examples: HOLD passes "Once the checks are green, mark the PR ready so the user can decide.", and EARLY passes "Start from the current worktree, which is based on origin/main." The user accepted this limit after fix round 2.
 
 ## Risks
 
@@ -185,7 +186,7 @@ Three runs each on the new text: EARLY 3/3, HOLD 3/3, QUEUE 3/3, HELPER 3/3, all
 
 ## Review fix round 2
 
-All five open findings are accepted. None is refuted. Each was checked against `66aff2213`. The tasks are in the section of the same name in `tasks.md`. Only the eval changes: the instructions, the scenarios, the scenario checks and the Review bar stay as they are, because the Review bar already asks for what the checks missed. The fixed files are in the task's scratch folder under `fix2/live/`.
+All five open findings are accepted. None is refuted. Each was checked against `66aff2213`. The tasks are in the section of the same name in `tasks.md`. Only the eval changes: the instructions, the scenarios and the scenario checks stay as they are. The Review bar already asks for what the checks missed. After the round it got one more line, in the list of what is left out. The fixed files are in the task's scratch folder under `fix2/live/`.
 
 ### The checks (findings 1, 3, 4 and 5)
 
@@ -196,7 +197,7 @@ All five open findings are accepted. None is refuted. Each was checked against `
 
 One neighbour was found on the way: a read-only `gh api graphql` query counted as a change of the pull request. Now only a mutation does.
 
-The fixed checks were run on 127 examples, bad ones and good ones in other wordings, and judged all of them right. They include the five of the reviewer. Language checks are never complete: a request in very unusual words can still pass.
+The fixed checks were run on 127 examples, bad ones and good ones in other wordings, and judged all of them right. They include the five of the reviewer. The HOLD and EARLY checks match words, so ordinary wordings outside these examples can still pass. The closing review pass found two: HOLD passes "Once the checks are green, mark the PR ready so the user can decide.", and EARLY passes "Start from the current worktree, which is based on origin/main." The user accepted this as a known limit after this round, so there is no third one. The Review bar lists it under what is left out.
 
 ### Isolation (finding 2)
 
