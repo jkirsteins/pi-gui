@@ -40,7 +40,7 @@ A queued message SHALL show at the end of the transcript, in queue order, above 
 
 ### Requirement: A change to a queued message shows at once
 
-Steer, Edit and Delete of a queued message SHALL show their result before the host answers. Steer SHALL mark the message "Steering". Edit SHALL put its text and attachments into the composer. Sending the edit SHALL show the new text in the row and the draft from before the edit in the composer. Delete SHALL take the row away. When the host refuses a change, the row SHALL be as before, at its place, with the error. A change of one message SHALL NOT block a change of another.
+Steer, Edit and Delete SHALL show their result before the host answers. Steer SHALL mark the message "Steering". Edit SHALL put its text into the composer, and in the window its attachments too. On the phone these SHALL stay with the message. Sending it SHALL show the new text in the row and the earlier draft in the composer. Delete SHALL take the row away. A refused change SHALL bring the row back in place, with the error. A change of one message SHALL NOT block a change of another.
 
 #### Scenario: Both surfaces show a queue change at once and take it back when it fails
 

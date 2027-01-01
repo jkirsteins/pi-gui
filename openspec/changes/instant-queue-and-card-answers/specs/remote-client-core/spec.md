@@ -31,7 +31,7 @@ With a card shown, Send SHALL send an `answer` to the card's own thread with the
 
 ### Requirement: The phone edits a queued message in its own composer
 
-`EditQueued { message, draft }` SHALL fill the composer with the text of an editable item and send nothing. While editing, the composer SHALL offer only Queue, which sends `edit_queued`, ends the edit and fills in `draft`. When the desktop refuses it, the new text SHALL come back above the composer's text. `CancelQueuedEdit` SHALL end the edit with `draft` too. When the message leaves the queue or another thread opens, the edit SHALL end with no fill. Each fill SHALL get a new `fill.id`.
+`EditQueued { message, draft }` SHALL fill the composer with an editable item's text and send nothing. Its attachments SHALL stay with it. While editing, only Queue SHALL be offered, which sends `edit_queued`, ends the edit and fills in `draft`. If refused, the new text SHALL come back above the composer's text. `CancelQueuedEdit` SHALL end the edit with `draft` too. If the message leaves the queue or another thread opens, the edit SHALL end with no fill. Each fill SHALL get a new `fill.id`.
 
 #### Scenario: Editing a queued message fills the composer, re-queues, cancels, and ends when the message leaves
 

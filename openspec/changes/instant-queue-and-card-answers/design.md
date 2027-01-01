@@ -45,6 +45,8 @@ New file `crates/pi-client-core/src/queue_changes.rs`, built on `PendingValues`:
 - **Edit** in the window fills the message box from the queued row at the click. It no longer waits for main. Text typed before main answers stays. `DraftSync` already tells main's echo from newer text by its nonce.
 - **The draft from before an edit** moves to the core for both surfaces. When the edit is sent, the message box shows that draft again. Today a sent edit drops it. When the edit fails, the message box shows the edited text, a blank line and that draft.
 
+On the phone, Edit changes only the text. The attachments stay with the message on the desktop, also when the edit fails or is cancelled. The phone knows only their count, and `edit_queued` carries only text. The same Edit on the phone is its own subtask of TASK-473, after TASK-473.24.
+
 On the phone, `can_change_queue()` no longer looks at other commands. Only an open change of the same message blocks its actions.
 
 ### 4. Main puts a failed edit or command above newer input

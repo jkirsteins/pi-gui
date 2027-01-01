@@ -21,6 +21,7 @@ Not in this change:
 - A waiting card answer that survives the end of the phone app. It comes back when the user loses a long answer this way.
 - Queue changes on the phone with no connection. They come back when the user asks.
 - A second send while one is pending (TASK-473.6), attachments of sent messages on the phone (TASK-473.24), photos that are still loading (TASK-473.41) and queued messages that are lost when the app is killed (TASK-473.42).
+- Changing the attachments of a queued message on the phone. They stay with the message. This is its own subtask of TASK-473.
 - What Steer, Edit and Delete do, which messages allow them, the queue order, and the rule that the first answer to a card wins.
 
 ## Capabilities
