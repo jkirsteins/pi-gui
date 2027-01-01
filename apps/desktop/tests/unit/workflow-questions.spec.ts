@@ -302,22 +302,25 @@ test("the put tool shows the lead's own card with the answers to pass on, and re
     aboutThread: ["ws", "I"],
     passOn: { card: "q1", answers: ["Postgres", "SQLite"] },
   };
-  const tool = createPutSubtaskQuestionToUserTool({
-    callerOf: () => ref("wf-1"),
-    workflowOf: () => null,
-    loadBacklog: async () => {
-      throw new Error("unused");
+  const tool = createPutSubtaskQuestionToUserTool(
+    {
+      callerOf: () => ref("wf-1"),
+      workflowOf: () => null,
+      loadBacklog: async () => {
+        throw new Error("unused");
+      },
+      changeWorkflow: async () => ({ saved: false, reason: "unused" }),
+      decidesPlanChanges: () => false,
+      decisionValues: () => resolvedValues(undefined, { rootWorkspaceId: "" }),
+      answerQuestion: async () => ({ answered: false, reason: "unused" }),
+      putQuestion: (_caller, input) => {
+        puts.push(input);
+        return put;
+      },
+      approve: async () => true,
     },
-    changeWorkflow: async () => ({ saved: false, reason: "unused" }),
-    decidesPlanChanges: () => false,
-    decisionValues: () => resolvedValues(undefined, { rootWorkspaceId: "" }),
-    answerQuestion: async () => ({ answered: false, reason: "unused" }),
-    putQuestion: (_caller, input) => {
-      puts.push(input);
-      return put;
-    },
-    approve: async () => true,
-  });
+    { emit: () => {}, on: () => () => {} },
+  );
   for (const text of [
     "as your own card in your own words",
     "Use it for every card whose decision type is set to Ask me for this thread: the user decides it and you do not.",
@@ -944,4 +947,69 @@ test("an answer counts as the user's only after the user answered or closed a ca
   await put("m4")();
   await passOn("m4", "workflow");
   expect(responded.at(-1)).toEqual({ requestId: "m4", ...answer, byAgent: true });
+});
+
+test("the put tool returns the refusal while a typed reply is not answered", async () => {
+  let refusal: string | undefined = "OWED.";
+  const puts: unknown[] = [];
+  const shown: string[] = [];
+  const tool = createPutSubtaskQuestionToUserTool(
+    {
+      callerOf: () => ref("wf-1"),
+      putQuestion: (_caller: unknown, input: unknown) => {
+        puts.push(input);
+        return {
+          put: true,
+          title: "T",
+          labels: ["A", "B"],
+          decisionType: "question",
+          where: "x",
+          aboutThread: ["ws", "I"],
+          passOn: { card: "q1", answers: ["a", "b"] },
+        };
+      },
+    } as never,
+    {
+      on: () => () => undefined,
+      emit: (channel: string, data: unknown) => {
+        if (channel === "pi-gui:reply-owed") (data as { refusal?: string }).refusal = refusal;
+      },
+    },
+  );
+  const ctx = {
+    hasUI: true,
+    ui: {
+      select: (title: string) => {
+        shown.push(title);
+        return new Promise(() => undefined);
+      },
+    },
+  };
+  const run = async () =>
+    (
+      await tool.execute(
+        "c",
+        {
+          question_id: "q1",
+          question: "Q",
+          context: "C",
+          options: [
+            { label: "A", answer: "a" },
+            { label: "B", answer: "b" },
+          ],
+        },
+        undefined,
+        undefined,
+        ctx as never,
+      )
+    ).content
+      .map((part) => (part as { text: string }).text)
+      .join("");
+  expect(await run()).toBe("OWED.");
+  expect(puts).toEqual([]);
+  expect(shown).toEqual([]);
+  refusal = undefined;
+  expect(await run()).toContain("The card is open for the user.");
+  expect(puts).toHaveLength(1);
+  expect(shown).toEqual(["T"]);
 });

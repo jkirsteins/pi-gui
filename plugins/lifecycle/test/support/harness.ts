@@ -63,6 +63,8 @@ export interface Options {
   };
   /** The state the fake `gh` reports for the pull request; OPEN by default. */
   ghState?: "OPEN" | "MERGED";
+  /** The app's refusal of the next card while a typed reply is not answered. */
+  owed?: () => string | undefined;
   /** Runs while a card is open, before `select` returns. */
   onSelect?: (title: string, options: string[]) => Promise<void> | void;
 }
@@ -160,7 +162,11 @@ export function harness(options: Options = {}) {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     events: {
-      emit: (channel: string, data: { reply?: (answer: Promise<unknown>) => void }) => {
+      emit: (
+        channel: string,
+        data: { reply?: (answer: Promise<unknown>) => void; refusal?: string },
+      ) => {
+        if (channel === "pi-gui:reply-owed") data.refusal = options.owed?.();
         if (channel === "pi-gui:decision-policy" && options.decisions) {
           const { all = "ask", values = {} } = options.decisions;
           const workflowThread = workflowThreadNow;

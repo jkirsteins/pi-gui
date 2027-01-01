@@ -130,7 +130,7 @@ test("the first answer wins and a later one changes nothing", async () => {
   expect(await first).toEqual({ ok: true });
   expect(running.calls).toEqual([
     { kind: "queue", text: "phone text" },
-    { kind: "respond", response: { requestId: "c1", value: "Postgres" } },
+    { kind: "respond", response: { requestId: "c1", value: "Postgres", replied: true } },
   ]);
 
   const before = running.calls.length;

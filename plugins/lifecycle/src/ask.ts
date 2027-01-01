@@ -28,36 +28,17 @@ export function askError(
 export function questionTitle(
   question: string,
   context: string,
-  answerToReply?: string,
   /** Set when the card shows although the type's setting is Lead decides. */
   asked?: { readonly label: string; readonly reason: string },
 ): string {
-  const answer = answerToReply?.trim();
   const body = asked
     ? `**Why you are asked:** ${asked.reason} (${asked.label} is set to Lead decides.)\n\n${context.trim()}`
     : context.trim();
-  if (!answer) return `${oneLine(question)}\n\n${body}`;
-  return `${oneLine(question)}\n\n### Answer to your reply\n\n${answer}\n\n---\n\n${body}`;
+  return `${oneLine(question)}\n\n${body}`;
 }
 
 export const ANSWER_FIRST_RULE =
-  "Answer what they said first, in plain text or in answer_to_reply, before you put the next decision to them.";
-
-export function answerReplyFirst(
-  question: string,
-  option: string | undefined,
-  typed: boolean,
-): string {
-  const q = oneLine(question);
-  const later = "it reaches you when you end your turn.";
-  const reply =
-    option === undefined
-      ? `Your question "${q}" got a reply: the user's message. That message is the whole reply. Nothing is missing. If it is not in the thread yet, ${later}`
-      : typed
-        ? `On your question "${q}" the user picked "${option}" and also typed a message. The pick and that message are the whole reply. Nothing is missing. If the message is not in the thread yet, ${later}`
-        : `On your question "${q}" the user picked "${option}". That pick is the whole reply. Nothing is missing.`;
-  return `${reply} Answer it before you ask again: put your answer in answer_to_reply, or answer in plain text in your reply and end your turn.`;
-}
+  "If they typed a message, answer it with answer_user before your next card, or in plain text that ends your turn.";
 
 export function oneLine(text: string): string {
   return text.trim().replace(/\s+/g, " ");

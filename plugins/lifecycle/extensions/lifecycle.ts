@@ -10,7 +10,6 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   answerText,
-  answerReplyFirst,
   askError,
   checksTab,
   designSummary,
@@ -36,6 +35,7 @@ import { PROGRESS_REFRESH_MS, progressLine, readProgressFacts } from "../src/pro
 import {
   askDecisionType,
   askPolicy,
+  replyOwed,
   askReasonOf,
   decisionMessage,
   leadDecision,
@@ -307,18 +307,6 @@ function lifecycle(
   let runs = 0;
   /** Counts monitor refreshes, so an older one that finishes late changes nothing. */
   let refreshes = 0;
-  let typedInputs = 0;
-  let replyAwaited = false;
-  let replyRun: number | undefined;
-  let lastCard: { question: string; option?: string; typedBefore: number } | undefined;
-  let awaitedQuestion = "";
-  const armReply = (
-    run: number,
-    card: { question: string; option?: string; typedBefore: number },
-  ) => {
-    if (replyRun !== run) lastCard = card;
-    replyRun = run;
-  };
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
@@ -1029,16 +1017,6 @@ function lifecycle(
   }
 
   pi.on("input", async (event, ctx) => {
-    if (event.source !== "extension") {
-      typedInputs += 1;
-      if (replyAwaited) {
-        replyAwaited = false;
-        armReply(event.streamingBehavior ? runs : runs + 1, {
-          question: awaitedQuestion,
-          typedBefore: typedInputs - 1,
-        });
-      }
-    }
     place ??= await locate(ctx);
     if (place) await assignRole(ctx, place, firstUserText(ctx) ?? event.text ?? "");
     return { action: "continue" as const };
@@ -1730,11 +1708,6 @@ function lifecycle(
           description:
             "The answers to choose from, each a few words. Put the one you recommend first and end it with (recommended).",
         },
-        answer_to_reply: {
-          type: "string",
-          description:
-            "Your answer to what the user said in their reply to your last question. Required after the user replied to a question in this run. It is shown first on the card, before the context.",
-        },
         topic: {
           type: "string",
           enum: ["question", "out-of-scope"],
@@ -1751,11 +1724,10 @@ function lifecycle(
       required: ["question", "context", "options"],
     } as never,
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const { question, context, options, answer_to_reply, topic, ask_reason } = params as {
+      const { question, context, options, topic, ask_reason } = params as {
         question?: unknown;
         context?: unknown;
         options?: unknown;
-        answer_to_reply?: unknown;
         topic?: unknown;
         ask_reason?: unknown;
       };
@@ -1763,16 +1735,6 @@ function lifecycle(
       if (!mayAskUser(place?.active === true, assignment))
         return text(
           "Workers do not ask the user. Put the question to your lead with send_message_to_thread and end your turn.",
-        );
-      const answerToReply =
-        typeof answer_to_reply === "string" && answer_to_reply.trim() ? answer_to_reply : undefined;
-      if (!workflowLead() && replyRun === runs && answerToReply === undefined)
-        return text(
-          answerReplyFirst(
-            lastCard!.question,
-            lastCard!.option,
-            typedInputs !== lastCard!.typedBefore,
-          ),
         );
       const error = askError(question, context, options);
       if (error) return text(error);
@@ -1805,28 +1767,14 @@ function lifecycle(
       const title = questionTitle(
         question as string,
         context as string,
-        answerToReply,
         askReason ? { label: DECISION_LABELS[decisionType], reason: askReason } : undefined,
       );
-      if (!workflowLead()) {
-        replyAwaited = false;
-        replyRun = undefined;
-      }
-      const typedBefore = typedInputs;
       // The signal closes the card when the run is stopped.
       const answer = await ctx.ui.select(title, labels, {
         signal,
         askUser: true,
         decisionType,
       } as ExtensionUIDialogOptions);
-      if (!workflowLead()) {
-        if (answer !== undefined || typedInputs !== typedBefore)
-          armReply(runs, { question: question as string, option: answer, typedBefore });
-        else {
-          awaitedQuestion = question as string;
-          replyAwaited = true;
-        }
-      }
       return text(
         answerText(oneLine(question as string), answer, workflowLead() ? "workflow" : "user"),
       );
@@ -2156,6 +2104,8 @@ function lifecycle(
       return refused(
         "The user must approve the contract change on a card, and no UI is available.",
       );
+    const owed = deciding ? undefined : replyOwed(pi.events);
+    if (owed) return refused(`${owed} Nothing changed.`);
     const taskName = state.taskName ?? "task";
 
     const change = state.change;
@@ -2456,6 +2406,8 @@ function lifecycle(
     for (const [type, options] of needed) {
       const verdict = lead.decide(type, leadInputs, options);
       if ("refusal" in verdict) return refused(verdict.refusal);
+      const owed = "ask" in verdict ? replyOwed(pi.events) : undefined;
+      if (owed) return refused(`${owed} Stage stays ${current.stage}.`);
     }
     if (
       (leavingDiscuss || confirmingInDiscuss) &&
@@ -2486,12 +2438,32 @@ function lifecycle(
     /** The decisions taken in this call; they are posted once the stage has changed. */
     const taken: (() => void)[] = [];
     const checkout = place;
+    /** A backlog card the user already answered in this call is not shown again. */
+    const keepDeclinedOffer = () => {
+      for (const post of taken) post();
+      const latest = stateOf(checkout);
+      if (
+        next.backlogOffer === "declined" &&
+        current.backlogOffer !== "declined" &&
+        !signal?.aborted &&
+        latest.stage === current.stage &&
+        latest.change === current.change &&
+        latest.backlogTask === current.backlogTask &&
+        latest.approvedSpec === current.approvedSpec
+      )
+        writeState(root, { ...latest, backlogOffer: "declined" });
+    };
     const confirmUnderstanding = async (): Promise<ReturnType<typeof refused> | undefined> => {
       const understandingTitle = "Does this capture what you want?";
       const decided = lead.decide("understanding", leadInputs, [
         UNDERSTANDING_YES,
         UNDERSTANDING_NO,
       ]);
+      const owed = "ask" in decided ? replyOwed(pi.events) : undefined;
+      if (owed) {
+        keepDeclinedOffer();
+        return refused(`${report.join("\n")}\n${owed} Stage stays ${current.stage}.`);
+      }
       const answer =
         "decision" in decided
           ? decided.decision.choice
@@ -2507,18 +2479,7 @@ function lifecycle(
         else post();
       }
       if (answer !== UNDERSTANDING_YES) {
-        for (const post of taken) post();
-        const latest = stateOf(checkout);
-        if (
-          next.backlogOffer === "declined" &&
-          current.backlogOffer !== "declined" &&
-          !signal?.aborted &&
-          latest.stage === current.stage &&
-          latest.change === current.change &&
-          latest.backlogTask === current.backlogTask &&
-          latest.approvedSpec === current.approvedSpec
-        )
-          writeState(root, { ...latest, backlogOffer: "declined" });
+        keepDeclinedOffer();
         return refused(
           `${report.join("\n")}\n${"decision" in decided ? "You decided that the understanding needs changes." : "The user did not confirm the understanding."} Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Revise the summary with what they said and call set_stage again with the new "understanding".`,
         );

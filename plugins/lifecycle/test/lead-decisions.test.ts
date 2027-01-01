@@ -652,15 +652,6 @@ test("ask_user with ask_reason shows the card on Lead decides, with the reason o
     await h.call("ask_user", { ...ask, ask_reason: REASON });
     assert.equal(h.selected[0]!.title, "Which art style?\n\nFour samples.");
   }
-
-  // The reason follows the answer to the user's reply, which the card shows first.
-  const replied = harness({ state: design, decisions: { all: "lead" }, select: () => "1" });
-  await replied.call("ask_user", { ...ask, ask_reason: REASON });
-  await replied.call("ask_user", { ...ask, ask_reason: REASON, answer_to_reply: "Noted." });
-  assert.equal(
-    replied.selected[1]!.title,
-    `Which art style?\n\n### Answer to your reply\n\nNoted.\n\n---\n\n**Why you are asked:** ${REASON} (Other questions is set to Lead decides.)\n\nFour samples.`,
-  );
 });
 
 // The monitor settle: a ready pull request, a fake `gh`, and a lead whose host answers the policy.

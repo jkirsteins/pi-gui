@@ -66,19 +66,17 @@ test("a chosen option is reported back in the user's name", () => {
   );
 });
 
-test("the text after a reply tells the agent to answer it before asking again", () => {
-  assert.ok(answerText("Which way?", "Lazy picker").includes(ANSWER_FIRST_RULE));
-  assert.ok(answerText("Which way?", undefined).includes(ANSWER_FIRST_RULE));
-  for (const form of [answerText("Which way?", "Lazy picker"), answerText("Which way?", undefined)])
-    for (const part of [
-      /Answer what they said first/,
-      /plain text/,
-      /answer_to_reply/,
-      /before you put the next decision/,
-    ])
+test("the text after a reply tells the agent to answer it before the next card", () => {
+  for (const form of [
+    answerText("Which way?", "Lazy picker"),
+    answerText("Which way?", undefined),
+  ]) {
+    assert.ok(form.includes(ANSWER_FIRST_RULE));
+    for (const part of [/answer_user/, /before your next card/, /plain text that ends your turn/])
       assert.match(form, part);
-  assert.ok(!answerText("Which way?", "x", "workflow").includes("answer_to_reply"));
-  assert.ok(!answerText("Which way?", undefined, "workflow").includes("answer_to_reply"));
+  }
+  assert.ok(!answerText("Which way?", "x", "workflow").includes("answer_user"));
+  assert.ok(!answerText("Which way?", undefined, "workflow").includes("answer_user"));
 });
 
 test("a closed question tells the agent to act on the user's own reply or wait", () => {

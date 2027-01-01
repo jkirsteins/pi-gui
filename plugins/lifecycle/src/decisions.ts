@@ -37,6 +37,7 @@ export function askDecisionType(
 }
 
 export const POLICY_EVENT = "pi-gui:decision-policy";
+const REPLY_OWED_EVENT = "pi-gui:reply-owed";
 export const DECISION_MESSAGE_TYPE = "pi-gui.decision";
 
 export interface Policy {
@@ -250,4 +251,11 @@ export function leadDecisionsSchema(types: readonly DecisionType[]) {
       "Your own decision, when Task state says You decide for the type. Keyed by decision type. Write simplified technical English. Ignored when the user decides.",
     properties: Object.fromEntries(types.map((type) => [type, entry(type)])),
   };
+}
+
+/** Why the app would refuse the next card: a reply the user typed is not answered yet. */
+export function replyOwed(events: Bus): string | undefined {
+  const query: { refusal?: string } = {};
+  events.emit(REPLY_OWED_EVENT, query);
+  return query.refusal;
 }

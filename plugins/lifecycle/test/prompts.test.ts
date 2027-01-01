@@ -1163,14 +1163,13 @@ test("the lead writes an understanding summary and the user confirms it on a car
     assert.ok(card.includes(phrase), phrase);
 });
 
-test("the ask guidance says to answer the user's reply before asking again", () => {
+test("the ask guidance says to answer a typed reply before the next card", () => {
   const line = read("ask.md")
     .split("\n")
-    .find((l) => l.includes("answer_to_reply") && l.includes("answer what they said first"));
+    .find((l) => l.includes("answer_user"));
   assert.ok(line, "the reply bullet exists");
-  assert.match(line, /plain text/);
-  assert.match(line, /end(ing)? your turn/);
-  assert.match(line, /answer_to_reply/);
+  assert.match(line, /before you show the next card/);
+  assert.match(line, /plain text that ends your turn/);
 });
 
 test("the lead starts designers at medium and raises them to high only with a reason", () => {

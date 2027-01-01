@@ -1681,12 +1681,15 @@ async function answerCardAs(
     }
   }
   const running = store.sessionFromState(sessionRef)?.status === "running";
+  const takesNote = dialog.kind === "select" && dialog.takesNote === true;
+  // A card that takes a note marks the typed text by its note.
+  const replied = text && !takesNote ? { replied: true as const } : {};
   const pick: HostUiResponse | undefined =
     option === undefined
       ? undefined
       : dialog.kind === "select"
-        ? { requestId, value: option }
-        : { requestId, confirmed: true };
+        ? { requestId, value: option, ...replied }
+        : { requestId, confirmed: true, ...replied };
 
   const attachments = attachmentsFrom
     ? [
@@ -1694,7 +1697,7 @@ async function answerCardAs(
           []),
       ]
     : [];
-  const note = pick && dialog.kind === "select" && dialog.takesNote === true ? text : undefined;
+  const note = pick && takesNote ? text : undefined;
   const messageText = note ? "" : (text ?? "");
   const hasMessage = messageText !== "" || attachments.length > 0;
   const deliver = (closesQuestions: boolean) =>
