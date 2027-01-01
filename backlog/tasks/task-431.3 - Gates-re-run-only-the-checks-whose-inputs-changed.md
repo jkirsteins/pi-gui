@@ -1,10 +1,10 @@
 ---
 id: TASK-431.3
 title: Gates re-run only the checks whose inputs changed
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T07:55:35Z'
-updated_date: '2027-01-01T10:27:20Z'
+updated_date: '2027-01-01T10:27:47Z'
 labels:
   - lifecycle
   - gates
@@ -56,3 +56,9 @@ Measured by replaying the pi-gui gate runs from 2026-12-15 to 2027-01-01 (161 ta
 
 Why not built: a project list to maintain and the risk of a silently skipped check (CI does not run desktop e2e or iOS simulator tests), for 30 to 60 s per task. Look at it again when a project often has fixes in one language while its slow checks are in another.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: Measured and not built, by the user's decision. In a replay of 161 pi-gui tasks, folder rules would save about 8% of re-run time (about 30 s per task, estimated), at the risk of silently skipping a check that should run.
+<!-- SECTION:FINAL_SUMMARY:END -->
