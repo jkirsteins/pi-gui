@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2027-01-01T18:17:12Z'
+updated_date: '2027-01-01T18:46:17Z'
 labels:
   - server
   - lifecycle
@@ -34,6 +35,10 @@ The ways, simplest first (backlog doc-6, section 8):
 3. A Mac host takes a check request from a paired Linux host: repository, commit and a check that the project declares. It fetches the commit into a throwaway worktree, runs the check and returns the log and the result. Faster than CI. But the agents on the server write the project's checks, so this lets the server run code on the Mac. It must be off by default and turned on per pair of hosts. A Mac mini or a macOS virtual machine is a safer target than the personal laptop.
 4. Not proposed: file and shell tools sent to the Mac over SSH (archived TASK-28), and a lead on Linux with workers on the Mac.
 
+How the source gets there (backlog doc-6, section 14): the request names a commit. The tool that asks for the check, not the agent's instructions, makes sure that commit is on the remote, and the Mac fetches it itself. For work that is not committed, the tool can push a throwaway ref, so that the task's branch gets no unfinished commits. The user asked (2027-01-01): "Source transfer via git + agent instructions to push/pull?" Git, yes. Instructions alone are not enough here, because a check at the wrong commit passes or fails for the wrong code.
+
+Way 3 is a second scope of grant next to full control: "may ask for a check" (doc-6, sections 3 and 13).
+
 Proposal, not confirmed by the user: way 2 first. Build way 3 only if the loop through CI is measured and found too slow.
 
 Decisions for the user: which Mac does this work while the user is away (the laptop, a Mac that is always on, or CI machines), and whether a server may send check requests to a Mac at all.
@@ -50,4 +55,5 @@ Needs TASK-563.5 (lifecycle tasks on a server) and TASK-206 (a check proven by a
 - [ ] #3 When no Mac is available the check waits with a visible state or fails with a message that says so, and it does not hang
 - [ ] #4 A Mac runs checks for another host only after the user turned that on for that host
 - [ ] #5 Focused tests cover a passing check, a failing check and no Mac available
+- [ ] #6 The tool that asks for the check makes sure the commit is on the remote or refuses with a message, and the Mac fetches that commit itself
 <!-- AC:END -->

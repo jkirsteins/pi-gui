@@ -10,6 +10,8 @@ created_date: '2027-01-01T18:17:15Z'
 
 Written 2027-01-01 at commit `e4f5a10d`, as the result of a design discussion with the user. It backs epic TASK-584. **Nothing here is confirmed by the user except the quoted words.** The recommendations are a proposal for the lead that picks the work up.
 
+Revised the same day after the user's follow-up questions (section 1). Sections 3, 4, 5, 7 and 12 changed, and sections 13 and 14 are new.
+
 **Labels.** [S] read in this repository today. [A] assumption or general knowledge, not checked today. No web page was read for this document.
 
 ## 1. What the user asked
@@ -23,6 +25,13 @@ The user's words (2027-01-01):
 - "My main criteria is that I can work while at the laptops and while out and about, and sometimes I need the laptop due to its macOS and sometimes I don't. Laptop is frequently overloaded and a server could be better for task parallelization when I don't need macOS. Also I have bursts when I work and in peak hours I could use a powerful server and in off days or off weeks I could scale it down. Consider these constraints."
 - "I want the result of our discussion to land as backlog updates, we won't work on it yet."
 
+Follow-up, after reading the first version of this document:
+
+- "Scaling down a host doesn't necessarily have to be triggered from the phone. I was thinking more about how to keep a registered counterparty not lose its connection during a scale down and scale back up. I don't want to keep re registering a host etc. And we have to gracefully be able to remember relevant state on the client or queue messages etc."
+- "Also if a phone is a client of macOS and macOS is a client of server, is this control transient? Can the phone control the server?"
+- "Ultimately not using a mesh seems like a vague distinction since I can connect server as a client to macOS right? What if we have a mesh but apply some policies on what can do what? Ultimately tho I'm fine keeping it simpler, just wondering about the transitive properties here."
+- "Also how would it work if different threads are in different environments? Source transfer via git + agent instructions to push/pull?"
+
 ## 2. What exists today [S]
 
 - **One host, one phone.** The host (Electron main) is the source of truth. The phone mirrors it and sends commands (docs/remote-architecture.md, decision 1). A host pairs with exactly one phone, and a phone holds one pairing (TASK-360.29).
@@ -34,23 +43,26 @@ The user's words (2027-01-01):
 
 ## 3. Recommendation
 
-**Hosts and clients, joined in the client. No mesh.**
+**Hosts and clients, joined in the client. A pairing is an explicit grant with a direction and a scope, and grants do not chain. No machine forwards commands for another, and no thread state is shared.**
 
 - A **host** runs threads and owns their state: projects, worktrees, transcripts, sign-ins. A **client** shows a host's state and sends commands. The phone is a client. The desktop app is a host for its own threads and a client of other hosts.
 - Every client pairs with several hosts, and every host with several clients. The client puts the hosts side by side in one thread list. That answers "could a desktop app pair phone AND pair one or multiple server apps": yes.
-- "Any one could control each other" becomes: **any client controls any host it is paired with.** Two desktop apps can each be a client of the other. Hosts do not control hosts.
-- A thread has exactly one host. Hosts do not copy thread state to each other. They share work through git and GitHub only.
+- A pairing is a **grant**: who may command whom, and what. Today there is one scope, full control of a host's threads. "Any one could control each other" becomes: any client controls any host that granted it. Two desktop apps can each grant the other.
+- **Grants do not chain** (section 13). A phone that controls the Mac does not control the server through the Mac. It controls the server through its own pairing with the server, over its own link, also while the Mac is off.
+- **"A mesh with policies" is the same model** when the policy is "refused unless granted". The first version of this document said "no mesh", which was vague. What the proposal leaves out is not links between machines. It is three mechanisms: commands forwarded through a third machine, thread state copied between hosts, and automatic placement of work.
+- **One rule about direction.** Whoever controls a client controls the hosts that granted it. So a grant should point from a machine the user trusts more to one the user trusts less. A cloud server gets no grant over the Mac, except the narrow check scope of TASK-584.5.
+- A thread has exactly one host. Hosts share work through git and GitHub only (section 14).
 - The user picks the host when starting work, helped by what each host says it offers. Nothing places work automatically.
-- The server scales **up and down** (one machine, stopped, resized, started), not **out** (a fleet).
-- macOS work for a task on a Linux host goes through CI first. A direct check request from host to host is the one narrow exception to "hosts do not control hosts", and comes only if CI is measured too slow.
+- The server scales **up and down** (one machine, stopped, resized, started), not **out** (a fleet). What triggers the stop does not matter. What matters is that pairings, threads and waiting messages survive it (section 7).
+- macOS work for a task on a Linux host goes through CI first. A check request from host to host is a second scope of grant, and comes only if CI is measured too slow.
 
 ## 4. Design principles
 
 These are the patterns that remote editors (VS Code Remote, Zed, JetBrains Gateway), CI runners (GitHub Actions, Buildkite), mesh VPNs (Tailscale) and cloud coding agents share [A].
 
 1. **One writer per thread.** One host owns a thread. Clients hold no state that counts. This is already decision 1 of the remote architecture. It is why no merge logic is needed anywhere.
-2. **A star per host, not a mesh.** Links go from clients to hosts. A mesh of hosts needs shared state, a rule for who runs a thread, and a trust link between every pair of machines.
-3. **Trust flows one way.** A person with a device commands machines. A machine does not command another machine. A cloud server is the least trusted machine in the setup, so it must never hold the means to run code on the laptop.
+2. **Direct links, no forwarding.** Every client talks to every host over its own link. No machine passes commands on for another. Then any host can be off without cutting off the others, and revoking a pairing cuts exactly one link.
+3. **Grants are directed, scoped and refused by default.** This is how mesh networks with access rules work [A]: every machine has an identity, and a rule says who may do what to whom. Compromise follows grants, so the least trusted machine, a cloud server, holds no grant over the laptop beyond a narrow, named scope.
 4. **Git is the only data path between hosts.** Code, branches, pull requests, CI results and the backlog already travel through git and GitHub. A second sync layer would have to solve what git solves.
 5. **Work that crosses machines is addressed by commit.** "Run this check at this commit" is the CI model. It needs no shared disk and no file sync.
 6. **Labels and a manual choice before a scheduler.** Hosts say what they offer and the user picks, as with runner labels. Automatic placement pays off with many machines and many users, not with two or three machines and one user.
@@ -66,11 +78,13 @@ These are the patterns that remote editors (VS Code Remote, Zed, JetBrains Gatew
 | The desktop app as a client of a server | **Valuable** | At the laptop the server's threads must be visible. The shared client core makes phone-level features cheap. Full desktop features on a remote host (diffs, terminal, files) are a large, separate step. TASK-584.2 |
 | Several clients on one host | **Needed** | A server needs the phone and the desktop at once. Already filed as TASK-360.29; it becomes a prerequisite |
 | Hosts say what they offer, the user picks | **Valuable, small** | Covers "sometimes I need macOS and sometimes I don't" and "the laptop is overloaded". TASK-584.3 |
-| A server that is stopped, resized and started | **Valuable** | Covers the bursts. Mostly discipline about where state lives, plus a way to start it from a client. TASK-584.4 |
+| A server that is stopped, resized and started | **Valuable** | Covers the bursts. Most of it exists: the pairing is to a key, clients keep their view and their waiting messages, threads pause and continue. Section 7 lists the gaps. TASK-584.4 |
 | macOS checks for a task on a Linux host | **Valuable, in two steps** | CI first (no new protocol), a direct check request only if CI is too slow. TASK-584.5 |
 | Moving an idle task to another host | Later | Useful when a task started on the server turns out to need the simulator all the time. Possible because the branch is pushed and the transcript is a file. Not filed |
-| A lead on one host with workers on another | **Convoluted for now** | Needs messages, child notices and Stop across hosts. It is the first step into a mesh. Look again only if check requests and moving a task prove too little |
-| A mesh: hosts that share state and route for each other | **Overkill** | Breaks principles 1 to 3. Its gain over "clients see all hosts" is small for one user |
+| Pairings as directed, scoped grants ("a mesh with policies") | **The right model, small to build** | One pairing mechanism for every pair of machines. Two scopes are enough: full control, and later "run a check" |
+| A lead on one host with workers on another | **Convoluted for now** | Needs messages, child notices and Stop across hosts, which means agents that command another host. Look again only if check requests and moving a task prove too little |
+| Hosts that forward commands or share thread state | **Overkill** | Breaks principles 1 and 2. Its gain over "clients see all hosts" is small for one user |
+| One machine as the hub that shows every host to the phone | **Rejected** | No machine is always on: the Mac sleeps and the server is stopped. Only joining in the client works when any host is off |
 | Automatic placement of threads on a fleet | **Overkill** | Principle 6 |
 | A fleet that grows and shrinks by itself | **Overkill** | One resized machine covers the bursts. A fleet needs state outside the machines |
 | Accounts or a device group key instead of pairing | **Overkill for now** | Two hosts and three clients are six scans. A paired client that introduces a new one is a cheaper later improvement |
@@ -88,15 +102,29 @@ These are the patterns that remote editors (VS Code Remote, Zed, JetBrains Gatew
 | The laptop is overloaded | TASK-584.3: start work that needs no macOS on the server, where the turn cap can be higher |
 | Bursts: strong in peak hours, small or off in quiet weeks | TASK-584.4 |
 
-## 7. The server that follows the bursts
+## 7. A server that is stopped and started again
 
-- **Up and down, not out.** Stop the machine, change its size, start it. Everything the host must keep sits in its data folder on a disk that outlives the machine: threads, sign-ins, the host's keys and paired devices. Then no client has to pair again.
-- **Why bigger helps.** More cores let more tests and builds run at once. The host's turn cap and load pause (TASK-187) should follow the machine's size instead of a fixed 5.
-- **Stop when idle.** No running turn, no connected client and no scheduled task due for a set time: the host stops cleanly and then runs a command the user supplies, which powers the machine off.
-- **Start from a client.** A stopped machine cannot hear the relay. Options: (a) the client stores one "start" request per host, for example a call to the cloud provider, with its key in the device's keychain; (b) a tiny machine that is always on and starts the big one; (c) the relay starts it. Proposal: (a). It keeps the relay dumb (principle 7) and adds no machine. (c) puts cloud keys on the relay.
-- **What stops with it.** Scheduled tasks do not fire on a stopped server. The clients must say so.
-- **Facts to check before building.** The relay forgets a phone it has not seen for 30 days [S, apps/relay/README.md]; check what that does to a pairing when the server is off for weeks. Some providers bill a stopped machine in full and some only its disk [A]. Plan sign-ins on a server are untested (doc-5, section 5).
-- **An always-on small server** may be cheaper than all of this. It misses only the peak size. Measure what the bursts need before building the stop and start parts.
+What triggers the stop does not matter: the user in the provider's console, a schedule at the provider, an idle rule, or a cheap machine that the provider takes back. The design question is what survives, in the user's words "how to keep a registered counterparty not lose its connection during a scale down and scale back up".
+
+**What already holds [S].**
+
+- **A pairing is to a key, not to a machine.** The relay room's id is the hash of the host's relay key, and the host and the client both dial out to the relay (apps/relay/README.md). A new address, a new size or a new machine is the same room, as long as the host's keys and its list of paired devices come back with the data folder.
+- **To a client, a stopped host is "desktop offline".** The phone core keeps its last view, marked stale, keeps its socket, and saves waiting messages ("2 messages send when connected."). When the relay reports the host online it runs a new handshake, gets a full snapshot, and does not pair again (openspec/specs/remote-client-core). The desktop client of TASK-584.2 gets the same from the shared core.
+- **A stopped host is frozen.** Nothing changes on it while it is off. So the stale view is exact, and a waiting message still fits when it arrives. Message ids make sure pi gets each message at most once (openspec/specs/sent-messages).
+- **Threads can stop and continue.** Pause all ends each run at the end of its step. Pause state and queued messages survive a restart and a crash, and Resume all continues from the saved sessions (openspec/specs/thread-pause).
+
+**Gaps.**
+
+1. **The relay forgets a phone it has not seen for 30 days.** The phone's next proof is then refused as "not paired", and the phone ends the pairing (close code 4447, apps/relay/README.md). After a quiet month the user would pair again, although the host still knows the phone. Proposal: the host's device list is the authority and the relay's stored key is a cache. A host renews it for a device it knows, and the phone waits for that instead of ending the pairing. Read from the README, not tried.
+2. **A stop signal is not a pause.** Proposal: on a stop signal the host pauses every tree, waits a set time for the current steps, then cuts them off ("Stop now"). At the next start it continues the trees that the stop paused, and leaves alone the ones the user paused.
+3. **Clients cannot tell "stopped on purpose" from "lost".** Proposal: before it stops, the host tells its clients why it leaves, and they keep that with the time.
+4. **Card answers do not wait.** While the view is stale a card answer sends nothing [S]. It could wait like a message: the card's id makes a late answer safe, since the first answer wins.
+5. **Scheduled tasks** do not fire on a stopped server. Decide whether a missed run fires once at the start or is skipped, and show it.
+6. **Sign-ins may run out** during weeks off: plan sign-ins and MCP servers [A]. The host should ask the user to sign in again, on any client, and not fail threads.
+
+**Later, not filed.** An idle rule in the host (stop after a set time with nothing running, no client and no scheduled run due). Starting a stopped machine from a client: the client stores one start request per host with its key in the device's keychain; the relay gets no cloud keys.
+
+**Sizing.** More cores let more tests and builds run at once, so the turn cap and the load pause (TASK-187) should follow the machine's size (TASK-584.3). Some providers bill a stopped machine in full and some only its disk [A]. A small server that is always on may be cheaper than all of this; measure what the bursts need first.
 
 ## 8. macOS work for a task on a Linux host
 
@@ -134,9 +162,45 @@ Cheap now, costly later. Notes were added to the tasks named.
 
 ## 12. Decisions for the user
 
-1. Is "hosts and clients, no mesh" the shape? (Everything else follows from it.)
+1. Is this the shape: pairings as explicit, directed, scoped grants; no forwarding; no shared thread state? (Everything else follows from it. The user said on 2027-01-01: "I'm fine keeping it simpler".)
 2. Which Mac does macOS work when the user is away: the laptop when it is on, a Mac mini that is always on, or CI machines?
 3. May a server ever send check requests to a Mac (section 8, option 3), or is CI the limit?
 4. One sidebar with every host's projects, or a host switcher?
 5. Which cloud provider, and is an always-on small server acceptable instead of stop and start?
 6. Order: the proposal is TASK-563, then TASK-584.1, TASK-360.29 and TASK-584.2, TASK-584.3, TASK-584.4, and TASK-584.5 last.
+7. When a stop is asked while threads run: how long does the host wait for the current steps before it cuts them off?
+8. A scheduled run that was missed while a server was off: fire once at the start, or skip?
+
+## 13. What passes along a chain of pairings
+
+The user asked: "if a phone is a client of macOS and macOS is a client of server, is this control transient? Can the phone control the server?" Take the chain phone -> Mac -> server.
+
+| Property | Does it pass along the chain? | Why |
+| --- | --- | --- |
+| Authority | **No** | The Mac's host shows the phone only the Mac's own threads. The Mac's pairing with the server belongs to its window, which is a client. The host does not pass a phone's commands on. |
+| Availability | **No, on purpose** | If the phone reached the server through the Mac, a sleeping Mac would cut the server off. That is the case the user wants to end ("work while my home computer is unavailable"). |
+| Enrolment | **Only once, on request** | A client that is paired with both could introduce the phone to the server: it hands over the phone's public key, the user confirms, and from then on the phone talks to the server itself. This saves a scan per pair. Not filed. |
+| Revocation | **No** | Each pairing is revoked by itself. Removing the phone from the Mac leaves its pairing with the server. |
+| Compromise | **Yes, and no design removes it** | Who controls the phone can prompt an agent on the Mac. That agent runs code as the user on the Mac, and that code can reach what the Mac holds, including its key for the server. |
+
+So the answer is: the phone controls the server only when it is paired with the server. But a break-in does travel along grants, in their direction. That is the reason for the direction rule in section 3, and for keeping the least trusted machine at the end of every chain.
+
+**"I can connect server as a client to macOS right?"** Yes, nothing in the protocol stops it. But a server has no window and no person in front of it, so its "client" would be its agents. That is not a new topology. It is a new scope of grant: agents on one host that may command another host. The narrow form is the check request of TASK-584.5. The wide form is a lead on one host with workers on another (section 5). The question to ask of each is not "mesh or not" but "which scope, in which direction, and what does a break-in at the source then reach".
+
+## 14. How source moves between hosts
+
+The user asked: "how would it work if different threads are in different environments? Source transfer via git + agent instructions to push/pull?" Git, yes. Instructions alone only where nothing depends on them.
+
+A branch has one host at a time, as a thread has. Then there is nothing to merge between hosts.
+
+| Case | What moves | How |
+| --- | --- | --- |
+| Separate tasks on separate hosts, same repository | Nothing | Each task has its own worktree, branch and pull request, as on one host today. They meet on GitHub. The lifecycle already tells every role to push ("Always push. Work never sits only on this machine", plugins/lifecycle/prompts/always.md), and the babysitter checks it [S]. |
+| One task, a check on another host (TASK-584.5) | One commit | The request names a commit. The tool that asks, not the prompt, makes sure that commit is on the remote, and the receiving host fetches it itself. For work that is not committed, the tool can push a throwaway ref, so that the task's branch gets no unfinished commits. |
+| A task moves to another host | The branch, plus what git does not hold | The branch travels by git. The transcript file, the task's lifecycle state and its waiting messages need their own transfer. That is why moving a task is a later task. |
+
+The rule behind it: agents decide what to do, and the host makes sure that the source arrived. The repository already works this way for its guards (the push guard and the edit guard are code, not instructions).
+
+**What git does not carry.** Files that git ignores (for example `.env` and local settings), installed dependencies and build output, toolchains, sign-ins, and backlog commits that were not pushed (section 11). Each host needs its own setup of each project. pi-gui has no setup command for a project: TASK-94 was archived on 2026-12-06 because agents installed what they needed on their own [S]. The same holds on a second host, but files with secrets must be put there by the user.
+
+**Git access on a cloud server.** The server pushes branches and opens pull requests, so it holds GitHub access (TASK-563.3). Limit it to the repositories the server works on. This belongs in the threat model (TASK-584.6).

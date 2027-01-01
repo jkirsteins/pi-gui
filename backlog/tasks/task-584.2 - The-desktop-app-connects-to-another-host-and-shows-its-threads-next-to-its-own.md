@@ -4,6 +4,7 @@ title: The desktop app connects to another host and shows its threads next to it
 status: To Do
 assignee: []
 created_date: '2027-01-01T18:17:07Z'
+updated_date: '2027-01-01T18:46:15Z'
 labels:
   - remote
   - desktop
@@ -35,6 +36,8 @@ What exists:
 
 Proposal, not confirmed by the user (backlog doc-6, sections 3 to 5): the first version gives the desktop app what the phone can do, on the threads of another host. The code lives in the shared client core, not in new TypeScript. As a client, the desktop app holds its own key per host, apart from its own host identity. Two desktop apps can each be a client of the other. Diffs, files and a terminal of a remote host are later tasks and need a data path without the relay's phone-size limits.
 
+Grants do not chain (backlog doc-6, section 13). The desktop app's pairing with a server belongs to its window. Its host does not pass on the commands of its own clients, so a phone that is paired with the Mac reaches the server only through its own pairing with the server.
+
 Decisions for the user: how the relay admits a desktop client, and one sidebar for every host or a host switcher.
 
 Read TASK-584 and doc-6 before starting.
@@ -51,4 +54,5 @@ Needs TASK-563.2 (a server to pair with) and TASK-360.29 (several devices on one
 - [ ] #5 When the server is offline the desktop app says so, and the desktop app's own threads keep working
 - [ ] #6 These features come from the shared client core, not from new TypeScript for the desktop only
 - [ ] #7 Focused tests cover a desktop client against the fake host and against a local relay, on the real Electron surface
+- [ ] #8 A phone that is paired only with the Mac sees and controls none of the server's threads through the Mac
 <!-- AC:END -->
