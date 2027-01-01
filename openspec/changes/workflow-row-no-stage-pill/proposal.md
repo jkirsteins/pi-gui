@@ -25,5 +25,7 @@ None.
 
 ## Impact
 
-- App code: `shownStage` in `apps/desktop/contracts/stage-title.ts` and its two callers, `apps/desktop/src/features/threads/sidebar.tsx` and `apps/desktop/electron/remote/phone-projection.ts`.
-- Tests: `apps/desktop/tests/core/sidebar-stage-badge.spec.ts` and `apps/desktop/tests/unit/phone-projection.spec.ts`.
+- Shared core: a new `shown_stage` in `crates/pi-client-core/src/thread_marks.rs`, and its export in `crates/pi-client-wasm/src/thread_list.rs`.
+- App code: `apps/desktop/contracts/client-core.ts`, `shownStage` in `apps/desktop/contracts/stage-title.ts`, and its two callers, `apps/desktop/src/features/threads/sidebar.tsx` and `apps/desktop/electron/remote/phone-projection.ts`.
+- Ownership check: `scripts/check-client-core-owner.mjs` guards `shownStage`, and the count in `scripts/client-core-ratchet.json` goes down.
+- Tests: `crates/pi-client-core/tests/thread_marks.rs`, `apps/desktop/tests/core/sidebar-stage-badge.spec.ts` and `apps/desktop/tests/unit/phone-projection.spec.ts`.

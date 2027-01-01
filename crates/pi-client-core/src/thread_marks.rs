@@ -222,6 +222,24 @@ pub fn is_finished_stage(stage: &str) -> bool {
     matches!(stage, "Done" | "Merged" | "Closed")
 }
 
+/// The stage a thread's row shows. A merged pull request shows "Merged"; a task in the merge queue
+/// shows "Queued", because "Ready" would say that it waits for the user. A workflow row shows only
+/// a finished stage: each subtask has its own stage.
+#[must_use]
+pub fn shown_stage(stage: &str, merged: bool, queued: bool, workflow: bool) -> Option<&str> {
+    if is_finished_stage(stage) {
+        Some(stage)
+    } else if workflow {
+        None
+    } else if merged {
+        Some("Merged")
+    } else if queued {
+        Some("Queued")
+    } else {
+        Some(stage)
+    }
+}
+
 /// Whether a thread has a row of its own at the top of a list: it is no task member and is not
 /// nested under another row.
 #[must_use]
