@@ -281,20 +281,21 @@ While the pointer is over a row or a row has keyboard focus, the board SHALL mar
 
 ### Requirement: The workflow thread is told when a subtask ends without a merge
 
-When the runner saves a subtask as failed, or as merged because its lead ended with outcome completed, it SHALL send the workflow thread one message: the subtask, how it ended, why, and the subtasks waiting on it. For a failed subtask it says they stay blocked, names `update_epic_plan`, and says to ask the user with `ask_user` first or, when the thread decides its plan changes, to decide. Messages SHALL go once, also across restarts, one at a time, none waiting for a run to end.
+When the runner saves a subtask as failed, or as merged because its lead ended with outcome completed, it SHALL send the workflow thread one message: the subtask, how it ended, why, and the subtasks waiting on it. For a failed one it says they stay blocked, names `update_epic_plan`, and says to ask the user with `ask_user` first or, when the thread decides its plan changes, to decide with `lead_decisions.design`. Messages SHALL go once, also across restarts, one at a time, none waiting for a run to end.
 
 #### Scenario: A failed subtask wakes the workflow thread once
 
-- **WHEN** a workflow with concurrency 3 has: TASK-1.2 saved running, whose lead's task state is at done with outcome closed and reason "fixed elsewhere"; TASK-1.3 saved running with no lead, as after a restart during its start; TASK-1.4 waiting, whose lead start throws "no worktree"; TASK-1.5 waiting, whose lead starts but whose first message fails with "session closed"; and TASK-1.6 waiting on TASK-1.2; the fake workflow thread takes each message 20 ms after it is sent; and the runner runs once, then once more, then a new runner over the saved records runs once
-- **THEN** after the first run TASK-1.2, TASK-1.3, TASK-1.4 and TASK-1.5 are saved failed, TASK-1.5 keeps its lead, and TASK-1.6 has no lead
-- **AND** after all three runs the workflow thread got exactly four messages, and none was sent before the one before it was taken; the one about TASK-1.2 contains "without a merge", "closed", "fixed elsewhere", "TASK-1.6", "ask_user" and "update_epic_plan"; the one about TASK-1.3 contains "The app stopped while starting this lead"; the one about TASK-1.4 contains "no worktree"; the one about TASK-1.5 contains "could not start" and "session closed"
-- **AND** each of the four was sent with the app sender epic workflow "TASK-1" and its own subtask; the ones about TASK-1.2 and TASK-1.5 name that subtask's lead thread as the thread behind them, and the ones about TASK-1.3 and TASK-1.4 name no thread
-- **AND** the first message to TASK-1.5's lead was sent with the app sender epic workflow "TASK-1" and no subtask, and names the workflow thread as the thread behind it
+- **WHEN** a subtask fails because its lead closed its task, could not start or was cut off by a restart
+- **THEN** the workflow thread gets one message with the reason, which says to ask the user, or to decide when the thread decides its plan changes
 
-#### Scenario: A failed subtask's message tells a thread that decides its plan changes to decide
+### Requirement: A workflow message says where it came from
 
-- **WHEN** a workflow has TASK-1.2 running, whose lead's task state is at done with outcome closed and reason "fixed elsewhere", and TASK-1.6 waiting on TASK-1.2; the fake host says that the workflow thread decides its plan changes; and the runner runs once
-- **THEN** the workflow thread got exactly one message; it contains "closed", "fixed elsewhere", "TASK-1.6", "update_epic_plan" and "lead_decisions.design", and does not contain "ask_user"
+Each message of the runner SHALL be sent as from the epic workflow of the parent task. One about a subtask SHALL name it, and its lead thread when there is one. The first message to a lead SHALL name the workflow thread as the thread behind it, and no subtask.
+
+#### Scenario: A message about a subtask with no lead
+
+- **WHEN** the workflow thread gets it
+- **THEN** it names the subtask and no thread
 
 ### Requirement: The runner does not wait for a lead's first run
 
@@ -330,19 +331,80 @@ A subtask cut off by a restart before its lead was saved SHALL fail as a cut-off
 
 ### Requirement: The workflow thread changes its plan as Design and plan approval lets it
 
-pi-gui SHALL offer the tool `update_epic_plan`. It SHALL change the calling thread's workflow: count failed subtasks as done, drop waiting ones, and replace the edges of subtasks not started. Unless the thread decides its plan changes, the user SHALL confirm one card first. Merged and running subtasks SHALL keep their state. A refused or declined change, or one where a subtask's status changed before the save, SHALL change nothing. The description SHALL say when to ask the user first.
+pi-gui SHALL offer the tool `update_epic_plan`. It SHALL change the calling thread's workflow: count failed subtasks as done (`satisfied`), drop waiting ones (`drop`), replace the edges of subtasks not started (`edges`), add and skip subtasks and rename steps. Its description SHALL say when to ask the user first, with `ask_user`, and when to pass `lead_decisions.design`.
 
-#### Scenario: An approved plan change is saved
+#### Scenario: A thread without a workflow calls it
 
-- **WHEN** a workflow of TASK-1 has TASK-1.1 merged, TASK-1.2 failed with a lead and an error, TASK-1.3 failed with an error, TASK-1.4 waiting on TASK-1.2, TASK-1.5 waiting on TASK-1.4, TASK-1.6 waiting, and TASK-1.7 running; and `update_epic_plan` is called in its thread with `satisfied` TASK-1.2, `drop` TASK-1.6 and the edges "TASK-1.4 waits on TASK-1.2" and "TASK-1.5 waits on TASK-1.3", and the user confirms the card
-- **THEN** the tool's description contains "ask_user" and "lead_decisions.design", the card is titled "Change the TASK-1 workflow?" and contains "Count as done: TASK-1.2" and "Drop: TASK-1.6", and the reply says the user approved the change
-- **AND** the saved workflow has TASK-1.2 merged with its lead kept and no error, no TASK-1.6, TASK-1.4 waiting on TASK-1.2 only, TASK-1.5 waiting on TASK-1.3 only, and TASK-1.1, TASK-1.3 and TASK-1.7 unchanged
+- **WHEN** the call is made
+- **THEN** it is refused
 
-#### Scenario: Plan changes that are refused, declined or out of date change nothing
+### Requirement: The user approves a plan change unless the thread decides
 
-- **WHEN** `update_epic_plan` runs with a fake card, once each with: a thread that has no workflow; `satisfied` naming a waiting subtask; `drop` naming a running subtask; an edge whose waiting subtask is running; edges that form a cycle; a valid change the user declines; and a change with an empty list of edges, so the card shows no dependency for TASK-1.4 and TASK-1.5, where TASK-1.5 starts running while the card is open and the user then confirms
-- **THEN** the first five replies name the subtask, where there is one, and the problem, and show no card; the sixth says the user did not approve; the seventh says that nothing was changed
-- **AND** afterwards the saved workflow is exactly as it was before the first call, apart from TASK-1.5 being running, so TASK-1.4 still waits on TASK-1.2
+Unless the thread decides its plan changes, the user SHALL confirm one card, "Change the <ID> workflow?", before anything changes.
+
+#### Scenario: The user decides
+
+- **WHEN** a valid change is proposed
+- **THEN** the card shows, and the change is saved only after the confirm
+
+### Requirement: The plan change card lists the change
+
+The card SHALL list what counts as done, is dropped, added and skipped, the dependencies of the subtasks not started, the subtasks done already and the milestone names to be saved.
+
+#### Scenario: A subtask is added and one dropped
+
+- **WHEN** the card shows
+- **THEN** it names both and what the added one waits on
+
+### Requirement: A plan change that cannot be saved changes nothing
+
+A refused change, a declined one, or one where a subtask's status changed after the tool read the plan and before the save SHALL change nothing. A refusal SHALL name the subtask, where there is one, and the problem, and show no card.
+
+#### Scenario: The change is refused
+
+- **WHEN** it is not allowed
+- **THEN** no card shows
+
+#### Scenario: A subtask starts while the card is open
+
+- **WHEN** the user then confirms
+- **THEN** the reply says nothing was changed
+
+### Requirement: A plan change keeps merged and running subtasks
+
+Merged and running subtasks SHALL keep their state.
+
+#### Scenario: A change is saved
+
+- **WHEN** other subtasks change
+- **THEN** merged and running ones are as before
+
+### Requirement: Only a failed subtask counts as done
+
+`satisfied` SHALL take failed subtasks only. Each becomes merged, keeps its lead and loses its error.
+
+#### Scenario: A waiting subtask is named
+
+- **WHEN** `satisfied` names it
+- **THEN** the call is refused
+
+### Requirement: Only a waiting subtask is dropped
+
+`drop` SHALL take waiting subtasks only. Each leaves the workflow, and subtasks that waited on it stop waiting on it.
+
+#### Scenario: A running subtask is named
+
+- **WHEN** `drop` names it
+- **THEN** the call is refused
+
+### Requirement: Edges change only for subtasks not started
+
+`edges` SHALL be the full new list of dependencies of the subtasks not started. An edge for a started subtask, or edges that form a cycle, SHALL be refused.
+
+#### Scenario: Edges are replaced
+
+- **WHEN** a valid list is saved
+- **THEN** each subtask not started waits on exactly what the list says
 
 ### Requirement: A lead's question goes to the workflow thread
 
@@ -453,30 +515,35 @@ Only pi-gui SHALL set the flag `pi-gui-workflow-lead`, and only while the `pi-gu
 
 ### Requirement: The workflow thread adds subtasks of the parent like any plan change
 
-`update_epic_plan` SHALL take `add`, a list of subtask IDs. Each SHALL be a subtask of the workflow's parent task in the backlog and not yet in the workflow. An added subtask SHALL get its title and ordinal from the backlog. It SHALL be merged when its backlog status is the final status, and waiting otherwise. It SHALL count as not started for `edges`. The change SHALL need the same approval as other plan changes. The runner SHALL start an added subtask like any other subtask.
+`update_epic_plan` SHALL take `add`, a list of subtask IDs, each a subtask of the workflow's parent task in the backlog and not yet in the workflow. An added one SHALL get its title and ordinal from the backlog, be merged when its backlog status is the final status and waiting otherwise, and count as not started for `edges`.
 
-#### Scenario: An approved add of subtasks is saved
+#### Scenario: A subtask filed later is added
 
-- **WHEN** the workflow of TASK-1 from the scenario above runs, the backlog also has TASK-1.8 (To Do, ordinal 8000), TASK-1.9 (Done) and TASK-1.10 (To Do) as subtasks of TASK-1, and the user confirms each card; and `update_epic_plan` is called with `add` TASK-1.8 and TASK-1.9 and the edges "TASK-1.8 waits on TASK-1.1", "TASK-1.9 waits on TASK-1.1", "TASK-1.4 waits on TASK-1.8" and "TASK-1.5 waits on TASK-1.4"; and then with `add` TASK-1.10 and no edges
-- **THEN** the tool's description contains "ask_user" and "filed under the parent"; the workflow agent instructions contain "joins the running workflow only when the user agrees and you add it with update_epic_plan" and do not contain "it is not part of the running workflow"; the first card contains "Add: TASK-1.8, TASK-1.9.", "| TASK-1.8 | TASK-1.1 |", "| TASK-1.4 | TASK-1.8 |" and "Done already: TASK-1.1, TASK-1.9."; the second card contains "Add: TASK-1.10." and "| TASK-1.10 | - |"; both replies say the user approved the change
-- **AND** the saved workflow has TASK-1.8 waiting on TASK-1.1 with title "Title TASK-1.8" and ordinal 8000; TASK-1.9 merged with title "Title TASK-1.9", waiting on TASK-1.1; TASK-1.10 waiting on nothing with title "Title TASK-1.10"; TASK-1.4 waiting on TASK-1.8 only; TASK-1.5 waiting on TASK-1.4 only; and TASK-1.1, TASK-1.2, TASK-1.3, TASK-1.6 and TASK-1.7 unchanged
+- **WHEN** the change is approved
+- **THEN** the board shows it with its dependencies
 
-#### Scenario: Adds that are refused, declined or out of date change nothing
+#### Scenario: The task is no subtask or is already there
 
-- **WHEN** the backlog of the scenario above also has TASK-9 with no parent, and `update_epic_plan` runs with a fake card, once each with: `add` TASK-9; `add` TASK-1.4; `add` TASK-1.8 with the edges "TASK-1.8 waits on TASK-1.4" and "TASK-1.4 waits on TASK-1.8"; `add` TASK-1.8 that the user declines; and `add` TASK-1.8 where a TASK-1.8 node is put into the saved workflow while the card is open and the user then confirms
-- **THEN** the first reply contains "TASK-9" and "is not a subtask of TASK-1"; the second contains "TASK-1.4" and "is already in the workflow"; the third contains "cycle"; none of the first three shows a card; the fourth says the user did not approve; the fifth says that nothing was changed
-- **AND** afterwards the saved workflow is exactly as it was before the first call, apart from the one TASK-1.8 node put in while the card was open
+- **WHEN** `add` names it
+- **THEN** the call is refused
 
-#### Scenario: An added subtask starts once its dependencies are merged
+### Requirement: An added subtask starts like any other
 
-- **WHEN** a saved workflow with concurrency 3 has TASK-1.1 merged and TASK-1.2 running with a lead at stage discuss; and a change that adds TASK-1.3 waiting on TASK-1.1 and TASK-1.4 waiting on TASK-1.2 is saved through the workflow owner's `changeWorkflow`, with `seen` matching the saved statuses; and the runner then runs once
-- **THEN** the change is saved, TASK-1.3 is running with a lead, TASK-1.4 is waiting with no lead, and exactly one lead was started
+The runner SHALL start an added subtask like any other subtask.
 
-#### Scenario: The add card is shown and approved in the app
+#### Scenario: Its dependencies are merged
 
-- **WHEN** the Electron app runs a workflow of TASK-1 that the user approved on the plan card, TASK-1.4 "Late" is then filed under TASK-1 in the backlog, and the workflow thread calls `update_epic_plan` with `add` TASK-1.4 and the edges "TASK-1.3 waits on TASK-1.2" and "TASK-1.4 waits on TASK-1.2"
-- **THEN** the thread shows a card that contains "Change the TASK-1 workflow?", "Add: TASK-1.4." and a table row with the cells "TASK-1.4" and "TASK-1.2"
-- **AND** after the user clicks confirm, the board shows a row for TASK-1.4, and the saved workflow has TASK-1.4 with title "Late", status waiting and waiting on TASK-1.2
+- **WHEN** the runner runs
+- **THEN** it gets a lead
+
+### Requirement: The instructions say how a new subtask joins
+
+The tool's description and the workflow agent's instructions SHALL say that a subtask filed under the parent joins the running workflow only when the user agrees and the thread adds it with `update_epic_plan`.
+
+#### Scenario: A workflow thread reads them
+
+- **WHEN** a run starts
+- **THEN** it learns how a new subtask joins
 
 ### Requirement: The plan names each step as a milestone
 
@@ -498,21 +565,26 @@ pi-gui SHALL refuse, with no card and nothing stored, a plan whose names are mis
 
 ### Requirement: Plan changes keep milestone names on the right subtasks
 
-`update_epic_plan` SHALL take `milestones`, the full new list, checked against the steps after the change. A call with only `milestones` SHALL rename. Without new names, stored names SHALL be kept only if every step keeps the same subtasks; otherwise the change SHALL be refused with no card, saying to give milestones again and listing the new steps. The card SHALL list the names to be saved. Saving SHALL check the names again.
+`update_epic_plan` SHALL take `milestones`, the full new list, checked against the steps after the change. A call with only `milestones` SHALL rename. Without new names, stored names SHALL be kept only if every step keeps the same subtasks; otherwise the change SHALL be refused with no card, saying to give milestones again and listing the new steps. Saving SHALL check the names again.
 
-#### Scenario: Milestone names in plan changes
+#### Scenario: The steps stay as they are
 
-- **WHEN** a workflow of TASK-1 is stored without milestone names, with TASK-1.1 merged, TASK-1.2 failed, TASK-1.3 waiting on TASK-1.2 and TASK-1.4 waiting on TASK-1.2; and `update_epic_plan` is called in its thread, the user confirming every card, in this order: (1) with only `milestones` ["Base", "Features"]; (2) with `satisfied` TASK-1.2; (3) with `drop` TASK-1.4; (4) with the edges "TASK-1.3 waits on TASK-1.2" and "TASK-1.4 waits on TASK-1.3" and `milestones` ["Base", "Features"]; (5) with the same edges and `milestones` ["Base", "Core", "Extras"]
-- **THEN** call 1's card contains "Base: TASK-1.1, TASK-1.2" and "Features: TASK-1.3, TASK-1.4", and afterwards the saved workflow has `milestones` ["Base", "Features"] and the same nodes as before
-- **AND** after call 2 the saved workflow has TASK-1.2 merged and still has `milestones` ["Base", "Features"]
-- **AND** call 3's reply contains "give milestones again" and "Step 2: TASK-1.3"; call 4's reply contains "Step 3: TASK-1.4"; neither shows a card, and neither changes the saved workflow
-- **AND** after call 5 the saved workflow has `milestones` ["Base", "Core", "Extras"] and TASK-1.4 waits on TASK-1.3
-- **AND** a change with `drop` TASK-1.4, no milestones and `seen` matching the saved statuses, saved directly through the workflow owner's `changeWorkflow`, returns `saved` false with a reason that contains "give milestones again", and the saved workflow does not change
+- **WHEN** a subtask counts as done
+- **THEN** the names are kept
 
-#### Scenario: A step without a milestone name falls back to its number
+#### Scenario: A subtask moves or leaves a step
 
-- **WHEN** `milestoneName` gets the names ["Base", "Features"] with the step indexes 0 and 1, and no names with the step index 1
-- **THEN** it returns "Base", "Features" and "Step 2"
+- **WHEN** no new names are given
+- **THEN** the change is refused
+
+### Requirement: A step without a name shows its number
+
+A step with no milestone name SHALL be called "Step <N>".
+
+#### Scenario: An old workflow has no names
+
+- **WHEN** the board shows it
+- **THEN** its steps read "Step 1", "Step 2"
 
 ### Requirement: Merged rows fold inside an open step
 
@@ -675,57 +747,58 @@ Where the task lifecycle is active, the lifecycle plugin SHALL block `propose_ep
 
 ### Requirement: Only a workflow thread that is no subtask lead decides its plan changes
 
-A thread SHALL decide its plan changes only when its `design` value is "lead" and it is not a workflow subtask lead, also when that lead runs a workflow of its own. For every other thread the card SHALL show and `lead_decisions` SHALL be ignored. A change saved with no card SHALL be checked against this rule again in the step that saves it. `propose_epic_plan` SHALL always show its card.
+A thread SHALL decide its plan changes only when its `design` value is "lead", pinned or by project default, and it is not a workflow subtask lead, also when that lead runs a workflow of its own. For every other thread the card SHALL show and `lead_decisions` SHALL be ignored. `propose_epic_plan` SHALL always show its card.
 
-#### Scenario: Only a workflow thread that is no subtask lead decides its plan changes
+#### Scenario: A subtask lead runs its own workflow
 
-- **WHEN** an app state has a workflow thread W whose subtask TASK-1.2 has the lead L, and L runs a workflow of its own; and the shared rule is asked for W and for L, first with every type at "ask", then with W and L each pinning `design` to "lead", then with no pins and the project default of `design` at "lead"
-- **THEN** W decides in the second and the third case only, and L decides in none
-- **AND** with L calling `update_epic_plan` for a valid change with a complete `lead_decisions.design` in the third case, the card "Change the TASK-1.2 workflow?" is shown, its options carry the `decisionType` `design`, and after the user confirms no decision entry is posted and the reply says the user approved the change
+- **WHEN** it changes that plan with "lead" set
+- **THEN** the user confirms on a card and no decision entry is posted
 
-#### Scenario: A switch to Ask me before the save stops a change with no card
+### Requirement: A change with no card is checked again at the save
 
-- **WHEN** the thread decides its plan changes, `update_epic_plan` is called with `drop` TASK-1.6 and a complete `lead_decisions.design`, and the thread stops deciding after the tool read the rule and before the save
-- **THEN** the reply says that the user must approve the change on a card and that nothing was changed, no card is shown, no entry is posted, and the saved workflow is exactly as before the call
-- **AND** the same call made again shows the card "Change the TASK-1 workflow?"
+A change saved with no card SHALL be checked against this rule again in the step that saves it.
+
+#### Scenario: The setting changes to "Ask me" before the save
+
+- **WHEN** the thread no longer decides
+- **THEN** nothing is changed, the reply says the user must approve on a card, and the same call again shows it
 
 ### Requirement: A saved plan decision always reaches the thread
 
-The decision entry SHALL be saved in one write with the plan it belongs to. It SHALL stay saved until the thread's session file has it. Until then pi-gui SHALL try again on each pass of the runner, also after a restart of the app or of the thread's runtime. The thread SHALL get each entry once.
+The decision entry SHALL be saved in one write with the plan it belongs to, and stay saved until the thread's session file has it. Until then pi-gui SHALL try again on each pass of the runner, also after a restart of the app or of the thread's runtime. The thread SHALL get each entry once.
 
-#### Scenario: A decision entry that was lost after the save is posted later, once
+#### Scenario: Posting fails after the save
 
-- **WHEN** the thread decides its plan changes; `update_epic_plan` is called with `drop` TASK-1.6 and a complete `lead_decisions.design`, and posting the entry fails with "The pi runtime process exited"; then a new workflow owner over the saved records runs three passes, where the thread answers "not in the session file yet" to the first and "in the session file" to the second
-- **THEN** after the call the saved workflow has no TASK-1.6 and holds the one entry, and the workflow the window gets does not have it
-- **AND** the first two passes post that entry with the same id, the saved workflow holds no entry after the second, and the third pass posts nothing
+- **WHEN** later passes run
+- **THEN** the entry is posted until it is in the session file, once
 
-#### Scenario: A note posted by id is in the thread once and is reported only when it is saved
+#### Scenario: The thread is in a run
 
-- **WHEN** a real pi session with a scripted model is in a run, and the driver is asked twice to add the note "n1"; the run ends and it is asked again; and the session is closed and opened and it is asked once more
-- **THEN** both calls during the run answer false, and the transcript does not have the note yet; both later calls answer true; and the transcript has the note exactly once
+- **WHEN** the entry is added then
+- **THEN** it counts as saved only after it is in the transcript
 
 ### Requirement: A plan change the workflow lead decides shows no card and posts a decision entry
 
-A thread that decides its plan changes SHALL pass `lead_decisions.design` with why, cost and impact to `update_epic_plan`. A missing or empty field SHALL be refused with nothing changed. After the change is saved, and only then, one `pi-gui.decision` entry of type `design`, decided by the workflow lead, SHALL say what changed. No card SHALL show.
+A thread that decides its plan changes SHALL pass `lead_decisions.design` with why, cost and impact to `update_epic_plan`. No card SHALL show. After the change is saved, and only then, one `pi-gui.decision` entry of type `design`, decided by the workflow lead, SHALL say what changed, with the why, cost and impact. The reply SHALL say the thread changed the plan, not that the user approved.
 
-#### Scenario: On Lead decides a plan change is saved with no card and one decision entry
+#### Scenario: A change is decided and saved
 
-- **WHEN** the workflow of TASK-1 is as in the scenario "An approved plan change is saved", the backlog also has TASK-1.8, the thread decides its plan changes, and `update_epic_plan` is called with `satisfied` TASK-1.2, `drop` TASK-1.6, `add` TASK-1.8, the edges "TASK-1.4 waits on TASK-1.2" and "TASK-1.5 waits on TASK-1.3", and `lead_decisions.design` with the why "A.", the cost "None." and the impact "B."
-- **THEN** no card is shown, and the saved workflow has TASK-1.2 merged, no TASK-1.6, TASK-1.8 waiting on nothing, TASK-1.4 waiting on TASK-1.2 only and TASK-1.5 waiting on TASK-1.3 only
-- **AND** exactly one `pi-gui.decision` entry is posted, with type `design`, `decidedBy` "workflow-lead", the why "A.", the cost "None.", the impact "B." and the what "Changed the TASK-1 workflow. Count as done: TASK-1.2. Drop: TASK-1.6. Add: TASK-1.8. TASK-1.5 waits on TASK-1.3. TASK-1.8 waits on nothing."
-- **AND** the reply says "You changed the plan" and does not say that the user approved
+- **WHEN** the call is complete and valid
+- **THEN** no card shows and the transcript has one decision entry
 
-#### Scenario: On Lead decides a refused or out of date plan change saves nothing and posts no entry
+#### Scenario: A change is refused or out of date
 
-- **WHEN** the thread decides its plan changes, and `update_epic_plan` is called, once each, with: a valid change and no `lead_decisions`; the same change with a `lead_decisions.design` whose cost is " "; `drop` naming a running subtask with a complete `lead_decisions.design`; and `drop` TASK-1.6 with a complete `lead_decisions.design`, where TASK-1.4 starts running after the tool read the workflow and before the save
-- **THEN** the first two replies name `lead_decisions.design` and the missing fields: "why", "cost" and "impact" in the first, only "cost" in the second; the third says that only a waiting subtask can be dropped; the fourth says that nothing was changed and to decide again
-- **AND** no call shows a card or posts an entry, and the saved workflow is as before the first call, apart from TASK-1.4 being running
+- **WHEN** it cannot be saved
+- **THEN** no entry is posted, and a stale one says to decide again
 
-#### Scenario: On Lead decides a plan change shows a decision entry and no card in the app
+### Requirement: A decision needs why, cost and impact
 
-- **WHEN** the Electron app runs a workflow of TASK-1 that the user approved on the plan card, the user sets "Design and plan approval" to "Lead decides" in the thread's Decisions control, TASK-1.4 "Late" is then filed under TASK-1 in the backlog, and the workflow thread calls `update_epic_plan` with `add` TASK-1.4, the edges "TASK-1.3 waits on TASK-1.2" and "TASK-1.4 waits on TASK-1.2", and `lead_decisions.design` with the why "TASK-1.4 is in the epic.", the cost "One more lead." and the impact "TASK-1.4 joins the epic."
-- **THEN** the transcript has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that contains "Decided by the workflow lead", "Design and plan approval", "Add: TASK-1.4.", and the why, the cost and the impact
-- **AND** the thread shows no `[data-question-card]`, the board shows a row for TASK-1.4, and the saved workflow has TASK-1.4 waiting on TASK-1.2
+A missing or empty field of `lead_decisions.design` SHALL be refused with nothing changed, and the reply SHALL name the missing fields.
+
+#### Scenario: The cost is blank
+
+- **WHEN** the call is made
+- **THEN** it is refused and names "cost"
 
 ### Requirement: The workflow agent's instructions say who decides plan changes
 
@@ -739,30 +812,26 @@ When the thread decides its plan changes, the workflow agent's instructions SHAL
 
 ### Requirement: The workflow thread skips a subtask as a plan change
 
-`update_epic_plan` SHALL take `skip`, a list of subtask IDs to leave out of this run. Only a waiting or failed subtask SHALL be skipped. A skip SHALL follow the approval rules of every other plan change. A skipped subtask SHALL stay in the workflow with status skipped, keep its lead and its dependencies, and lose its error. pi-gui SHALL NOT change its backlog task or its lead thread. A refused, declined or out of date change SHALL change nothing.
+`update_epic_plan` SHALL take `skip`, a list of subtask IDs to leave out of this run. Only a waiting or failed subtask SHALL be skipped, and not one that is also in `satisfied` or `drop`. A skip SHALL follow the approval rules of every other plan change, and the tool's description SHALL name it.
 
-#### Scenario: An approved skip is saved
+#### Scenario: A waiting or failed subtask is skipped
 
-- **WHEN** a workflow of TASK-1 has TASK-1.2 failed with a lead and an error, TASK-1.4 waiting on TASK-1.2, TASK-1.5 waiting on TASK-1.4, and TASK-1.6 waiting; and `update_epic_plan` is called with skip TASK-1.2 and TASK-1.6, and the user confirms
-- **THEN** exactly one card was shown, and it contains "Skip: TASK-1.2, TASK-1.6."
-- **AND** the saved workflow has TASK-1.2 skipped with its lead kept and no error, and TASK-1.6 skipped
-- **AND** every other subtask is unchanged, and TASK-1.4 still waits on TASK-1.2
-- **AND** the description of `update_epic_plan` names skipping a waiting or failed subtask
-- **WHEN** the same call, with `lead_decisions.design`, is made over the same first workflow in a thread that decides its plan changes
-- **THEN** no card is shown, the same workflow is saved, and the saved decision entry contains "Skip: TASK-1.2, TASK-1.6."
+- **WHEN** the change is approved
+- **THEN** it is skipped, and the subtasks that wait on it can start
 
-#### Scenario: Skips that are refused, declined or out of date change nothing
+#### Scenario: A skip is not allowed
 
-- **WHEN** `update_epic_plan` is called with skip for a running subtask; for a merged subtask; for an ID that is not in the workflow; for a failed subtask that is also in satisfied; and for a waiting subtask that is also in drop
-- **THEN** each reply names the subtask and the reason, no card is shown, and the workflow is unchanged
-- **WHEN** a valid skip is declined; and another valid skip is confirmed after the subtask's status changed while the card was open
-- **THEN** neither skip is saved
+- **WHEN** it names a running, merged or unknown subtask, or one also in `satisfied` or `drop`
+- **THEN** it is refused with the subtask and the reason
 
-#### Scenario: A skipped subtask stays skipped over later runs and its dependents start
+### Requirement: A skipped subtask keeps its lead and its backlog task
 
-- **WHEN** TASK-1.2 is failed with a lead whose task state is at done with outcome closed, and TASK-1.3 waits on TASK-1.2; a skip of TASK-1.2 is saved through the workflow owner's `changeWorkflow`; the runner runs; the lead's task state changes to outcome completed; and a new runner over the saved workflow runs
-- **THEN** after each run TASK-1.2 is saved skipped with the same lead, and TASK-1.3 has a lead
-- **AND** TASK-1.2's lead was not archived, and the workflow thread got no message about TASK-1.2
+A skipped subtask SHALL stay in the workflow, keep its lead and its dependencies, and lose its error. pi-gui SHALL NOT change its backlog task or its lead thread.
+
+#### Scenario: The lead's task changes after the skip
+
+- **WHEN** the runner runs again, also after a restart
+- **THEN** the subtask stays skipped, its lead is not archived and no message is sent about it
 
 ### Requirement: The phone shows a skipped subtask as waiting
 
@@ -777,11 +846,10 @@ The phone's board SHALL show a skipped subtask as a waiting row with the text "S
 
 The message about a failed subtask and the workflow agent's instructions SHALL name `skip` as an option next to counting the subtask as done. When the user decides plan changes, both SHALL say to ask with `ask_user` first.
 
-#### Scenario: The workflow thread is told that it can skip a subtask
+#### Scenario: A failed subtask's message
 
-- **WHEN** the runner saves a subtask as failed because its lead closed it, once in a thread where the user decides plan changes and once in a thread that decides them itself; and the workflow agent's instructions are built for the first thread
-- **THEN** both messages contain "satisfied" and "skip"; the first contains "ask_user" and the second does not
-- **AND** the instructions have one line that contains "skip", "update_epic_plan" and "ask_user"
+- **WHEN** the thread gets it
+- **THEN** it names both options, and `ask_user` only when the user decides
 
 ### Requirement: A card shown again after a launch is sent and recorded once
 
@@ -893,31 +961,53 @@ A Merge answer that an agent decided SHALL be recorded as an agent's approval, o
 
 ### Requirement: The workflow thread is told when no subtask is left to run
 
-pi-gui SHALL send the workflow thread one message when no subtask of its workflow is running or waiting: each one is merged, skipped, or ended without a merge. The message SHALL give the counts of merged and skipped subtasks, SHALL say that this says nothing about the epic's goal, and SHALL tell the thread to check the epic's backlog task. When subtasks ended without a merge, the message SHALL also give their count and their task ids, and SHALL tell the thread to find out whether their work is still wanted, to ask the user about a subtask the user put off and did not drop, and to skip a subtask only when its work is not wanted. In that case the message SHALL wait one pass of the workflow owner. In every case it SHALL wait until the workflow thread is not running. The message SHALL be sent once for the plan as it is, also across a restart; a plan change that brings a subtask back SHALL make the next such moment count again. An archived workflow thread, a thread whose own task is at stage done, and a workflow with no subtask SHALL get no message.
+pi-gui SHALL send the workflow thread one message when no subtask of its workflow is running or waiting. It SHALL give the counts of merged and skipped subtasks, say that this says nothing about the epic's goal, and tell the thread to check the goal and acceptance criteria of the epic's backlog task against what was merged: when met, to finish as its instructions say; when not, to tell the user what is missing and which subtasks would close the gap, and leave the thread open.
 
-#### Scenario: The workflow thread is told once when no subtask is left to run
+#### Scenario: The last subtask merges
 
-- **WHEN** the workflow owner runs over a fake host where the workflow of TASK-1 has TASK-1.2 merged, TASK-1.3 skipped, TASK-1.4 ended without a merge and TASK-1.5 running with its lead in build; then TASK-1.5's lead reaches stage done and the owner runs; then it runs while the workflow thread is running; then it runs with the thread idle; then the workflow thread skips TASK-1.4 and the owner runs twice; then a new owner runs twice over a copy of the saved workflows; then TASK-1.4 is brought back as running and its lead reaches stage done
-- **THEN** the workflow thread gets no message while TASK-1.5 runs, none in the first run after it merged, and none while the thread is running, and the workflow is not marked as told
-- **AND** in the run with the thread idle it gets exactly one message, from the epic workflow TASK-1, whose lines are "No subtask of the epic workflow for TASK-1 is left to run: 2 merged, 1 skipped, 1 ended without a merge (TASK-1.4).", "A subtask that ended without a merge is still open in the plan. Find out for each one whether its work is still wanted. When the user put it off and did not drop it, ask them. Skip it with update_epic_plan only when its work is not wanted.", "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged." and "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open."; the saved workflow is marked as told, and the workflow as the window sees it has no such mark
-- **AND** the skip, the later runs and the new owner send nothing more
-- **AND** while TASK-1.4 runs again the mark is gone and nothing is sent; in the first run after its lead reaches stage done the thread gets a second message whose lines are "No subtask of the epic workflow for TASK-1 is left to run: 3 merged, 1 skipped." and the last two lines of the first message
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "the workflow thread is told once when no subtask is left to run"`
+- **WHEN** none is running or waiting
+- **THEN** one message from the epic workflow gives the counts
 
-#### Scenario: An archived or ended workflow thread is not told that nothing is left to run
+### Requirement: The message names subtasks that ended without a merge
 
-- **WHEN** the workflow owner runs over a fake host with a workflow whose only subtask is merged: once with the workflow thread archived, once with the thread's own task at stage done, and once with a workflow that has no subtask
-- **THEN** no message is sent in any of the three
-- **AND** the archived thread's workflow is not marked as told, the ended thread's workflow is marked as told, and the workflow with no subtask is not marked
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "an archived or ended workflow thread is not told that nothing is left to run"`
+When subtasks ended without a merge, the message SHALL give their count and IDs and tell the thread to find out whether their work is still wanted, to ask the user about one the user put off and did not drop, and to skip one only when its work is not wanted.
 
-#### Scenario: A finished epic ends its own thread on the Done card
+#### Scenario: One subtask failed
 
-- **WHEN** in the desktop app, in a project where `gh` reports no pull request for a branch, the user starts a Worktree thread with the prompt "Run TASK-1 as a workflow", confirms the understanding card and the plan card, TASK-1.2's lead reaches stage done, a workflow tick starts TASK-1.3's lead, that lead reaches stage done, and a workflow tick runs; and the scripted model of the workflow thread answers the message that no subtask is left to run by calling `set_stage` with stage "done", the outcome "completed", a reason and a summary
-- **THEN** after TASK-1.2 merged, no model request holds a message that no subtask is left to run, and the thread shows no question card
-- **AND** after TASK-1.3 merged, the thread shows the card "End The epic as completed?", and after one more tick the model requests hold that message with one text only: "No subtask of the epic workflow for TASK-1 is left to run: 3 merged, 0 skipped." and its two following lines
-- **AND** after the user picks "Done and archive", the workflow thread is archived
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a finished epic ends its own thread on the Done card"`
+- **WHEN** the others are settled
+- **THEN** the message names it
+
+### Requirement: The message waits for a quiet thread
+
+The message SHALL wait until the workflow thread is not running. With subtasks ended without a merge, it SHALL also wait one pass of the workflow owner.
+
+#### Scenario: The thread is running
+
+- **WHEN** the last subtask ends
+- **THEN** the message is sent only after the run
+
+### Requirement: The message is sent once for a plan
+
+The message SHALL be sent once for the plan as it is, also across a restart. A plan change that brings a subtask back SHALL make the next such moment count again.
+
+#### Scenario: Nothing changes
+
+- **WHEN** the runner runs again, or after a skip or a restart
+- **THEN** no second message is sent
+
+#### Scenario: A subtask runs again
+
+- **WHEN** it later ends
+- **THEN** a new message is sent
+
+### Requirement: Some workflows get no such message
+
+An archived workflow thread, a thread whose own task is at stage done, and a workflow with no subtask SHALL get no message. An archived thread's workflow SHALL NOT be marked as told; an ended thread's SHALL.
+
+#### Scenario: The thread is archived or done
+
+- **WHEN** no subtask is left
+- **THEN** no message is sent
 
 ### Requirement: The workflow agent's instructions say how to finish the epic
 
