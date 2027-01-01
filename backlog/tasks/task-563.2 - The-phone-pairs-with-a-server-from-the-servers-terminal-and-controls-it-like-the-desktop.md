@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:13:03Z'
-updated_date: '2026-12-31T14:59:06Z'
+updated_date: '2027-01-01T18:17:25Z'
 labels:
   - server
   - remote
@@ -44,3 +44,9 @@ Needs TASK-563.1 (the host on the server) and TASK-563.13 (the phone bridge on L
 - [ ] #6 Every phone feature that works with the desktop works with a Linux and with a macOS server, or the phone says plainly that the server does not offer it
 - [ ] #7 Focused tests cover pairing, allowing, revoking and expiry from the terminal, and the server docs describe pairing
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2027-01-01, from the design discussion in backlog doc-6 (section 10): epic TASK-584 proposes that a phone holds several hosts (TASK-584.1) and that a host has several clients (TASK-360.29, TASK-584.2). Not confirmed by the user. While building this task, do not add more code that relies on one pairing per phone or one phone per host.
+<!-- SECTION:NOTES:END -->

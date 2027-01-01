@@ -1,0 +1,142 @@
+---
+id: doc-6
+title: >-
+  Several hosts: the phone, the desktop app and servers as one setup. Design
+  discussion (2027-01-01)
+type: other
+created_date: '2027-01-01T18:17:15Z'
+---
+# Several hosts: the phone, the desktop app and servers as one setup. Design discussion (2027-01-01)
+
+Written 2027-01-01 at commit `e4f5a10d`, as the result of a design discussion with the user. It backs epic TASK-584. **Nothing here is confirmed by the user except the quoted words.** The recommendations are a proposal for the lead that picks the work up.
+
+**Labels.** [S] read in this repository today. [A] assumption or general knowledge, not checked today. No web page was read for this document.
+
+## 1. What the user asked
+
+The user's words (2027-01-01):
+
+- "How could we decentralize the paradigm. I want to be able to work while my home computer is unavailable. Thus there is a backlog task about having a Linux server core cli mode. However let's flesh this out."
+- "Could a desktop app pair phone AND pair one or multiple server apps? Then any one could control each other. Could this be a mesh with multiple desktop sessions interconnecting?"
+- "Maybe the value could be eg providing environments. Run most of coding on eg Linux server but then use a macOS desktop agent to run iOS simulator tests etc."
+- "What could be valuable and what is overkill? What is state of art design principle, and what is convoluted? What alternatives could we explore?"
+- "My main criteria is that I can work while at the laptops and while out and about, and sometimes I need the laptop due to its macOS and sometimes I don't. Laptop is frequently overloaded and a server could be better for task parallelization when I don't need macOS. Also I have bursts when I work and in peak hours I could use a powerful server and in off days or off weeks I could scale it down. Consider these constraints."
+- "I want the result of our discussion to land as backlog updates, we won't work on it yet."
+
+## 2. What exists today [S]
+
+- **One host, one phone.** The host (Electron main) is the source of truth. The phone mirrors it and sends commands (docs/remote-architecture.md, decision 1). A host pairs with exactly one phone, and a phone holds one pairing (TASK-360.29).
+- **The relay is small on purpose.** One room per host, opaque encrypted frames, no accounts, no database. A room holds one host socket and one phone socket. It admits only a phone that proves itself with App Attest (apps/relay/README.md).
+- **One client core.** The desktop window and the phone run the same Rust client core (TASK-473.17, Done). The window gets its state from main through IPC; the phone gets it through the remote protocol.
+- **The remote API is phone-sized.** No diffs, terminal, review panel, settings or extension views. A message holds at most 65519 bytes, and a transcript entry is cut to 8192 bytes.
+- **Epic TASK-563 (To Do)** puts the host on a server with no screen, on Linux and macOS. It leaves out: a phone that switches between hosts, the desktop app controlling a server, and adding a project by git URL. With it alone, pairing the phone with the server replaces its desktop pairing.
+- **Load.** The load comes from tool child processes (tests, builds, simulators), not from the agents, which mostly wait for the model (TASK-187). A turn cap of 5 per host is on by default.
+
+## 3. Recommendation
+
+**Hosts and clients, joined in the client. No mesh.**
+
+- A **host** runs threads and owns their state: projects, worktrees, transcripts, sign-ins. A **client** shows a host's state and sends commands. The phone is a client. The desktop app is a host for its own threads and a client of other hosts.
+- Every client pairs with several hosts, and every host with several clients. The client puts the hosts side by side in one thread list. That answers "could a desktop app pair phone AND pair one or multiple server apps": yes.
+- "Any one could control each other" becomes: **any client controls any host it is paired with.** Two desktop apps can each be a client of the other. Hosts do not control hosts.
+- A thread has exactly one host. Hosts do not copy thread state to each other. They share work through git and GitHub only.
+- The user picks the host when starting work, helped by what each host says it offers. Nothing places work automatically.
+- The server scales **up and down** (one machine, stopped, resized, started), not **out** (a fleet).
+- macOS work for a task on a Linux host goes through CI first. A direct check request from host to host is the one narrow exception to "hosts do not control hosts", and comes only if CI is measured too slow.
+
+## 4. Design principles
+
+These are the patterns that remote editors (VS Code Remote, Zed, JetBrains Gateway), CI runners (GitHub Actions, Buildkite), mesh VPNs (Tailscale) and cloud coding agents share [A].
+
+1. **One writer per thread.** One host owns a thread. Clients hold no state that counts. This is already decision 1 of the remote architecture. It is why no merge logic is needed anywhere.
+2. **A star per host, not a mesh.** Links go from clients to hosts. A mesh of hosts needs shared state, a rule for who runs a thread, and a trust link between every pair of machines.
+3. **Trust flows one way.** A person with a device commands machines. A machine does not command another machine. A cloud server is the least trusted machine in the setup, so it must never hold the means to run code on the laptop.
+4. **Git is the only data path between hosts.** Code, branches, pull requests, CI results and the backlog already travel through git and GitHub. A second sync layer would have to solve what git solves.
+5. **Work that crosses machines is addressed by commit.** "Run this check at this commit" is the CI model. It needs no shared disk and no file sync.
+6. **Labels and a manual choice before a scheduler.** Hosts say what they offer and the user picks, as with runner labels. Automatic placement pays off with many machines and many users, not with two or three machines and one user.
+7. **The piece in the middle stays dumb.** The relay forwards encrypted frames and knows nothing. No accounts, no host list, no cloud keys on it.
+8. **A host is replaceable.** Its lasting state is small and in one place: a data folder plus git clones. Then stop, resize, move and restore are plain operations.
+9. **One host API for every client.** The phone, the desktop window and any later client use the same protocol. Only the transport differs (IPC inside the desktop app, the relay elsewhere). Today there are two: the window's IPC, which is rich, and the phone's remote API, which is a subset. Every feature that exists only in the IPC is a feature a remote client cannot have.
+
+## 5. Each idea, judged
+
+| Idea | Verdict | Why |
+| --- | --- | --- |
+| The phone holds several hosts | **Valuable, needed first** | Without it the user picks between the laptop and the server at pairing time. Small change: the relay already has one room per host. TASK-584.1 |
+| The desktop app as a client of a server | **Valuable** | At the laptop the server's threads must be visible. The shared client core makes phone-level features cheap. Full desktop features on a remote host (diffs, terminal, files) are a large, separate step. TASK-584.2 |
+| Several clients on one host | **Needed** | A server needs the phone and the desktop at once. Already filed as TASK-360.29; it becomes a prerequisite |
+| Hosts say what they offer, the user picks | **Valuable, small** | Covers "sometimes I need macOS and sometimes I don't" and "the laptop is overloaded". TASK-584.3 |
+| A server that is stopped, resized and started | **Valuable** | Covers the bursts. Mostly discipline about where state lives, plus a way to start it from a client. TASK-584.4 |
+| macOS checks for a task on a Linux host | **Valuable, in two steps** | CI first (no new protocol), a direct check request only if CI is too slow. TASK-584.5 |
+| Moving an idle task to another host | Later | Useful when a task started on the server turns out to need the simulator all the time. Possible because the branch is pushed and the transcript is a file. Not filed |
+| A lead on one host with workers on another | **Convoluted for now** | Needs messages, child notices and Stop across hosts. It is the first step into a mesh. Look again only if check requests and moving a task prove too little |
+| A mesh: hosts that share state and route for each other | **Overkill** | Breaks principles 1 to 3. Its gain over "clients see all hosts" is small for one user |
+| Automatic placement of threads on a fleet | **Overkill** | Principle 6 |
+| A fleet that grows and shrinks by itself | **Overkill** | One resized machine covers the bursts. A fleet needs state outside the machines |
+| Accounts or a device group key instead of pairing | **Overkill for now** | Two hosts and three clients are six scans. A paired client that introduces a new one is a cheaper later improvement |
+| File and shell tools sent to another machine over SSH | **Convoluted** | Already closed as TASK-28: the edit guard, the gates and the diff panels assume a local worktree |
+| Live move of a running turn | **Overkill** | Stop, move, continue is enough |
+| A web client | Later | Nearly free after TASK-584.2, since the client core is already WebAssembly. Out of scope in TASK-563 |
+
+## 6. How the user's criteria are met
+
+| Criterion | Met by |
+| --- | --- |
+| Work while the home computer is unavailable | TASK-563 (the server host) and TASK-584.1 (the phone keeps both) |
+| Work at the laptop and out and about | TASK-584.1 (phone) and TASK-584.2 (desktop app as a client of the server) |
+| Sometimes macOS is needed | The Mac stays a full host for work that needs the simulator all the time; TASK-584.3 shows which host can do it; TASK-584.5 covers macOS checks of server tasks |
+| The laptop is overloaded | TASK-584.3: start work that needs no macOS on the server, where the turn cap can be higher |
+| Bursts: strong in peak hours, small or off in quiet weeks | TASK-584.4 |
+
+## 7. The server that follows the bursts
+
+- **Up and down, not out.** Stop the machine, change its size, start it. Everything the host must keep sits in its data folder on a disk that outlives the machine: threads, sign-ins, the host's keys and paired devices. Then no client has to pair again.
+- **Why bigger helps.** More cores let more tests and builds run at once. The host's turn cap and load pause (TASK-187) should follow the machine's size instead of a fixed 5.
+- **Stop when idle.** No running turn, no connected client and no scheduled task due for a set time: the host stops cleanly and then runs a command the user supplies, which powers the machine off.
+- **Start from a client.** A stopped machine cannot hear the relay. Options: (a) the client stores one "start" request per host, for example a call to the cloud provider, with its key in the device's keychain; (b) a tiny machine that is always on and starts the big one; (c) the relay starts it. Proposal: (a). It keeps the relay dumb (principle 7) and adds no machine. (c) puts cloud keys on the relay.
+- **What stops with it.** Scheduled tasks do not fire on a stopped server. The clients must say so.
+- **Facts to check before building.** The relay forgets a phone it has not seen for 30 days [S, apps/relay/README.md]; check what that does to a pairing when the server is off for weeks. Some providers bill a stopped machine in full and some only its disk [A]. Plan sign-ins on a server are untested (doc-5, section 5).
+- **An always-on small server** may be cheaper than all of this. It misses only the peak size. Measure what the bursts need before building the stop and start parts.
+
+## 8. macOS work for a task on a Linux host
+
+Ranked, simplest first:
+
+1. **Start the task on the Mac.** No new code beyond TASK-584.3. Right for work that runs the simulator in a tight loop.
+2. **CI runs the check at the pushed commit**, on a GitHub macOS machine or on a runner installed on the user's own Mac, and the lifecycle takes the result (TASK-206, TASK-35). No new protocol. GitHub's own macOS machines are the only macOS that is rented by the minute [A], which fits the bursts. The loop is slow: push, queue, run, read the log.
+3. **A Mac host takes a check request from a paired Linux host**: repository, commit and a check that the project declares. It fetches the commit into a throwaway worktree, runs the check and returns the log and the result. Faster than CI. But the project's checks are code, and the agents on the server write that code, so this lets the server run code on the Mac. It must be off by default and turned on per pair of hosts. A Mac mini or a macOS virtual machine is a safer target than the personal laptop.
+4. **Not proposed:** tools sent to the Mac over SSH (TASK-28), and a lead on Linux with workers on the Mac (section 5).
+
+The laptop is often off or overloaded, so options 3 and 1 fail exactly when the user is away. A Mac that is always on (TASK-563 already names a Mac mini) or option 2 covers that.
+
+## 9. Alternatives considered
+
+- **One server as the only host, the Mac only a client and a check runner.** Simplest model: every thread in one place. It fails for work that needs the simulator in a tight loop, and when the server is off. Rejected as the only shape, but a user who rarely needs macOS can run this way with the same parts.
+- **A private network (WireGuard or Tailscale) instead of the relay.** Direct and fast, with no size limits. But the phone then needs a VPN switched on, and the relay already works from anywhere. Keep the relay as the only transport now. A direct path is the likely answer later for bulk data (diffs, files, terminal) between the desktop app and a server.
+- **A new server for every burst, built from an image and restored from saved state.** More elastic than stop and start, but all state must live outside the machine. Overkill next to one resized machine.
+- **No desktop client: use the phone app, or the server's pull requests on GitHub, while at the laptop.** Works from day one of TASK-563 and costs nothing. It is the fallback until TASK-584.2 exists.
+
+## 10. What to keep in mind while building TASK-563
+
+Cheap now, costly later. Notes were added to the tasks named.
+
+- **TASK-563.2:** do not build more on "a phone holds one pairing" and "a host has one phone". TASK-584.1 and TASK-360.29 lift both.
+- **TASK-563.6 and TASK-563.12:** keep the host's keys, paired devices and secrets in the data folder, not tied to one machine, so that a resize or a move keeps them (TASK-584.4). Secrets bound to a machine, for example by systemd credentials sealed to it, would break that.
+- **TASK-563.10 and TASK-563.11:** the host package is also the seam for "the desktop app is a host plus a client". Each new host feature should reach clients through the remote protocol, not only through the window's IPC (principle 9).
+
+## 11. Risks and open points
+
+- **More ways in.** Every paired client can run code on a host. A laptop that is a client of the server holds a key to the server. TASK-584.6 extends the threat model.
+- **Plans.** One server serves one plan holder, and each host signs in by itself (doc-5, section 5). Two hosts share one plan's limits, and the turn caps add up. Neither maker says whether many workers count as ordinary individual use.
+- **The backlog and the merge queue on two hosts.** Backlog.md tasks are committed in each host's own clone, and `remote_operations` is off in backlog/config.yml [S], so two hosts drift apart until they push and pull. Two hosts that each run a merge queue for the same repository may race. Proposal: one home host per repository for lifecycle work until this is designed.
+- **Settings drift.** Default models, role models, MCP servers, skills and pi extensions are per host. A one-time "copy the setup from another host" is likely enough. Not filed.
+- **The shared relay and a desktop client.** The relay's App Attest check exists only for phones. How a desktop client is admitted is open.
+
+## 12. Decisions for the user
+
+1. Is "hosts and clients, no mesh" the shape? (Everything else follows from it.)
+2. Which Mac does macOS work when the user is away: the laptop when it is on, a Mac mini that is always on, or CI machines?
+3. May a server ever send check requests to a Mac (section 8, option 3), or is CI the limit?
+4. One sidebar with every host's projects, or a host switcher?
+5. Which cloud provider, and is an always-on small server acceptable instead of stop and start?
+6. Order: the proposal is TASK-563, then TASK-584.1, TASK-360.29 and TASK-584.2, TASK-584.3, TASK-584.4, and TASK-584.5 last.
