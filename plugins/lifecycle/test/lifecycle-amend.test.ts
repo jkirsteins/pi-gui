@@ -325,3 +325,24 @@ test("an amendment does not need durations on its checks", async () => {
   assert.equal(h.asked.length, askedBefore + 1);
   assert.ok(readLedger(h.root).some((r) => r.command === "test -f added" && r.exitCode === 0));
 });
+
+test("a change without specs is approved with its reason and can amend its review bar", async () => {
+  const h = harness({
+    state: { stage: "design", taskName: "Greeting", change: "greeting" },
+    files: {
+      "openspec/changes/greeting/.openspec.yaml": "schema: spec-driven\nskip_specs: true\n",
+      "openspec/changes/greeting/proposal.md": `${PROPOSAL}\n## No specs\n\nOnly the README changes.\n`,
+      "openspec/changes/greeting/design.md": "## Review bar\n\nLogic only.\n",
+    },
+    confirm: () => true,
+    gate: () => PASS,
+  });
+  assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
+  assert.match(h.asked.at(-1)!.message, /Only the README changes\./);
+  writeState(h.root, { ...h.state()!, stage: "review" });
+  h.write("openspec/changes/greeting/design.md", "## Review bar\n\nNo scenario checks.\n");
+  const reply = await h.call("amend_contract", { reason: "The bar changed" });
+  assert.match(reply, /The user approved the contract change/);
+  assert.match(h.asked.at(-1)!.message, /\+.*No scenario checks\./);
+  assert.equal(h.state()!.approvedSpec, specFingerprint(h.root, "greeting"));
+});

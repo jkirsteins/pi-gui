@@ -832,3 +832,15 @@ Rule 2 of the shared rules SHALL show the cost line under each scenario check li
 - **AND** `designer.md` has the line "- Give every check a cost line with a rough duration, as rule 2 shows: `(about <number> s)`, or `min`, or `h`. Estimate it from the kind of check: a named unit test takes seconds, a run that launches an app or a simulator takes minutes. The design gate refuses a check without it."
 - **AND** it has the line "- Prefer one cheap check per behaviour: a unit test over an end-to-end run, and one representative case over a matrix. Checks that share a slow setup, for example a simulator or app launch, share one run: map their scenarios to the same command."
 - **AND** it has the line "- Mark a check expensive when it runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite: write `expensive: <why>` after the duration in its cost line. The project can list more expensive checks under `expensiveChecks` in `openspec/lifecycle.json`. The approval card lists every expensive check first, and confirming the design approves them."
+
+### Requirement: The instructions make one-off work a task
+
+The agents' instructions SHALL treat one-off work as a task in `tasks.md`, never as a requirement or a scenario. They SHALL say how a change is marked as having no specs, and that every change to product behaviour still needs a scenario.
+
+#### Scenario: One-off work in the instructions
+
+- **WHEN** the agents of a task get their instructions
+- **THEN** all are told that one-off work is a task and not a scenario
+- **AND** the designer is told how to mark a change without specs and to give the reason
+- **AND** the implementer is told to do such tasks and report their results
+- **AND** the lead is told to tell the user about a change without specs and its reason, and the reviewer is told that such tasks are part of done
