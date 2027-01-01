@@ -8,7 +8,7 @@ Lets the user run a project's own scripts from the sidebar without an agent: fin
 
 ### Requirement: The Run menu lists the scripts of the project folder
 
-The app SHALL list the scripts of the root `package.json`, then those of each named package in `pnpm-workspace.yaml`, then the targets of the root `Makefile`. Each entry SHALL show its name and command. A workspace folder without a `package.json` SHALL add nothing. A changed file SHALL show the next time the scripts are listed.
+The app SHALL list the scripts of the root `package.json`, then those of each named package in `pnpm-workspace.yaml`, then the targets of the root `Makefile`. Each script SHALL show its name and its command as the file has it, and each target `make <target>`. A workspace folder without a `package.json` SHALL add nothing. A changed file SHALL show the next time the scripts are listed.
 
 #### Scenario: A project has all three sources
 
@@ -52,14 +52,23 @@ Every primary project's header row SHALL have a Run button left of `+`, labelled
 - **WHEN** a project with scripts is not hovered or focused and its menu is closed
 - **THEN** the Run button is visible and enabled
 
-### Requirement: The Run menu shows and searches the scripts
+### Requirement: The Run menu shows the scripts in groups
 
-The menu SHALL show `Runs in <folder name> on <branch>`, a search field on name and command, and the sections Running, Pinned and All scripts, grouped by source. Without scripts it SHALL show `No scripts found in package.json or Makefile`.
+The menu SHALL show `Runs in <folder name> on <branch>`, a search field, and the sections Running, Pinned and All scripts. All scripts SHALL have one group per source, named `package.json`, the package's name, or `Makefile`. Without scripts the menu SHALL show `No scripts found in package.json or Makefile`.
+
+#### Scenario: A project has all three sources
+
+- **WHEN** the user opens the menu
+- **THEN** All scripts has a group for the root, one for each package and one for the `Makefile`
+
+### Requirement: The Run menu searches names and commands
+
+The search field SHALL leave only the scripts whose name or command contains the typed text.
 
 #### Scenario: The user searches
 
 - **WHEN** the user types in the search field
-- **THEN** only the scripts whose name or command matches stay
+- **THEN** only the matching scripts stay
 
 ### Requirement: Pinned scripts are remembered
 
@@ -233,7 +242,7 @@ The app SHALL save each run's record in `runs.json` in its user data folder, fol
 #### Scenario: The app restarts
 
 - **WHEN** the app restarts after runs have ended
-- **THEN** their rows and output show as before
+- **THEN** each row shows how its run ended, and its output can be read
 
 #### Scenario: A run was cut off
 
@@ -242,7 +251,7 @@ The app SHALL save each run's record in `runs.json` in its user data folder, fol
 
 ### Requirement: Saved runs and logs are bounded
 
-A log SHALL be capped at about 5 MB, dropping the oldest output first. The app SHALL keep the newest 50 runs per project, never drop an active run, and delete the log of a dropped run.
+A log SHALL be capped at about 5 MB, dropping the oldest output first. The app SHALL keep 50 runs per project: every active run, then the newest finished ones. It SHALL never drop an active run, and delete the log of a dropped run.
 
 #### Scenario: A long output
 

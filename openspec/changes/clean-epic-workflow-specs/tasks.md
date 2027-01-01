@@ -509,7 +509,7 @@ Refuted, no change:
 
 ### R9. `project-runs`
 
-- [ ] R9.1 (F23) A script shows the command from its file, not the command that runs it. `design.md` example 2 has the same text.
+- [x] R9.1 (F23) A script shows the command from its file, not the command that runs it. `design.md` example 2 has the same text.
 
   In "The Run menu lists the scripts of the project folder", replace:
 
@@ -523,7 +523,7 @@ Refuted, no change:
   Each script SHALL show its name and its command as the file has it, and each target `make <target>`.
   ````
 
-- [ ] R9.2 (F24, F61) The names of the groups, and search as its own requirement.
+- [x] R9.2 (F24, F61) The names of the groups, and search as its own requirement.
 
   Replace the requirement "The Run menu shows and searches the scripts" with:
 
@@ -547,7 +547,7 @@ Refuted, no change:
   - **THEN** only the matching scripts stay
   ````
 
-- [ ] R9.3 (F25) Active runs count toward the 50.
+- [x] R9.3 (F25) Active runs count toward the 50.
 
   In "Saved runs and logs are bounded", replace:
 
@@ -561,7 +561,7 @@ Refuted, no change:
   The app SHALL keep 50 runs per project: every active run, then the newest finished ones. It SHALL never drop an active run,
   ````
 
-- [ ] R9.4 (F60) Say what shows.
+- [x] R9.4 (F60) Say what shows.
 
   In "Finished runs keep their output and result after a restart", replace:
 
