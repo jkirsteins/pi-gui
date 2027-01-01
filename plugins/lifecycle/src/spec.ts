@@ -107,9 +107,10 @@ export function skipsSpecs(changeDir: string): boolean {
   );
 }
 
-/** The text under proposal.md's `## No specs` heading, trimmed like the review bar. */
+/** The text under proposal.md's `## No specs` heading. Undefined when it has no letter or digit. */
 export function noSpecsReason(changeDir: string): string | undefined {
-  return trimmedText(sectionLines(join(changeDir, "proposal.md"), "no specs"));
+  const text = trimmedText(sectionLines(join(changeDir, "proposal.md"), "no specs"));
+  return text && /[\p{L}\p{N}]/u.test(text) ? text : undefined;
 }
 
 export interface ScenarioCheck {

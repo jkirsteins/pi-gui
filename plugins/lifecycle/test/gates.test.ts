@@ -831,10 +831,12 @@ test("design passes for a change marked as having no specs that says why", async
 });
 
 test("design fails for a change marked as having no specs that does not say why", async () => {
-  const r = await designToBuild(noSpecs("## Why\n\nDocs.\n"), "c1", fake({}));
-  assert.equal(r.ok, false);
-  assert.equal(r.failures.length, 1);
-  assert.match(r.failures[0]!, /## No specs.*proposal\.md/);
+  for (const proposal of ["## Why\n\nDocs.\n", "## No specs\n\n---\n\n## Impact\n\nDocs.\n"]) {
+    const r = await designToBuild(noSpecs(proposal), "c1", fake({}));
+    assert.equal(r.ok, false, proposal);
+    assert.equal(r.failures.length, 1);
+    assert.match(r.failures[0]!, /## No specs.*proposal\.md/);
+  }
 });
 
 test("build passes for a pushed change marked as having no specs", async () => {
