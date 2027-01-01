@@ -1619,7 +1619,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
 
 ### S7. `epic-workflow`
 
-- [ ] S7.1 (G13, next to) Only the backlog state at the time a subtask enters the plan counts.
+- [x] S7.1 (G13, next to) Only the backlog state at the time a subtask enters the plan counts.
 
   In "A subtask starts when its dependencies are settled", replace:
 
@@ -1645,7 +1645,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
   The runner SHALL start each subtask not done in the backlog when it entered the plan as a parentless thread in a new project worktree, from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name its backlog ID.
   ````
 
-- [ ] S7.2 (G14) A saved failure stays when its lead is open again or its task state is gone. These are also the "After" texts of example 1.
+- [x] S7.2 (G14) A saved failure stays when its lead is open again or its task state is gone. These are also the "After" texts of example 1.
 
   Replace the requirement "A subtask's result comes from its lead's task" with:
 
@@ -1688,7 +1688,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
   - **THEN** the saved result stays
   ````
 
-- [ ] S7.3 (G3) The whole header ends above the rows, not only its hint.
+- [x] S7.3 (G3) The whole header ends above the rows, not only its hint.
 
   In "A step header shows its progress", replace:
 
@@ -1702,7 +1702,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
   In a narrow board the hint SHALL stay visible inside the header, and the whole header SHALL end above the step's first row.
   ````
 
-- [ ] S7.4 (G7) The card keeps the possibility of a reply in text. The pick adds nothing to the thread, and it does not clear other cards or messages.
+- [x] S7.4 (G7) The card keeps the possibility of a reply in text. The pick adds nothing to the thread, and it does not clear other cards or messages.
 
   In "The agent's own card keeps its link after a launch", replace:
 
@@ -1732,7 +1732,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
   - **AND** the agent's card closes, its question record shows the picked label, and the pick queues no message and starts no run in the agent's thread
   ````
 
-- [ ] S7.5 (G4) An archived thread or an empty workflow is not marked as told. The rule for a thread at done leaves these two out.
+- [x] S7.5 (G4) An archived thread or an empty workflow is not marked as told. The rule for a thread at done leaves these two out.
 
   Replace the requirement "Some workflows get no such message" with:
 

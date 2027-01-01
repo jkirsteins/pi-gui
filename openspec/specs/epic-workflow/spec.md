@@ -41,7 +41,7 @@ pi-gui SHALL refuse an invalid plan without a card, and name the problem. In a t
 
 ### Requirement: A subtask starts when its dependencies are settled
 
-pi-gui SHALL start a lead for a subtask only when the subtask has no lead, every subtask it waits on is merged or skipped, and the workflow thread is not archived. A dependency that was already done in the backlog SHALL count as merged.
+pi-gui SHALL start a lead for a subtask only when the subtask has no lead, every subtask it waits on is merged or skipped, and the workflow thread is not archived. A dependency that was already done in the backlog when it entered the plan SHALL count as merged.
 
 #### Scenario: Every dependency is settled
 
@@ -69,26 +69,31 @@ At most the plan's concurrency of subtasks SHALL run at once. Free places SHALL 
 
 ### Requirement: A subtask's result comes from its lead's task
 
-A started subtask SHALL be merged when its lead's task is done, with or without a merged pull request, and failed when that task was closed. Until then it SHALL be running. A subtask whose lead cannot start SHALL be failed.
+A started subtask with no saved result SHALL be merged when its lead's task is done, with or without a merged pull request, and failed when that task was closed. Until then it SHALL be running. A subtask whose lead cannot start SHALL be failed.
 
 #### Scenario: The lead's task is completed without a merge
 
-- **WHEN** a lead's task ends with the outcome completed
-- **THEN** its subtask is merged, and the subtasks that wait on it can start
+- **WHEN** the lead's task of a running subtask ends with the outcome completed
+- **THEN** the subtask is merged
 
 #### Scenario: The lead's task is closed
 
-- **WHEN** a lead's task ends with the outcome closed
-- **THEN** its subtask is failed
+- **WHEN** the lead's task of a running subtask ends with the outcome closed
+- **THEN** the subtask is failed
 
 ### Requirement: A saved subtask result is final, except a failed one
 
-pi-gui SHALL save each result. A saved merged or skipped result SHALL never change. A saved failed result SHALL become merged when the lead's task is later done and not closed.
+pi-gui SHALL save each result. A saved merged or skipped result SHALL never change. The lead's task SHALL change a saved failed result only to merged, when that task is later done and not closed.
 
 #### Scenario: A failed subtask's lead finishes after all
 
 - **WHEN** a subtask is saved as failed and its lead's task then ends without being closed
 - **THEN** the subtask is merged
+
+#### Scenario: A failed subtask's lead is open again
+
+- **WHEN** a subtask is saved as failed and its lead's task is then open again or its state is gone
+- **THEN** the subtask stays failed
 
 #### Scenario: The lead's task changes after the merge
 
@@ -97,7 +102,7 @@ pi-gui SHALL save each result. A saved merged or skipped result SHALL never chan
 
 ### Requirement: Each started subtask runs as a normal task lead
 
-The runner SHALL start each subtask not already done in the backlog as a parentless thread in a new project worktree, branched from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name the subtask's backlog ID. A subtask SHALL never get a second lead, also across restarts. The runner SHALL run at app start, after a plan approval and every 60 seconds. In the sidebar each lead SHALL nest under its workflow thread.
+The runner SHALL start each subtask not done in the backlog when it entered the plan as a parentless thread in a new project worktree, from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name its backlog ID. A subtask SHALL never get a second lead, also across restarts. The runner SHALL run at app start, after a plan approval and every 60 seconds. In the sidebar each lead SHALL nest under its workflow thread.
 
 #### Scenario: Leads start in their own worktrees and nest under the workflow
 
@@ -212,7 +217,7 @@ A stored graph with an unknown blocker or a cycle SHALL be grouped without an er
 
 ### Requirement: A step header shows its progress
 
-Each step header SHALL be a button with `aria-expanded`, the milestone name (else "Step <N>"), "<K> of <M> done", a progress bar of those numbers, and "after <IDs>" for blockers shared by 2 or more waiting rows. In a narrow board the hint SHALL stay visible and SHALL NOT cover the rows.
+Each step header SHALL be a button with `aria-expanded`, the milestone name (else "Step <N>"), "<K> of <M> done", a progress bar of those numbers, and "after <IDs>" for blockers shared by 2 or more waiting rows. In a narrow board the hint SHALL stay visible inside the header, and the whole header SHALL end above the step's first row.
 
 #### Scenario: Two waiting rows share a blocker
 
@@ -907,13 +912,13 @@ A card of a lead, a worker or a helper shown again after a launch SHALL be sent 
 
 ### Requirement: The agent's own card keeps its link after a launch
 
-A card the agent wrote for the user, shown again, SHALL keep its question, its options, the reply in text, its decision type, the card it is about and the answer of each option. It SHALL NOT be closed as stale, and its pick SHALL go on with no message to the agent.
+A card the agent wrote for the user, shown again, SHALL keep its question, its options, the possibility to reply in text, its decision type, the card it is about and the answer of each option. It SHALL NOT be closed as stale, and its pick SHALL go on with no message to the agent.
 
 #### Scenario: The user picks on a restored card
 
-- **WHEN** the user picks an option on the agent's card after a launch
+- **WHEN** the user picks an option on the agent's card after a launch, while the card it is about is open
 - **THEN** the card it is about gets that option's answer
-- **AND** the agent's question record shows the picked label, and its thread has no open question, no queued message and no new run
+- **AND** the agent's card closes, its question record shows the picked label, and the pick queues no message and starts no run in the agent's thread
 
 ### Requirement: Every choice and confirmation of a lead goes to the workflow lead
 
@@ -1145,11 +1150,11 @@ The message SHALL be sent once for the plan as it is, also across a restart, and
 
 ### Requirement: Some workflows get no such message
 
-An archived workflow thread, a thread whose own task is at stage done, and a workflow with no subtask SHALL get no message. The workflow of an archived thread, and one with no subtask, SHALL NOT be marked as told; an ended thread's SHALL.
+An archived workflow thread, a thread whose own task is at stage done, and a workflow with no subtask SHALL get no message. The workflow of an archived thread, and one with no subtask, SHALL NOT be marked as told. The workflow of a thread at done SHALL be marked as told when the thread is not archived, the workflow has subtasks and none is left to run.
 
 #### Scenario: The thread is archived or done
 
-- **WHEN** no subtask is left
+- **WHEN** no subtask is left to run, and the workflow thread is archived or its own task is at stage done
 - **THEN** no message is sent
 
 ### Requirement: The workflow agent's instructions say how to finish the epic
