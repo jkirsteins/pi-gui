@@ -13,7 +13,7 @@
 ## 2. Proof
 
 - [x] 2.1 Run both scenario checks, all of `sidebar-stage-badge.spec.ts`, `stage-title.spec.ts`, `phone-projection.spec.ts` and `thread-list-parity.spec.ts`, `pnpm check:rust` and `pnpm check`.
-- [ ] 2.2 Put a screenshot of the sidebar with a running and an ended epic in the pull request.
+- [x] 2.2 Describe in one line in the pull request what the screenshot of the sidebar with a running and an ended epic shows. The screenshot itself goes on the merge card, because `gh` cannot upload images.
 
 ## Scenario checks
 
