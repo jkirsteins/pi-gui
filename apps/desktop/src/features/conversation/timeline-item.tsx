@@ -249,7 +249,8 @@ function SendStatus({ item }: { readonly item: TimelineOutgoingMessage }) {
           type="button"
           className="timeline-item__send-action"
           aria-label={ACTION_NAMES[kind]?.([item.text, item.id].find(Boolean) as string)}
-          onClick={() => actions?.[kind](item.id, item.attachmentIds)}
+          // A row leaves at once, so a double click's second click would act on the next one.
+          onClick={(event) => event.detail > 1 || actions?.[kind](item.id, item.attachmentIds)}
         >
           {label}
         </button>

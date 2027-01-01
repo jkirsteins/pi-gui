@@ -302,6 +302,8 @@ pub struct DesktopClient<C, V> {
     queue: (String, Vec<Queued>),
     /// The queued message an edit of this window holds, as it was at the click, and its thread.
     edit_row: Option<(String, Queued)>,
+    /// The host has not answered the Edit of `edit_row` yet.
+    edit_opening: bool,
     next_change: u32,
     card_answers: CardAnswers,
     /// The files dropped or pasted into a composer that the host does not have yet: the thread
@@ -334,6 +336,7 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             queue_changes: QueueChanges::default(),
             queue: (String::new(), Vec::new()),
             edit_row: None,
+            edit_opening: false,
             next_change: 0,
             card_answers: CardAnswers::default(),
             adding: Vec::new(),
@@ -810,18 +813,41 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         self.queue_changes.clear_error(message_id);
         let out = self.drafts.edit_queued(message_id, &message.text).into();
         self.edit_row = Some((thread, message));
+        self.edit_opening = true;
         out
     }
 
-    /// The host refused to open the edit: the draft from before it comes back, with the error on
-    /// the row, or under the composer when the row is gone.
-    pub fn queued_edit_refused(
+    /// The queued message the composer's edit bar is for: the one the host holds open, and until
+    /// it answers an Edit the one pressed.
+    #[must_use]
+    pub fn editing_message(
+        &self,
+        workspace: &str,
+        session: &str,
+        host: Option<&str>,
+    ) -> Option<String> {
+        let thread = key(workspace, session);
+        let opening = self
+            .edit_row
+            .as_ref()
+            .filter(|(t, _)| self.edit_opening && *t == thread);
+        host.map(str::to_owned)
+            .or_else(|| opening.map(|(_, message)| message.id.clone()))
+    }
+
+    /// The host answered an Edit; `error` is why it refused. The draft from before it then comes
+    /// back, with the error on the row, or under the composer when the row is gone.
+    pub fn queued_edit_settled(
         &mut self,
         workspace: &str,
         session: &str,
         message_id: &str,
-        error: &str,
+        error: Option<&str>,
     ) -> Out {
+        self.edit_opening = false;
+        let Some(error) = error else {
+            return Out::default();
+        };
         let thread = key(workspace, session);
         self.edit_row = None;
         if self.queued(&thread, message_id).is_some() {

@@ -238,7 +238,11 @@ export default function App() {
   };
   const shownPicks = useShownSessionPicks(selectedWorkspace?.id, selectedSession?.id, picks);
   const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, picks);
-  const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
+  const editingQueuedMessageId = windowCore.editingMessage(
+    String(snapshot?.selectedWorkspaceId),
+    String(snapshot?.selectedSessionId),
+    snapshot?.editingQueuedMessageId,
+  );
   const runningLabel = useRunningLabel(
     selectedSession?.status === "running" ? selectedSession.runningSince : undefined,
   );

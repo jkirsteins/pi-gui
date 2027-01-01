@@ -779,20 +779,42 @@ impl ClientCore {
         )
     }
 
-    /// The host refused to open the edit; returns the composer text and the effects.
-    #[wasm_bindgen(js_name = queuedEditRefused)]
-    pub fn queued_edit_refused(
+    /// The host answered an Edit; `error` is undefined when it opened it.
+    #[wasm_bindgen(js_name = queuedEditSettled)]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes an optional value by value"
+    )]
+    pub fn queued_edit_settled(
         &mut self,
         workspace_id: &str,
         session_id: &str,
         message_id: &str,
-        error: &str,
+        error: Option<String>,
     ) -> String {
-        json(
-            &self
-                .client
-                .queued_edit_refused(workspace_id, session_id, message_id, error),
-        )
+        json(&self.client.queued_edit_settled(
+            workspace_id,
+            session_id,
+            message_id,
+            error.as_deref(),
+        ))
+    }
+
+    /// The queued message the edit bar is for; `host` is the one the host holds open.
+    #[wasm_bindgen(js_name = editingMessage)]
+    #[must_use]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes an optional value by value"
+    )]
+    pub fn editing_message(
+        &self,
+        workspace_id: &str,
+        session_id: &str,
+        host: Option<String>,
+    ) -> Option<String> {
+        self.client
+            .editing_message(workspace_id, session_id, host.as_deref())
     }
 
     /// Whether the card has an answer on its way, so it does not show.

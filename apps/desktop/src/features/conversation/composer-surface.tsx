@@ -274,7 +274,8 @@ export function ComposerSurface({
                   className="composer-attachment__remove"
                   type="button"
                   disabled={removing}
-                  onClick={() => onRemoveAttachment(attachment.id)}
+                  // The next one slides under the pointer: a double click removes only the first.
+                  onClick={(event) => event.detail > 1 || onRemoveAttachment(attachment.id)}
                 >
                   ×
                 </button>

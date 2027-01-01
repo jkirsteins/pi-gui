@@ -586,10 +586,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         run: () => api.editQueuedComposerMessage(messageId, composerDraft),
       })
         .then((outcome) => {
-          if (outcome.kind !== "failed") return;
-          runSendEffects(
-            windowCore.queuedEditRefused(workspaceId, sessionId, messageId, outcome.error),
-          );
+          const error = outcome.kind === "failed" ? outcome.error : undefined;
+          runSendEffects(windowCore.queuedEditSettled(workspaceId, sessionId, messageId, error));
           // The row shows why.
           dismissAction(key);
           renderAgain();

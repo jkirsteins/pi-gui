@@ -591,13 +591,22 @@ class WindowCore {
     return parse(this.core.queuedEditBegin(workspaceId, sessionId, messageId));
   }
 
-  queuedEditRefused(
+  queuedEditSettled(
     workspaceId: string,
     sessionId: string,
     messageId: string,
-    error: string,
+    error: string | undefined,
   ): CoreResult {
-    return parse(this.core.queuedEditRefused(workspaceId, sessionId, messageId, error));
+    return parse(this.core.queuedEditSettled(workspaceId, sessionId, messageId, error));
+  }
+
+  /** The queued message the edit bar is for; `host` is the one main holds open. */
+  editingMessage(
+    workspaceId: string,
+    sessionId: string,
+    host: string | undefined,
+  ): string | undefined {
+    return this.core.editingMessage(workspaceId, sessionId, host);
   }
 
   cardAnswered(workspaceId: string, sessionId: string, card: string): boolean {

@@ -52,6 +52,35 @@ async function hold(harness: DesktopHarness, channel: string, failWith?: string)
   await slowMainIpc(harness, { channels: [channel], hold: true, failWith });
 }
 
+/** The ms from the `event` that `act` makes until the text shows (or no longer shows) in a frame. */
+async function msToShow(
+  window: Page,
+  event: "click" | "drop",
+  result: { readonly selector: string; readonly text: string; readonly shown: boolean },
+  act: () => Promise<unknown>,
+): Promise<number> {
+  const elapsed = window.evaluate(
+    ({ event, selector, text, shown }) =>
+      new Promise<number>((resolve) => {
+        const start = () => {
+          const at = performance.now();
+          const frame = () => {
+            const found = [...document.querySelectorAll(selector)].some((element) =>
+              element.textContent?.includes(text),
+            );
+            if (found === shown) resolve(performance.now() - at);
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        };
+        addEventListener(event, start, { capture: true, once: true });
+      }),
+    { event, ...result },
+  );
+  await act();
+  return elapsed;
+}
+
 // A round trip to main: any IPC call sent before it has reached main when it returns.
 async function ping(window: Page) {
   await window.evaluate(() => globalThis.window.piApp?.ping());
@@ -469,10 +498,9 @@ test("picking and removing attachments show progress and errors in the composer"
 
     await hold(harness, desktopIpc.removeComposerAttachment, "forced remove failure");
     const remove = window.getByRole("button", { name: "Remove pick.png" });
-    await remove.dblclick();
+    const gone = { selector: '[aria-label="Remove pick.png"]', text: "", shown: false };
+    expect(await msToShow(window, "click", gone, () => remove.dblclick())).toBeLessThan(150);
     await waitForMainIpcCalls(harness, desktopIpc.removeComposerAttachment, 1);
-    await expect(remove).toBeDisabled();
-    await expect(remove).toHaveAttribute("aria-busy", "true");
     await ping(window);
     expect(await readMainIpcCalls(harness, desktopIpc.removeComposerAttachment)).toBe(1);
 
@@ -494,9 +522,16 @@ test("dropped attachments show progress, both drops run, and a failure shows und
     await writeTinyPng(second);
     await hold(harness, desktopIpc.addComposerAttachments, "forced add failure");
 
-    await dropFilesOnComposer(window, [first], "composer-surface");
+    const drop = (path: string, name: string) =>
+      msToShow(
+        window,
+        "drop",
+        { selector: `[aria-label="Remove ${name}"]`, text: "", shown: true },
+        () => dropFilesOnComposer(window, [path], "composer-surface"),
+      );
+    expect(await drop(first, "a.png")).toBeLessThan(150);
     await waitForMainIpcCalls(harness, desktopIpc.addComposerAttachments, 1);
-    await dropFilesOnComposer(window, [second], "composer-surface");
+    expect(await drop(second, "b.png")).toBeLessThan(150);
     await waitForMainIpcCalls(harness, desktopIpc.addComposerAttachments, 2);
     expect(await readMainIpcCalls(harness, desktopIpc.addComposerAttachments)).toBe(2);
 
@@ -614,51 +649,48 @@ test("failed queued actions show progress and the error on their row", async () 
   try {
     await emitRunningWithQueue(harness, window, ["queued one", "queued two", "queued three"]);
     const rows = window.getByTestId("queued-composer-message");
-    const cases = [
-      {
-        index: 0,
-        channel: desktopIpc.removeQueuedComposerMessage,
-        failure: "forced delete failure",
-        status: /^Deleting/,
-        button: (row: Locator) => row.getByRole("button", { name: /^Delete queued message/ }),
-      },
-      {
-        index: 1,
-        channel: desktopIpc.steerQueuedComposerMessage,
-        failure: "forced steer failure",
-        status: /^Steering/,
-        button: (row: Locator) => row.getByRole("button", { name: "Steer", exact: true }),
-      },
-      {
-        index: 2,
-        channel: desktopIpc.editQueuedComposerMessage,
-        failure: "forced edit failure",
-        status: /^Editing/,
-        button: (row: Locator) => row.getByRole("button", { name: "Edit", exact: true }),
-      },
-    ];
+    const row = (text: string) => rows.filter({ hasText: text });
+    const bar = window.getByTestId("queued-composer-editing");
+    const channels = [
+      [desktopIpc.removeQueuedComposerMessage, "forced delete failure"],
+      [desktopIpc.steerQueuedComposerMessage, "forced steer failure"],
+      [desktopIpc.editQueuedComposerMessage, "forced edit failure"],
+    ] as const;
+    for (const [channel, failure] of channels) await hold(harness, channel, failure);
 
-    for (const { index, channel, failure, status, button } of cases) {
-      await hold(harness, channel, failure);
-      const row = rows.nth(index);
-      await button(row).dblclick();
-      await waitForMainIpcCalls(harness, channel, 1);
+    const gone = { selector: '[data-testid="queued-composer-message"]', text: "queued one" };
+    const remove = row("queued one").getByRole("button", { name: /^Delete queued message/ });
+    expect(
+      await msToShow(window, "click", { ...gone, shown: false }, () => remove.dblclick()),
+    ).toBeLessThan(150);
 
-      await expect(row).toHaveAttribute("aria-busy", "true");
-      await expect(button(row)).toBeDisabled();
-      await expect(row.getByRole("status", { name: status })).toBeVisible();
-      for (const other of [0, 1, 2].filter((position) => position !== index)) {
-        await expect(rows.nth(other)).not.toHaveAttribute("aria-busy", "true");
-      }
-      await captureProof(window, `queued-${index + 1}-pending.png`);
-      await ping(window);
-      expect(await readMainIpcCalls(harness, channel)).toBe(1);
+    const steering = { selector: ".timeline-item__send-status--steering", text: "Steering" };
+    const steer = row("queued two").getByRole("button", { name: "Steer", exact: true });
+    expect(
+      await msToShow(window, "click", { ...steering, shown: true }, () => steer.dblclick()),
+    ).toBeLessThan(150);
+    await expect(row("queued two").getByTestId("send-status")).toContainText("Steering");
 
-      await releaseMainIpc(harness, channel);
-      await expect(rows).toHaveCount(3);
-      await expect(window.getByTestId("queued-composer-editing")).toHaveCount(0);
-      await expect(alertUnder(row)).toContainText(failure);
-    }
+    const editing = { selector: '[data-testid="queued-composer-editing"]', text: "Editing" };
+    const edit = row("queued three").getByRole("button", { name: "Edit", exact: true });
+    expect(
+      await msToShow(window, "click", { ...editing, shown: true }, () => edit.dblclick()),
+    ).toBeLessThan(150);
+    await expect(window.getByTestId("composer")).toHaveValue("queued three");
+    await captureProof(window, "queued-pending.png");
+
+    await ping(window);
+    for (const [channel] of channels) expect(await readMainIpcCalls(harness, channel)).toBe(1);
+
+    for (const [channel] of channels) await releaseMainIpc(harness, channel);
+    await expect(rows).toHaveCount(3);
+    await expect(rows).toContainText(["queued one", "queued two", "queued three"]);
+    await expect(bar).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toHaveValue("");
+    await expect(row("queued one").getByRole("alert")).toContainText("forced delete failure");
+    await expect(row("queued two").getByRole("alert")).toContainText("forced steer failure");
+    await expect(row("queued three").getByRole("alert")).toContainText("forced edit failure");
+    await expect(row("queued two").getByTestId("send-status")).toContainText("Queued");
     await captureProof(window, "queued-errors.png");
   } finally {
     await harness.close();
