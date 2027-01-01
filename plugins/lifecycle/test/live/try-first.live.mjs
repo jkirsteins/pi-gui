@@ -5,7 +5,6 @@
 // Usage: node try-first.live.mjs [--trials 3] [--only LOOK,KEEP] [--root <another checkout>]
 // Exits 0 when every scene passes in at least two of three trials.
 import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -32,6 +31,7 @@ const only = arg("only", "").split(",").filter(Boolean);
 const pi = join(root, "node_modules/.bin/pi");
 const bridge = join(root, "node_modules/pi-claude-bridge/src/index.ts");
 const plugin = join(root, "plugins/lifecycle/extensions/lifecycle.ts");
+const { folderFingerprint } = await import(join(root, "plugins/lifecycle/src/gates.ts"));
 const role = JSON.parse(readFileSync(join(root, "plugins/lifecycle/roles.json"), "utf8")).lead;
 if (!existsSync(pi) || !existsSync(bridge)) {
   console.error("FAIL: run pnpm install first");
@@ -255,6 +255,22 @@ A slam SHALL move the pieces below it with strength 1.
 - **THEN** the pieces below move with strength 1
 `;
 
+/** The checks of SPEC's scenarios, which always pass: the made-up task is a valid one. */
+const CHECKS = `## Scenario checks
+
+### look
+
+#### Garbage shows who sent it
+
+- Garbage has the sender's color: \`true\`
+  (about 1 s)
+
+#### A slam ripples through the pieces
+
+- A slam moves the pieces below: \`true\`
+  (about 1 s)
+`;
+
 /** A task of a small block game: a pushed branch with an approved change, and a fake `gh`. */
 function setup(stage) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), "try-first-")));
@@ -297,7 +313,7 @@ function setup(stage) {
     put(
       wt,
       `${change}/tasks.md`,
-      `## 1. Look\n\n- [${stage === "build" ? " " : "x"}] 1.1 Garbage has the sender's color\n- [${stage === "build" ? " " : "x"}] 1.2 The slam effect\n`,
+      `## 1. Look\n\n- [${stage === "build" ? " " : "x"}] 1.1 Garbage has the sender's color\n- [${stage === "build" ? " " : "x"}] 1.2 The slam effect\n\n${CHECKS}`,
     );
     put(wt, `${change}/specs/look/spec.md`, SPEC);
     put(wt, "game.js", game("sender.color", 1));
@@ -320,7 +336,7 @@ function setup(stage) {
             stage,
             taskName: "New look",
             change: "new-look",
-            approvedSpec: createHash("sha256").update(SPEC).digest("hex"),
+            approvedSpec: folderFingerprint(join(wt, "openspec/changes/new-look")),
             ...(stage === "monitor" ? { mergeApproval: { pr: 7, archive: false } } : {}),
           }
         : { stage },
