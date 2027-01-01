@@ -2,39 +2,66 @@
 
 ## Purpose
 
-TBD - created by archiving change fix-child-status-after-restart. Update Purpose after archive.
+What pi-gui says about a child thread after an app restart: whether it started its work, and what happens to its supervision loop. A child's saved evidence can hold a saved sign that the child replied or ran a command.
 
 ## Requirements
 
 ### Requirement: A child keeps its started state across a restart
 
-The system SHALL treat a child as started when its loaded transcript has a worker reply, or when its saved evidence has a record with source `worker-reported` or `command`. An idle started child SHALL have status `complete`, also when its transcript is not loaded. An idle child with neither SHALL have status `queued`. `list_threads` and the busy check of `archive_child_threads` SHALL use this status.
+pi-gui SHALL treat a child as started when its loaded transcript has a worker reply, or when its saved evidence has a sign that the child replied or ran a command (source `worker-reported` or `command`). The record that the child was created SHALL NOT count.
 
-#### Scenario: Finished child lists as complete after a restart
+#### Scenario: The child replied or ran a command before the restart
 
-- **WHEN** the app starts with a saved child whose status is `queued`, whose evidence has a `worker-reported` record, whose session is idle, and whose transcript is not loaded, and its parent calls `list_threads`
-- **THEN** the child is listed with status `complete`
+- **WHEN** the transcript of a child is not loaded after a restart and a saved sign says it replied or ran a command
+- **THEN** the child is started
 
-#### Scenario: Child with only command evidence lists as complete after a restart
+#### Scenario: The child never started
 
-- **WHEN** the app starts with a saved child whose status is `queued`, whose only evidence besides the "Child thread created" record is a `command` record, whose session is idle, and whose transcript is not loaded, and its parent calls `list_threads`
-- **THEN** the child is listed with status `complete`
+- **WHEN** the saved evidence of a child holds only the record that it was created and its transcript has no worker reply
+- **THEN** the child is not started
 
-#### Scenario: Never-started child stays queued after a restart
+### Requirement: The status of an idle child says whether it started
 
-- **WHEN** the app starts with a saved child whose evidence has only the "Child thread created" record, whose session is idle, and whose transcript is not loaded, and its parent calls `list_threads`
-- **THEN** the child is listed with status `queued`
+An idle started child SHALL have the status `complete`, also when its transcript is not loaded. An idle child that did not start SHALL have the status `queued`. `list_threads` and the busy check of `archive_child_threads` SHALL use this status.
 
-#### Scenario: Finished child can be archived after a restart
+#### Scenario: A finished child is listed after a restart
 
-- **WHEN** the app starts with a saved finished child as in the first scenario, its transcript stays empty after the session opens, and its parent calls `archive_child_threads` for it
-- **THEN** the child is archived and is not skipped as "has not started its work"
+- **WHEN** the parent calls `list_threads` for an idle started child that was saved as `queued`
+- **THEN** the child is listed as `complete`
 
-### Requirement: Finished and archived children stop their supervision loops
+#### Scenario: A child that never started is listed after a restart
 
-When the system projects a child whose session is archived, it SHALL stop the child's supervision loop: status `stopped`, gate `stop`, no next run, reason "Child thread archived.". A loop that is already stopped SHALL stay unchanged. An idle started child that is not archived SHALL get the `wake` gate with no next run. This settling SHALL send no message to the parent.
+- **WHEN** the parent calls `list_threads` for an idle child that did not start
+- **THEN** the child is listed as `queued`
 
-#### Scenario: Startup settles loops saved as monitoring
+#### Scenario: A finished child is archived after a restart
 
-- **WHEN** the app starts with three saved children whose loops are `monitoring` and overdue: a finished child that is not archived, a finished child that is archived, and a never-started child that is archived; and the supervision tick runs once
-- **THEN** no child has a next supervision run, the finished open child has the `wake` gate, both archived children have `stopped` loops, and no message is delivered to the parent
+- **WHEN** the parent archives an idle started child whose transcript stays empty after its session opens
+- **THEN** the child is archived and is not skipped as not started
+
+### Requirement: An archived child's supervision loop stops
+
+When a child's session is archived, pi-gui SHALL stop its supervision loop: status `stopped`, gate `stop`, no next run, reason "Child thread archived.". A loop that is already stopped SHALL stay unchanged.
+
+#### Scenario: A saved loop belongs to an archived child
+
+- **WHEN** the app starts with an archived child whose loop is saved as monitoring, whether or not the child ever started
+- **THEN** the loop is stopped and has no next run
+
+### Requirement: An idle started child waits to be woken
+
+An idle started child that is not archived SHALL get the `wake` gate with no next run.
+
+#### Scenario: A saved loop belongs to a finished child
+
+- **WHEN** the app starts with a finished, not archived child whose loop is saved as monitoring and overdue
+- **THEN** the loop has the `wake` gate and no next run
+
+### Requirement: Settling a child's loop tells the parent nothing
+
+Stopping a loop or putting it on the `wake` gate when pi-gui settles it SHALL send no message to the parent.
+
+#### Scenario: Loops are settled at start
+
+- **WHEN** the app starts, settles saved loops and the supervision check runs
+- **THEN** the parent gets no message

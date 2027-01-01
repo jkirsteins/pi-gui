@@ -2,74 +2,125 @@
 
 ## Purpose
 
-The task lead can switch one of its workers to another model. The user confirms on a card, and the worker applies the switch at its next run with a visible note.
+The task lead can switch one of its workers to another model. The switch needs approval, and the worker applies it at its next run with a visible note. A switch is **approved** when the user confirms it on a card, or when the lead decides it because "Worker model switch" is "Lead decides" (see `lead-decisions`).
 
 ## Requirements
 
-### Requirement: The lead proposes a worker model switch on a card
+### Requirement: The lead proposes a worker model switch
 
-The lifecycle plugin SHALL register a tool `switch_worker_model` with the parameters `worker` (one of `designer`, `implementer`, `reviewer`, `babysitter`), `model` (`provider/model-id`) and `reason`. The lead MAY call it at any stage. For a valid call, the plugin SHALL ask the user on a confirm card in the lead's thread that names the worker's role, its current model, the proposed model and the reason. A yes SHALL record a pending switch for that worker's session.
+The lifecycle plugin SHALL register a tool `switch_worker_model` with the parameters `worker` (one of `designer`, `implementer`, `reviewer`, `babysitter`), `model` (`provider/model-id`) and `reason`. The lead MAY call it at any stage. An approved switch SHALL be recorded as pending for that worker's session.
 
-#### Scenario: A confirmed switch waits for the worker's next run
+#### Scenario: A switch is approved
 
-- **WHEN** a lead in a task worktree has a reviewer worker with session id `rev-session` whose recorded model is `openai-codex/gpt-6.2-sol`, and at each stage from discuss to monitor it calls `switch_worker_model` with worker `reviewer`, model `claude-bridge/claude-opus-5-5` and reason "OpenAI's content filter stopped two runs", and the user confirms each card
-- **THEN** each call shows one confirm card whose title and text together contain "Reviewer", `openai-codex/gpt-6.2-sol`, `claude-bridge/claude-opus-5-5` and the reason, each result says the user confirmed and that the switch applies at the worker's next run, and the pending switch for `rev-session` holds model `claude-bridge/claude-opus-5-5` and that reason
+- **WHEN** the lead proposes a switch and it is approved
+- **THEN** the result says who approved it and that the switch applies at the worker's next run, and the switch is pending
 
-### Requirement: Only the user's yes switches a worker
+### Requirement: The user sees the switch on a card
 
-A no or a closed card SHALL record nothing, and the tool result SHALL say that the user declined.
+When the user decides, the plugin SHALL ask on a confirm card in the lead's thread. The card SHALL name the worker's role, its current model, the proposed model and the reason.
 
-#### Scenario: A declined or closed card changes nothing
+#### Scenario: A lead proposes a switch the user decides
 
-- **WHEN** the lead calls `switch_worker_model` for its reviewer `rev-session` with a known, signed-in model and a reason, the card returns no (as it does when the user declines or closes it), and the reviewer then starts its next run
-- **THEN** the result says the user declined and names the reviewer's current model, no pending switch exists for `rev-session`, and the reviewer's run sets no model and shows no switch note
+- **WHEN** the lead makes a valid call
+- **THEN** one confirm card shows the role, both models and the reason
 
-### Requirement: Bad switch requests are refused before any card
+### Requirement: Only an approved switch changes a worker
 
-The plugin SHALL refuse a `switch_worker_model` call, with no card and no pending switch, when the caller is not the lead, the reason is empty, the named role is not a worker role or has no worker recorded in this task, the model text is not `provider/model-id`, the model registry does not know the model, the model's provider has no sign-in, or the thread has no UI. Each result SHALL say what is wrong and that nothing changed.
+A no or a closed card SHALL record nothing, and the tool result SHALL say that the user declined and name the worker's current model.
 
-#### Scenario: An unknown or signed-out model is refused
+#### Scenario: The user declines or closes the card
 
-- **WHEN** the lead calls `switch_worker_model` for its reviewer with a reason and the model `nope/missing` (unknown to the registry), then `signedout/model` (known, but its provider has no sign-in), then `no-slash`
-- **THEN** no card is shown, no pending switch exists, the first result says `nope/missing` is not known, the second says `signedout/model` has no sign-in, and the third says the model must be written as `provider/model-id`
+- **WHEN** the user declines or closes the card
+- **THEN** no switch is pending, and the worker's next run keeps its model and shows no switch note
 
-#### Scenario: Wrong caller, missing reason, wrong worker or no UI is refused
+### Requirement: A bad model is refused before any card
 
-- **WHEN** an implementer thread and a helper thread each call `switch_worker_model` for the reviewer with a valid model and reason, and a lead whose task records only a reviewer calls it with an empty reason, with worker `babysitter`, with worker `lead`, and without a UI
-- **THEN** the implementer's and the helper's results contain "Only the task lead", the lead's results say the reason is missing, that there is no babysitter worker in this task, that `lead` is not a worker, and that the user must confirm on a card and no UI is available, no card is shown and no pending switch exists
+The plugin SHALL refuse a call, with no card and no pending switch, when the model text is not `provider/model-id`, the model registry does not know the model, or its provider has no sign-in. The result SHALL say what is wrong and that nothing changed.
+
+#### Scenario: The model cannot be used
+
+- **WHEN** the lead names a model that is unknown, signed out or wrongly written
+- **THEN** the call is refused and the result says which of these is wrong
+
+### Requirement: Only the lead switches a worker of its task
+
+The plugin SHALL refuse a call, with no card and no pending switch, when the caller is not the lead, or the named role is not a worker role or has no worker recorded in this task. The result SHALL say what is wrong.
+
+#### Scenario: Another thread calls the tool
+
+- **WHEN** a worker or a helper calls the tool
+- **THEN** it is refused, and the result says only the task lead may call it
+
+#### Scenario: The task has no such worker
+
+- **WHEN** the lead names a role that is no worker role, or that has no recorded worker
+- **THEN** it is refused, and the result says so
+
+### Requirement: A switch needs a reason and a way to ask
+
+The plugin SHALL refuse a call, with no card and no pending switch, when the reason is empty, or when the user has to decide and the thread has no window to ask in. The result SHALL say what is wrong.
+
+#### Scenario: The reason is missing
+
+- **WHEN** the lead calls the tool with an empty reason
+- **THEN** it is refused, and the result says the reason is missing
+
+#### Scenario: There is no window
+
+- **WHEN** the user has to decide and the thread has no window
+- **THEN** it is refused, and the result says the user must confirm on a card
 
 ### Requirement: A worker keeps its current model on record
 
-A thread with a worker role (designer, implementer, reviewer or babysitter) in a task worktree SHALL record its current model as `provider/model-id` for its session at the start of every run, after any pending switch is applied, and whenever a model is selected in it. The lead's card SHALL show the recorded model as the current model, or `unknown` when the worker has no record.
+A worker thread (designer, implementer, reviewer or babysitter) in a task worktree SHALL record its current model as `provider/model-id` for its session at the start of every run, after any pending switch is applied, and whenever a model is selected in it. The card SHALL show the recorded model as current, or `unknown` without a record.
 
-#### Scenario: The card shows the worker's last model
+#### Scenario: The user picks another model in the worker's thread
 
-- **WHEN** a reviewer worker with session id `rev-session` starts a run on `openai-codex/gpt-6.2-sol`, the user then picks `openai-codex/gpt-6.2` in its thread, and the lead then calls `switch_worker_model` for the reviewer; and a lead whose implementer has no record calls it for the implementer
-- **THEN** the first card shows `openai-codex/gpt-6.2` as the current model, and the second card shows `unknown` as the current model
+- **WHEN** the user picks a model in a worker's thread and the lead then proposes a switch
+- **THEN** the card shows that model as current
 
-### Requirement: The worker applies a confirmed switch at its next run
+#### Scenario: A worker has no record
 
-At the start of its next run, a worker thread SHALL apply a pending switch for its own session: set the switched model, set again the thinking level it had before the switch, keep its role, task and session name, show one visible note in its thread with its old model, the new model and the reason, and remove the pending switch.
+- **WHEN** the lead proposes a switch for a worker without a recorded model
+- **THEN** the card shows `unknown` as current
 
-#### Scenario: The worker runs on the new model and shows the note
+### Requirement: The worker applies an approved switch at its next run
 
-- **WHEN** a reviewer thread for task "Ship it" with effort high and session id `rev-session` runs on `openai-codex/gpt-6.2-sol`, a pending switch for `rev-session` holds model `claude-bridge/claude-opus-5-5` and reason "OpenAI's content filter stopped two runs", and a message from the lead starts the reviewer's next run; then a second run starts
-- **THEN** during the first run's start the model `claude-bridge/claude-opus-5-5` is set and then the thinking level `high`, no role entry is saved and the session name is not changed, one displayed message contains `openai-codex/gpt-6.2-sol`, `claude-bridge/claude-opus-5-5` and the reason, no pending switch exists for `rev-session`, and the second run sets no model and shows no switch note
+At the start of its next run, a worker thread SHALL apply a pending switch for its own session: set the new model, set again the thinking level it had before, keep its role, task and session name, and remove the pending switch.
+
+#### Scenario: The next run starts
+
+- **WHEN** a worker with a pending switch starts its next run
+- **THEN** it runs on the new model at the same effort, with its role and name unchanged
+
+#### Scenario: A later run starts
+
+- **WHEN** the worker starts another run after the switch
+- **THEN** no model is set and no switch note is shown
+
+### Requirement: The worker's thread shows a switch note
+
+A worker that applies a switch SHALL show one visible note with its old model, the new model and the reason.
+
+#### Scenario: A switch is applied
+
+- **WHEN** the worker applies a pending switch
+- **THEN** one note names both models and the reason
 
 ### Requirement: A worker whose new model cannot keep its effort says so
 
-When the worker's thinking level after the switch differs from the level it had before (because the new model does not support that level), the worker's note SHALL name the earlier effort and the effort it now runs at, and SHALL NOT say that its effort is unchanged.
+When the thinking level after the switch differs from the level before, because the new model does not support it, the note SHALL name the earlier effort and the effort it now runs at, and SHALL NOT say that its effort is unchanged.
 
 #### Scenario: The new model supports no thinking
 
-- **WHEN** a reviewer thread at effort high on `openai-codex/gpt-6.2-sol` has a pending switch to `openai/gpt-4.1-mini` with a reason, and in that thread setting any thinking level while on `openai/gpt-4.1-mini` leaves the level `off`, and the reviewer's next run starts
-- **THEN** the model `openai/gpt-4.1-mini` is set, and one displayed message contains `openai-codex/gpt-6.2-sol`, `openai/gpt-4.1-mini`, the reason, `high` and `off`, and does not contain "effort are unchanged"
+- **WHEN** a worker at effort high is switched to a model without thinking
+- **THEN** the note names the effort high and the effort it now runs at
 
 ### Requirement: A switch the worker cannot set leaves its model
 
-When the switched model cannot be set in the worker's thread (unknown there, or no sign-in), the worker SHALL keep its model, show one visible note that the switch failed and that it stays on its current model, and remove the pending switch.
+When the new model cannot be set in the worker's thread (unknown there, or no sign-in), the worker SHALL keep its model, show one visible note that the switch failed and that it stays on its current model, and remove the pending switch.
 
-#### Scenario: The worker cannot set the switched model
+#### Scenario: The worker cannot set the new model
 
-- **WHEN** a reviewer thread running on `openai-codex/gpt-6.2-sol` has a pending switch to `claude-bridge/claude-opus-5-5`, and setting that model is refused in the reviewer's thread when its next run starts
-- **THEN** the reviewer's model stays `openai-codex/gpt-6.2-sol`, one displayed message says the switch to `claude-bridge/claude-opus-5-5` failed and names `openai-codex/gpt-6.2-sol`, and no pending switch exists
+- **WHEN** the worker starts its next run and the new model is refused there
+- **THEN** it runs on its old model, and the note names the failed model and the old one

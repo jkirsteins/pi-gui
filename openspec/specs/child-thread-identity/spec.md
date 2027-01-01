@@ -10,17 +10,17 @@ Lets extensions running in a thread know whether pi-gui started that thread for 
 
 While the `pi-gui-lifecycle` built-in is enabled, pi-gui SHALL pass the extension flag `pi-gui-parent-session`, set to the parent's session id, to every session it lists as a child thread, when it is created and whenever it is opened again. Other sessions, and all sessions while the built-in is disabled, SHALL NOT get it. Other extension flags SHALL be unchanged.
 
-#### Scenario: A created child gets the flag
+#### Scenario: A child is created or opened again
 
-- **WHEN** a parent thread calls `create_child_thread` while `pi-gui-lifecycle` is enabled
-- **THEN** the child session is created with the extension flag `pi-gui-parent-session` set to the parent's session id
+- **WHEN** a child thread is created, or is opened again, also after an app restart
+- **THEN** its extensions read the parent's session id in `pi-gui-parent-session`, and its saved flags are unchanged
 
-#### Scenario: Reopened sessions get the flag only as children
+#### Scenario: A thread that is not a child
 
-- **WHEN** extension flags are computed for reopening a session listed as a child that also has a saved flag, a session not listed as a child, and a listed child while `pi-gui-lifecycle` is disabled
-- **THEN** the first gets `pi-gui-parent-session` set to its parent's session id plus its saved flag, and the other two get no `pi-gui-parent-session`
+- **WHEN** a thread that is not listed as a child is opened
+- **THEN** its extensions read no `pi-gui-parent-session`
 
-#### Scenario: A child's extensions see the parent in the running app
+#### Scenario: The built-in is disabled
 
-- **WHEN** in the running desktop app a parent thread starts a child with `create_child_thread`, the app is restarted, and the child receives another message
-- **THEN** an extension in the child that registers `pi-gui-parent-session` reads the parent's session id on both runs, and the same extension in the parent reads no value
+- **WHEN** a child thread is opened while `pi-gui-lifecycle` is disabled
+- **THEN** it gets no `pi-gui-parent-session`

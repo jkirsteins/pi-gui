@@ -2,183 +2,180 @@
 
 ## Purpose
 
-Gives a parent thread direct control over a child that must not keep working: stopping it outright, or getting a message to it before its current run ends.
+Gives a parent thread control over the threads under it: stopping a child that must not keep working, and archiving idle threads. A thread **under** a thread is a child, a subtask lead of the workflow it runs, or a thread under one of those. A thread is **idle** when it is not running, has no queued message, no pending start and no open dialog, and has started its work. A **helper** is a child whose `create_child_thread` prompt has no `Role:` header. How a message reaches a running child is in `thread-messages`.
 
 ## Requirements
 
 ### Requirement: A parent can stop a running direct child
 
-The system SHALL provide an agent tool `stop_child_thread` that takes a direct child's thread id and a reason. It SHALL end the child's run, close the child's open questions, drop its queued messages, and leave it idle, so that `archive_child_threads` can archive it in the same parent turn. When a run is stopped, the app SHALL hear that the thread is idle only after every update the stopped run sent before, so no older update shows the thread running again.
+pi-gui SHALL give agents a tool `stop_child_thread` that takes a direct child's thread id and a reason. It SHALL end the child's run, close the child's open questions, drop its queued messages and leave it idle, so that `archive_child_threads` can archive it in the same parent turn.
 
-#### Scenario: Stop mid-tool-call, then archive
+#### Scenario: Stop in a tool call, then archive
 
-- **WHEN** a parent calls `stop_child_thread` for its child while the child is inside a tool call and has a queued follow-up, and then calls `archive_child_threads` for it in the same turn
-- **THEN** the child's run ends, the queued follow-up is never delivered, the child is idle, and the archive call reports it archived rather than skipped
+- **WHEN** a parent stops a child that is inside a tool call and has a queued follow-up, and archives it in the same turn
+- **THEN** the run ends, the follow-up is never delivered, and the child is archived
+
+### Requirement: Only a direct child can be stopped
+
+`stop_child_thread` with the id of a thread that is not the caller's direct child SHALL fail with an error that says only direct child threads can be stopped, and that thread SHALL keep running.
 
 #### Scenario: Not a direct child
 
-- **WHEN** a thread calls `stop_child_thread` with the id of a thread that is not its direct child (a grandchild, a sibling, or an unknown id)
-- **THEN** the call fails with an error saying only direct child threads can be stopped, and that thread keeps running
+- **WHEN** the id names a grandchild, a sibling or no thread
+- **THEN** the call fails and nothing stops
 
-#### Scenario: A stopped run's earlier updates never reach the app after its idle update
+### Requirement: A stopped thread never shows as running again
 
-- **WHEN** a driver session's run is streaming a reply, the app's listener holds one "running" update so the updates after it wait, the run is stopped, and the hold is released 50 ms later
-- **THEN** the stop returns only after the app has received an "idle" update, and that is the last update it has received
-- **AND** in the next 200 ms the app receives no "running" update after that first "idle" one
+When a run is stopped, the app SHALL hear that the thread is idle only after every update the stopped run sent before, and the stop SHALL return only after that.
+
+#### Scenario: Updates are still on their way
+
+- **WHEN** a streaming run is stopped while some of its updates wait
+- **THEN** the last update the app gets is idle, and no later update shows the thread running
 
 ### Requirement: A stopped child's transcript says who stopped it
 
-The system SHALL add a visible note to the stopped child's transcript naming the parent thread and the reason, without starting a new run in the child.
+pi-gui SHALL add a visible note to the stopped child's transcript that names the parent thread and the reason, without starting a new run in the child.
 
 #### Scenario: Note in the child
 
-- **WHEN** a parent stops its child with the reason "PR merged"
-- **THEN** the child's transcript shows a note that its parent stopped it, with the parent's title and "PR merged", and the child stays idle
+- **WHEN** a parent stops its child with a reason
+- **THEN** the child's transcript shows who stopped it and why, and the child stays idle
 
-### Requirement: A parent can archive any idle direct child
+### Requirement: Any idle thread under the caller can be archived
 
-The agent tool `archive_child_threads` SHALL archive each given thread that is an idle direct child of the calling thread, whatever its last run outcome: completed, failed, stopped or incomplete. Idle means the child is not running, has no queued messages, and has started its work.
+`archive_child_threads` SHALL archive each given thread that is idle and under the calling thread, whatever its last run outcome: completed, failed, stopped (also by the user) or incomplete.
 
-#### Scenario: Failed idle child
+#### Scenario: An idle child of any outcome
 
-- **WHEN** a parent calls `archive_child_threads` for its direct child whose last run failed and that is not running and has no queued messages
-- **THEN** the child is archived and the result lists it as archived, not skipped
+- **WHEN** a parent archives idle children whose last runs completed, failed, were stopped or have no final reply
+- **THEN** all of them are archived
 
-#### Scenario: Driver accepts a failed session with nothing in flight
+#### Scenario: A thread further down
 
-- **WHEN** the driver's idle archive runs for a session whose status is failed and that has no run, queue, pending start or open dialog
-- **THEN** the session is archived and a session update is emitted
+- **WHEN** a workflow thread archives a subtask lead, or a worker under one
+- **THEN** that thread is archived and the others are not
 
-#### Scenario: Stopped idle child without a prior stop_child_thread
+### Requirement: Archiving takes the whole tree or nothing
 
-- **WHEN** a parent calls `archive_child_threads` for its idle direct child whose last run was stopped by the user, and the parent never called `stop_child_thread` for it
-- **THEN** the child is archived
+The tool SHALL archive every unarchived thread under a target, each after the threads under it, then the target. If one of them is running or has queued messages, it SHALL archive none and skip the target with the reason `Thread "<title>" under it is running or has queued messages; nothing was archived.`
 
-#### Scenario: Driver ignores a stopped-run mark
+#### Scenario: Every thread under the target is idle
 
-- **WHEN** the driver's idle archive runs for an idle session whose newest reply the catalog marks as stopped
-- **THEN** the session is archived
+- **WHEN** a target with idle threads under it is archived
+- **THEN** they are archived from the deepest up, also one that was restored while the tool ran
 
-#### Scenario: Incomplete idle child
+#### Scenario: A thread under the target is busy
 
-- **WHEN** a parent calls `archive_child_threads` for its idle direct child whose last turn did not end with a reply
-- **THEN** the child is archived
+- **WHEN** one thread under the target is running
+- **THEN** the target is skipped with that reason and nothing is archived
 
-### Requirement: Idleness holds at the moment of the archive write
+### Requirement: Archiving ends a thread's worktree and scheduled tasks
 
-A child that starts a turn or gets a queued message after the tool checked it SHALL be skipped, not archived.
+An archived thread's owned worktree SHALL be retired and its scheduled tasks deleted.
 
-#### Scenario: Child starts a turn between check and write
+#### Scenario: Threads with worktrees and schedules are archived
 
-- **WHEN** a parent calls `archive_child_threads` for an idle direct child, and the child starts a turn after the app's check but before the driver's write
-- **THEN** the child is skipped with the driver's reason that the thread is running, waiting, or has queued messages, and it is not archived
-
-#### Scenario: Driver refuses work in flight at the write
-
-- **WHEN** the driver's idle archive starts for an idle session and a prompt starts before its checks run
-- **THEN** the archive is refused and nothing is written
-
-### Requirement: The running app archives idle children of any outcome
-
-In the running desktop app, `archive_child_threads` SHALL archive completed, incomplete and stopped idle children alike, and SHALL leave the user's selection, transcript and drafts unchanged.
-
-#### Scenario: Idle children of any outcome in the running app
-
-- **WHEN** in the running desktop app a parent calls `archive_child_threads` for a completed child, an incomplete child, a stopped child, a thread that is not its direct child, and itself
-- **THEN** the completed, incomplete and stopped children are archived, the other two are skipped as not direct children, and the user's selection, transcript and drafts are unchanged
-
-### Requirement: The archive tool describes idle children, not completed ones
-
-The `archive_child_threads` tool's label, description, prompt snippet, guidelines and `thread_ids` description SHALL say the tool archives idle children and SHALL NOT say "completed". The guideline that the tool is used only after the user explicitly asks SHALL stay.
-
-#### Scenario: Tool text
-
-- **WHEN** the orchestration tools are created
-- **THEN** the `archive_child_threads` label and description contain "idle", none of its label, description, snippet, guidelines or `thread_ids` description contain "completed", and one guideline still says to archive only after the user explicitly asks
-
-### Requirement: The stop tool says an idle child needs no stop before archiving
-
-The `stop_child_thread` guidelines SHALL keep the rule that the tool is used only when a child's work must end now, SHALL say "An idle child needs no stop before archive_child_threads.", and SHALL NOT say that stopping makes, or does not make, a child eligible for archiving.
-
-#### Scenario: Stop tool text
-
-- **WHEN** the orchestration tools are created
-- **THEN** a `stop_child_thread` guideline still says to use it only when a child's work must end now, a `stop_child_thread` guideline contains "An idle child needs no stop before archive_child_threads.", and no `stop_child_thread` guideline contains "eligible"
-
-### Requirement: A message reaches a running thread before its run ends
-
-For a running recipient, every `send_message_to_thread` message SHALL be delivered after the recipient's current tool calls finish and before its next model call, instead of after its run ends. The tool SHALL have no `urgent` option, and its texts SHALL not mention one.
-
-Why: every message from another thread now steers, so a separate urgent option has nothing left to do.
-
-#### Scenario: A message reaches a busy child before its run ends
-
-- **WHEN** a parent sends a message, with no `urgent` option, to a child whose run is inside a long tool call and would make further model calls afterwards
-- **THEN** the child's next model call already includes the message, before the child's run ends
-
-#### Scenario: send_message_to_thread offers no urgent option
-
-- **WHEN** the unit test reads the `send_message_to_thread` tool definition
-- **THEN** its parameters have no `urgent` property, and its description, prompt snippet and prompt guidelines do not contain the word "urgent" in any case
-
-### Requirement: The archive tool archives a thread with everything under it
-
-`archive_child_threads` SHALL accept any thread under the caller: its children, the subtask leads of the workflow it runs, and the threads under those. It SHALL archive every unarchived thread under the target, each after the threads under it, then the target. If one of them is busy, it SHALL archive none and skip the target with the reason `Thread "<title>" under it is running or has queued messages; nothing was archived.`
-
-#### Scenario: An idle workflow child is archived with its leads and their workers
-
-- **WHEN** a parent calls `archive_child_threads` for its idle direct child F, and F runs a workflow with an idle lead L1 that has an idle designer D1, an idle lead L2 with no workers, and an already archived lead L3
-- **THEN** the result lists F as archived, the idle archive writes go to D1, L1, L2 and F in that order, L3 gets no write, the owned worktrees of D1, L1, L2 and F are retired, and the scheduled tasks of D1, L1, L2 and F are deleted
-
-#### Scenario: A workflow child with a busy thread in its tree is skipped whole
-
-- **WHEN** a parent calls `archive_child_threads` for its idle direct child F, and F runs a workflow with an idle lead L1 whose designer "Designer: Add a page" is running
-- **THEN** F is skipped with the reason `Thread "Designer: Add a page" under it is running or has queued messages; nothing was archived.`, and no archive is written for F, L1 or the designer
-
-#### Scenario: A child is archived with its own unarchived children
-
-- **WHEN** a parent calls `archive_child_threads` for its idle direct child, and the user restores that child's archived child while the tool opens it
-- **THEN** the result lists the child as archived, and the idle archive writes go to the restored grandchild and then the child
-
-#### Scenario: A workflow thread archives a subtask lead and nothing outside its tree
-
-- **WHEN** a workflow thread W runs a workflow with an idle lead L1 that has an idle implementer I1 with an idle helper H1, an idle lead L2 with an idle reviewer R2, and a running lead L3; and W calls `archive_child_threads` with L1's session id, R2's `workspaceId:sessionId` key, L3's session id, and the session id of a child of another thread
-- **THEN** the result lists L1 and R2 as archived; the idle archive writes go to H1, I1, L1 and R2 in that order; L2 gets no write
-- **AND** L3 is skipped with the reason "Child thread is running or has queued messages; it was not archived.", and the other thread's child is skipped with the reason "Only threads under this thread can be archived."
-- **AND** the tool's description contains "with every thread under them", and one guideline still says to archive only after the user explicitly asks
+- **WHEN** a tree of threads is archived
+- **THEN** their owned worktrees are retired and their scheduled tasks are gone
 
 ### Requirement: The archive tool skips targets that are not idle or not under the caller
 
-The tool SHALL skip, with a reason and without archiving, a target that is running, has queued messages, has not started its work, or is already archived. It SHALL skip a thread that is not under the caller, and the caller itself, with the reason "Only threads under this thread can be archived."
+The tool SHALL skip, with a reason and without archiving, a target that is running or has queued messages ("Child thread is running or has queued messages; it was not archived."), has not started its work ("Child thread has not started its work; it was not archived.") or is already archived ("Child thread is already archived.").
 
-#### Scenario: Running child
+#### Scenario: The target is busy
 
-- **WHEN** a parent calls `archive_child_threads` for its direct child that is running
-- **THEN** the child is skipped with the reason "Child thread is running or has queued messages; it was not archived." and no archive is written
+- **WHEN** the target is running or has a queued message
+- **THEN** it is skipped with the running reason
 
-#### Scenario: Child with queued messages
+#### Scenario: The target has not started
 
-- **WHEN** a parent calls `archive_child_threads` for its direct child that is not running but has a queued message
-- **THEN** the child is skipped with the reason "Child thread is running or has queued messages; it was not archived." and no archive is written
+- **WHEN** the target is idle but has no worker response
+- **THEN** it is skipped with the not-started reason
 
-#### Scenario: Child that has not started
+#### Scenario: The target is already archived
 
-- **WHEN** a parent calls `archive_child_threads` for its direct child that is idle but has no worker response yet
-- **THEN** the child is skipped with the reason "Child thread has not started its work; it was not archived." and no archive is written
+- **WHEN** the user archives the target while the tool runs
+- **THEN** it is skipped with the archived reason and not archived twice
 
-#### Scenario: Already archived child
+### Requirement: Only threads under the caller can be archived
 
-- **WHEN** a parent calls `archive_child_threads` for its direct child and the user archives that child while the tool opens it
-- **THEN** the child is skipped with the reason "Child thread is already archived." and no second archive is written
+The tool SHALL skip a thread that is not under the caller, and the caller itself, with the reason "Only threads under this thread can be archived."
+
+#### Scenario: A thread outside the caller's tree
+
+- **WHEN** a target is another thread's child or the caller itself
+- **THEN** it is skipped with that reason
+
+### Requirement: Idleness holds at the moment of the archive write
+
+A thread that starts a turn or gets a queued message after the tool checked it SHALL be skipped with a reason that it is running, waiting or has queued messages, and SHALL NOT be archived.
+
+#### Scenario: A turn starts between check and write
+
+- **WHEN** a child starts a turn after the check and before the archive is written
+- **THEN** it is skipped and nothing is written
+
+### Requirement: Archiving leaves the user's view alone
+
+`archive_child_threads` SHALL leave the user's selection, transcript and drafts unchanged.
+
+#### Scenario: Children are archived while the user works
+
+- **WHEN** a parent archives children
+- **THEN** the user's selected thread, its transcript and the drafts stay
+
+### Requirement: The archive tool describes what it archives
+
+The tool's texts SHALL say that it archives idle threads with every thread under them. A guideline SHALL say to use it only after the user explicitly asks.
+
+#### Scenario: Tool text
+
+- **WHEN** an agent reads the tool's definition
+- **THEN** it says idle threads, with every thread under them, and only when the user asks
+
+### Requirement: The stop tool says when to use it
+
+A `stop_child_thread` guideline SHALL say to use it only when a child's work must end now, and a guideline SHALL say "An idle child needs no stop before archive_child_threads."
+
+#### Scenario: Stop tool text
+
+- **WHEN** an agent reads the tool's definition
+- **THEN** it holds both guidelines
 
 ### Requirement: A helper is archived once its report reaches its parent
 
-A helper is a child whose `create_child_thread` prompt has no `Role:` header. In every thread, when a run-ended thread message from a helper is appended to its parent's transcript, or the parent stops it with `stop_child_thread`, the app SHALL archive the helper with every thread under it, as `archive_child_threads` does. It SHALL do so only while that tree is idle and the helper owes its parent no newer notice. A child whose prompt names a role SHALL NOT be archived by this rule.
+In every thread, when a run-ended thread message from a helper is added to its parent's transcript, or the parent stops it with `stop_child_thread`, the app SHALL archive the helper with every thread under it, as `archive_child_threads` does. It SHALL do so only while that tree is idle and the helper owes no newer notice.
 
-#### Scenario: A helper is archived once its report reaches its parent
+#### Scenario: A helper's report arrives
 
-- **WHEN** a parent P has an idle helper H with an idle child G, an idle helper H2, a running helper H3, an idle designer D (prompt "Role: designer | Effort: medium | Task: X") and an idle helper H4 that owes P a newer notice; then P's transcript gets a run-ended thread message, one at a time, from H with status completed, from H2 with status failed, from H3, from D and from H4; and P calls `stop_child_thread` for an idle helper H5
-- **THEN** before any message is appended, nothing is archived
-- **AND** after the messages, the idle archive writes are G, H and H2 in that order, and H3, D and H4 get no write
-- **AND** H5 gets an archive write after its stop note, and the stop result text contains "It was archived."
-- **AND** a `create_child_thread` guideline contains "A child whose prompt has no Role: header is archived once its report reaches you. For more work, start a new child thread."
+- **WHEN** the run-ended message of an idle helper, completed or failed, reaches its parent
+- **THEN** the helper and the threads under it are archived
+
+#### Scenario: The parent stops a helper
+
+- **WHEN** a parent stops a helper with `stop_child_thread`
+- **THEN** it is archived after the stop note, and the result says "It was archived."
+
+#### Scenario: A helper is still busy
+
+- **WHEN** a helper is running or owes a newer notice when its message arrives
+- **THEN** it is not archived
+
+### Requirement: A child with a role is not archived by a report
+
+A child whose prompt names a role SHALL NOT be archived when its report reaches its parent.
+
+#### Scenario: A worker with a role reports
+
+- **WHEN** a designer's run-ended message reaches its lead
+- **THEN** the designer is not archived
+
+### Requirement: An agent is told that helpers are archived
+
+A `create_child_thread` guideline SHALL say "A child whose prompt has no Role: header is archived once its report reaches you. For more work, start a new child thread."
+
+#### Scenario: Tool text
+
+- **WHEN** an agent reads the tool's definition
+- **THEN** it holds that guideline
