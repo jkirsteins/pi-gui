@@ -27,12 +27,8 @@ import {
   mcpRemoveServerKey,
   mcpToggleKey,
   notificationPreferenceKey,
-  providerApiKeyKey,
-  providerAuthKey,
-  settingsDefaultModelKey,
   settingsModelPatternsKey,
   settingsSkillCommandsKey,
-  settingsThinkingLevelKey,
   skillOpenFolderKey,
   skillToggleKey,
 } from "./actions/action-keys";
@@ -47,6 +43,7 @@ import {
   type CustomProviderConfig,
   type DesktopNotificationPermissionStatus,
 } from "../../contracts/ipc";
+import { useModelSettingsActions } from "../features/settings/use-model-settings-actions";
 import { CustomizePage } from "../features/extensions/customize-page";
 import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import { SettingsView, type SettingsSection } from "../features/settings/settings-view";
@@ -157,33 +154,15 @@ export function SecondarySurfaces({
     });
   }, [activeView, refreshNotificationPermissionStatus, settingsSection]);
 
-  const handleSetDefaultModel = (provider: string, modelId: string) => {
-    if (!settingsWorkspace) {
-      return;
-    }
-    void runStateAction({
-      key: settingsDefaultModelKey(settingsWorkspace.id),
-      label: "Saving default model...",
-      value: { provider, modelId },
-      replacePending: true,
-      run: () => api.setDefaultModel(settingsWorkspace.id, provider, modelId),
-    }).catch(logUnexpectedActionError);
-  };
-
-  const handleSetThinkingLevel = (
-    thinkingLevel: RuntimeSnapshot["settings"]["defaultThinkingLevel"],
-  ) => {
-    if (!settingsWorkspace) {
-      return;
-    }
-    void runStateAction({
-      key: settingsThinkingLevelKey(settingsWorkspace.id),
-      label: "Saving reasoning level...",
-      value: thinkingLevel,
-      replacePending: true,
-      run: () => api.setDefaultThinkingLevel(settingsWorkspace.id, thinkingLevel),
-    }).catch(logUnexpectedActionError);
-  };
+  const {
+    noWorkspaceOutcome,
+    handleSetDefaultModel,
+    handleSetThinkingLevel,
+    handleLoginProvider,
+    handleLogoutProvider,
+    handleSetProviderApiKey,
+    handleRemoveProviderApiKey,
+  } = useModelSettingsActions(api, runStateAction, settingsWorkspace);
 
   const handleToggleSkillCommands = (enabled: boolean) => {
     if (!settingsWorkspace) {
@@ -223,49 +202,6 @@ export function SecondarySurfaces({
       run: () => api.setModelSettingsScopeMode(mode),
     }).catch(logUnexpectedActionError);
   };
-
-  const noWorkspaceOutcome = (): Promise<ActionOutcome> =>
-    Promise.resolve({ kind: "failed", error: t("settings.selectWorkspaceFirst") });
-
-  const handleLoginProvider = (providerId: string) => {
-    if (!settingsWorkspace) {
-      return;
-    }
-    void runStateAction({
-      key: providerAuthKey(providerId),
-      label: "Signing in...",
-      run: () => api.loginProvider(settingsWorkspace.id, providerId),
-    }).catch(logUnexpectedActionError);
-  };
-
-  const handleLogoutProvider = (providerId: string) => {
-    if (!settingsWorkspace) {
-      return;
-    }
-    void runStateAction({
-      key: providerAuthKey(providerId),
-      label: "Signing out...",
-      run: () => api.logoutProvider(settingsWorkspace.id, providerId),
-    }).catch(logUnexpectedActionError);
-  };
-
-  const handleSetProviderApiKey = (providerId: string, apiKey: string) =>
-    settingsWorkspace
-      ? runStateAction({
-          key: providerApiKeyKey(providerId),
-          label: "Saving API key...",
-          run: () => api.setProviderApiKey(settingsWorkspace.id, providerId, apiKey),
-        })
-      : noWorkspaceOutcome();
-
-  const handleRemoveProviderApiKey = (providerId: string) =>
-    settingsWorkspace
-      ? runStateAction({
-          key: providerApiKeyKey(providerId),
-          label: "Removing API key...",
-          run: () => api.removeProviderApiKey(settingsWorkspace.id, providerId),
-        })
-      : noWorkspaceOutcome();
 
   const handleSaveCustomProvider = (config: CustomProviderConfig) =>
     settingsWorkspace

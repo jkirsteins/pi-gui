@@ -424,6 +424,7 @@ export const desktopIpc = {
   getThemeMode: "pi-gui:get-theme-mode",
   getResolvedTheme: "pi-gui:get-resolved-theme",
   setThemeMode: "pi-gui:set-theme-mode",
+  finishModelSetup: "pi-gui:finish-model-setup",
   setThemePresetId: "pi-gui:set-theme-preset-id",
   themeChanged: "pi-gui:theme-changed",
   windowFocused: "pi-gui:window-focused",
@@ -1004,7 +1005,12 @@ export interface PiDesktopApi {
   refreshRuntime(workspaceId?: string): Promise<DesktopAppState>;
   loadWorkspaceRuntime(workspaceId: string): Promise<void>;
   setModelSettingsScopeMode(mode: ModelSettingsScopeMode): Promise<DesktopAppState>;
-  setDefaultModel(workspaceId: string, provider: string, modelId: string): Promise<DesktopAppState>;
+  setDefaultModel(
+    workspaceId: string,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ): Promise<DesktopAppState>;
   setDefaultThinkingLevel(
     workspaceId: string,
     thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],
@@ -1273,6 +1279,8 @@ export interface PiDesktopApi {
   getThemeMode(): Promise<"system" | "light" | "dark">;
   getResolvedTheme(): Promise<"light" | "dark">;
   setThemeMode(mode: "system" | "light" | "dark"): Promise<DesktopAppState>;
+  /** "Skip" or "Done" on the first-run model setup panel: it never opens again. */
+  finishModelSetup(): Promise<DesktopAppState>;
   onThemeChanged(callback: (theme: "light" | "dark") => void): () => void;
   /** The window came back to the foreground, so outside changes (edits, git) may need rereading. */
   onWindowFocused(listener: () => void): () => void;

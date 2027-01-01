@@ -94,6 +94,7 @@ for (const environment of ["local", "worktree"] as const) {
       phone.send({ type: "subscribe", content: {} });
       const first = (await phone.next(isSnapshot)) as Snapshot;
       const project = first.content.projects[0]!.id;
+      phone.send({ type: "new_thread_options_request", content: { project } });
       phone.send({
         type: "start_thread",
         content: { id: "s1", project, environment, kind: "spec", text: "go" } as never,

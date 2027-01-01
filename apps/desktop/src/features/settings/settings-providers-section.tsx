@@ -6,20 +6,16 @@ import {
 } from "../claude-code/use-claude-code-status";
 import type { RuntimeProviderRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { SearchIcon } from "../../ui/icons";
-import type { ActionStatus } from "../../app/actions/action-tracker";
 import type { CustomProviderConfig } from "../../../contracts/ipc";
 import { SettingsCustomEndpointsSection } from "./settings-custom-endpoints-section";
-import { providerApiKeyKey, CLAUDE_CODE_CHECK_KEY } from "../../app/actions/action-keys";
+import { CLAUDE_CODE_CHECK_KEY } from "../../app/actions/action-keys";
 import {
   ActionErrorAlert,
   ActionPendingIndicator,
   isActionBusy,
 } from "../../app/actions/action-feedback";
-import {
-  dismissAction,
-  useActionStatuses,
-  type ActionOutcome,
-} from "../../app/actions/use-desktop-actions";
+import { useActionStatuses, type ActionOutcome } from "../../app/actions/use-desktop-actions";
+import { useProviderApiKeyDialog } from "./provider-api-key-dialog";
 import { filterProviders, ProviderRow, SettingsGroup } from "./settings-utils";
 
 interface SettingsProvidersSectionProps {
@@ -55,8 +51,6 @@ export function SettingsProvidersSection({
 
   const [providerQuery, setProviderQuery] = useState("");
   const [showAllAvailable, setShowAllAvailable] = useState(false);
-  const [apiKeyProviderId, setApiKeyProviderId] = useState<string | undefined>();
-  const [apiKeyDraft, setApiKeyDraft] = useState("");
   const claudeCodeStatuses = useActionStatuses([CLAUDE_CODE_CHECK_KEY]);
 
   const providers = runtime?.providers ?? [];
@@ -74,57 +68,17 @@ export function SettingsProvidersSection({
     ? filteredAvailable
     : filteredAvailable.slice(0, COLLAPSED_AVAILABLE_COUNT);
   const hiddenAvailableCount = filteredAvailable.length - shownAvailable.length;
+  const { openApiKeyDialog, apiKeyDialog } = useProviderApiKeyDialog(
+    providers,
+    onSetProviderApiKey,
+    onRemoveProviderApiKey,
+  );
   const rowHandlers = {
     onLoginProvider,
     onLogoutProvider,
-    onConfigureApiKey: (entry: RuntimeProviderRecord) => setApiKeyProviderId(entry.id),
+    onConfigureApiKey: openApiKeyDialog,
   };
-  const apiKeyProvider = apiKeyProviderId
-    ? providers.find((provider) => provider.id === apiKeyProviderId)
-    : undefined;
   const existingProviderIds = useMemo(() => providers.map((provider) => provider.id), [providers]);
-
-  useEffect(() => {
-    setApiKeyDraft("");
-  }, [apiKeyProviderId]);
-
-  const apiKeyStatuses = useActionStatuses(
-    useMemo(
-      () => (apiKeyProviderId ? [providerApiKeyKey(apiKeyProviderId)] : []),
-      [apiKeyProviderId],
-    ),
-  );
-  const apiKeyPending = isActionBusy(apiKeyStatuses);
-
-  const closeApiKeyDialog = () => {
-    if (apiKeyPending) {
-      return;
-    }
-    if (apiKeyProviderId) {
-      dismissAction(providerApiKeyKey(apiKeyProviderId));
-    }
-    setApiKeyProviderId(undefined);
-  };
-
-  const handleSaveApiKey = async () => {
-    if (!apiKeyProvider) {
-      return;
-    }
-    const outcome = await onSetProviderApiKey(apiKeyProvider.id, apiKeyDraft.trim());
-    if (outcome.kind === "succeeded") {
-      setApiKeyProviderId(undefined);
-    }
-  };
-
-  const handleRemoveApiKey = async () => {
-    if (!apiKeyProvider) {
-      return;
-    }
-    const outcome = await onRemoveProviderApiKey(apiKeyProvider.id);
-    if (outcome.kind === "succeeded") {
-      setApiKeyProviderId(undefined);
-    }
-  };
 
   const claudeCodeNotice =
     claudeCodeStatus?.state === "missing"
@@ -246,119 +200,7 @@ export function SettingsProvidersSection({
         ) : null}
       </section>
 
-      {apiKeyProvider ? (
-        <ProviderApiKeyDialog
-          provider={apiKeyProvider}
-          draft={apiKeyDraft}
-          statuses={apiKeyStatuses}
-          onChangeDraft={setApiKeyDraft}
-          onClose={closeApiKeyDialog}
-          onRemove={hasSavedKey(apiKeyProvider) ? handleRemoveApiKey : undefined}
-          onSave={handleSaveApiKey}
-        />
-      ) : null}
+      {apiKeyDialog}
     </>
-  );
-}
-
-function hasSavedKey(provider: RuntimeProviderRecord): boolean {
-  return [provider.authSource === "auth_file", provider.apiKeyLast4 !== undefined].some(Boolean);
-}
-
-function ProviderApiKeyDialog({
-  provider,
-  draft,
-  statuses,
-  onChangeDraft,
-  onClose,
-  onRemove,
-  onSave,
-}: {
-  readonly provider: RuntimeSnapshot["providers"][number];
-  readonly draft: string;
-  readonly statuses: readonly ActionStatus[];
-  readonly onChangeDraft: (value: string) => void;
-  readonly onClose: () => void;
-  readonly onRemove?: () => Promise<void>;
-  readonly onSave: () => Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const pending = isActionBusy(statuses);
-
-  const saved = hasSavedKey(provider);
-  const title = saved ? t("providers.manageKey") : t("settings.provider.action.setApiKey");
-  const body = saved
-    ? t("providers.replaceKey", { name: provider.name })
-    : t("providers.saveKey", { name: provider.name });
-
-  return (
-    <div className="extension-dialog-backdrop">
-      <div className="extension-dialog" data-testid="provider-api-key-dialog">
-        <div className="extension-dialog__title">{title}</div>
-        <p className="extension-dialog__body">{body}</p>
-        <input
-          aria-label={t("ui.valueAPIKey", { name: provider.name })}
-          autoFocus
-          className="settings-search"
-          disabled={pending}
-          placeholder={t("ui.enterAPIKey")}
-          type="password"
-          value={draft}
-          onChange={(event) => onChangeDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              onClose();
-              return;
-            }
-            if (event.key === "Enter" && draft.trim()) {
-              event.preventDefault();
-              void onSave().catch((error: unknown) => {
-                console.error("[renderer] onSave failed", error);
-              });
-            }
-          }}
-        />
-        <ActionErrorAlert statuses={statuses} />
-        <div className="extension-dialog__actions">
-          <button
-            className="button button--secondary"
-            disabled={pending}
-            type="button"
-            onClick={onClose}
-          >
-            {t("settings.common.cancel")}
-          </button>
-          {onRemove ? (
-            <button
-              className="button button--secondary"
-              disabled={pending}
-              type="button"
-              onClick={() =>
-                void onRemove().catch((error: unknown) => {
-                  console.error("[renderer] onRemove failed", error);
-                })
-              }
-            >
-              {t("ui.removeSavedKey")}
-            </button>
-          ) : null}
-          <ActionPendingIndicator statuses={statuses} />
-          <button
-            aria-busy={pending || undefined}
-            className="button"
-            disabled={pending || draft.trim().length === 0}
-            type="button"
-            onClick={() =>
-              void onSave().catch((error: unknown) => {
-                console.error("[renderer] onSave failed", error);
-              })
-            }
-          >
-            {saved ? t("ui.saveKey") : t("settings.provider.action.setApiKey")}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }

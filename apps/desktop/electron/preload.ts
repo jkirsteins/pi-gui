@@ -432,12 +432,18 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.loadWorkspaceRuntime, workspaceId) as Promise<void>,
   setModelSettingsScopeMode: (mode: "app-global" | "per-repo") =>
     ipcRenderer.invoke(desktopIpc.setModelSettingsScopeMode, mode) as Promise<DesktopAppState>,
-  setDefaultModel: (workspaceId: string, provider: string, modelId: string) =>
+  setDefaultModel: (
+    workspaceId: string,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ) =>
     ipcRenderer.invoke(
       desktopIpc.setDefaultModel,
       workspaceId,
       provider,
       modelId,
+      billing,
     ) as Promise<DesktopAppState>,
   setDefaultThinkingLevel: (
     workspaceId: string,
@@ -889,6 +895,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.getThemeMode) as Promise<"system" | "light" | "dark">,
   getResolvedTheme: () =>
     ipcRenderer.invoke(desktopIpc.getResolvedTheme) as Promise<"light" | "dark">,
+  finishModelSetup: () =>
+    ipcRenderer.invoke(desktopIpc.finishModelSetup) as Promise<DesktopAppState>,
   setThemeMode: (mode: "system" | "light" | "dark") =>
     ipcRenderer.invoke(desktopIpc.setThemeMode, mode) as Promise<DesktopAppState>,
   onWindowFocused: (listener: () => void) => subscribeIpc(desktopIpc.windowFocused, listener),

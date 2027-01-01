@@ -37,6 +37,7 @@ import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import {
   handlePhoneStart,
   newThreadOptionsMessage,
+  recordSentOptions,
   threadModelOptionsMessage,
   type PhoneStartHost,
   handlePhoneCreateProject,
@@ -69,6 +70,8 @@ import {
 
 export type { PhoneChange, PhoneProjection };
 
+const NEW_THREAD_OPTIONS_SINCE_VERSION = 6;
+
 export interface PhoneViewHost {
   snapshot(): DesktopAppState;
   subscribe(listener: (state: DesktopAppState) => void): () => void;
@@ -83,7 +86,10 @@ export interface PhoneViewHost {
     readonly measure: (bytes: Buffer) => ImageSize | undefined;
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments" | "dropAttachments">;
-  readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
+  readonly start: Omit<
+    PhoneStartHost,
+    "takeAttachments" | "dropAttachments" | "sendOptions" | "showsOptions"
+  >;
   readonly create: PhoneCreateHost;
   readonly mergeQueue: PhoneMergeHost;
   /** The protocol version of the phone's session; the newest when it is not known. */
@@ -378,6 +384,12 @@ export class PhoneView {
           takeAttachments: (command, project, ids) =>
             this.uploads.takeForStart(command, project, ids),
           dropAttachments: (command) => this.uploads.drop(command),
+          showsOptions: (this.host.phoneVersion ?? 0) >= NEW_THREAD_OPTIONS_SINCE_VERSION,
+          sendOptions: (project) =>
+            this.answerModelOptions(
+              () => newThreadOptionsMessage({ project }, this.host.snapshot()),
+              () => project,
+            ),
         });
         if (result instanceof Promise) {
           result
@@ -444,7 +456,7 @@ export class PhoneView {
     if (!known) return;
     const workspaceId = workspaceOf();
     if (!workspaceId || this.host.snapshot().runtimeByWorkspace[workspaceId]) {
-      this.host.send(known);
+      this.deliver(known);
       return;
     }
     this.answer(
@@ -459,12 +471,17 @@ export class PhoneView {
     if (result instanceof Promise) {
       result
         .then((answer) => {
-          if (answer && !this.disposed) this.host.send(answer);
+          if (answer && !this.disposed) this.deliver(answer);
         })
         .catch((error: unknown) => console.error("[phone] project answer failed", error));
     } else if (result) {
-      this.host.send(result);
+      this.deliver(result);
     }
+  }
+
+  private deliver(message: Message): void {
+    this.host.send(message);
+    recordSentOptions(message);
   }
 
   dispose(): void {

@@ -2989,6 +2989,14 @@ export async function expectDefaultLine(
   await expect(scope.locator(".model-selector__dropdown")).toHaveCount(0);
 }
 
+/** Closes the first-run setup panel, which a profile with no credential and no default shows. */
+export async function skipModelSetup(window: Page): Promise<void> {
+  await window.locator(".sidebar").getByRole("button", { name: "New thread", exact: true }).click();
+  const panel = window.getByTestId("model-setup-panel");
+  await panel.getByRole("button", { name: "Skip", exact: true }).click();
+  await expect(panel).toHaveCount(0);
+}
+
 /** pi takes no message until the app quits: every send is refused with this reason. */
 export async function refuseSends(harness: DesktopHarness, reason: string): Promise<void> {
   await harness.electronApp.evaluate(

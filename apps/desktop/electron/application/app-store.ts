@@ -1,5 +1,12 @@
 import type { DesktopSubmitOptions } from "../../contracts/ipc";
 import type { BillingType } from "@pi-gui/session-driver/billing";
+import {
+  SHARED_DEFAULT_KEY,
+  savedDefaultBilling,
+  withDefaultBilling,
+  type DefaultModelBillingRecords,
+} from "./default-model-billing";
+import { nextModelSetup, type ModelSetup } from "./model-setup";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import type { ThreadProcess } from "../../contracts/new-thread";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
@@ -278,7 +285,12 @@ import {
   workflowTreeOf,
 } from "../../contracts/archive-family";
 import { picksOf, withPick, type PickerKind } from "../../contracts/extension-flags";
-import { threadDefault, type ThreadDefault } from "../orchestration/thread-default";
+import {
+  roleOf,
+  roleStartModel,
+  threadDefault,
+  type ThreadDefault,
+} from "../orchestration/thread-default";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -732,6 +744,9 @@ export class DesktopAppStore {
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   private readonly bundledMcpServerSwitches = new Map<string, boolean>();
   private phoneAccessEnabled = false;
+  private defaultModelBilling: DefaultModelBillingRecords = {};
+  private defaultModelSave: Promise<unknown> = Promise.resolve();
+  private modelSetup: ModelSetup | undefined;
   private remoteRelayUrl: string | undefined;
   private phoneAccessStatus: PhoneAccessStatus = "off";
   private phoneAccessPhones: PhoneAccessPhones | undefined;
@@ -1324,7 +1339,9 @@ export class DesktopAppStore {
       settleQuickAnswer: (sessionRef) => this.settleQuickAnswer(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       noteSessionCreated: (sessionRef) => this.noteSessionCreated(sessionRef),
-      buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      buildCreateSessionOptions: (workspaceId, folder) =>
+        this.buildCreateSessionOptions(workspaceId, folder),
+      roleStartModel: (workspaceId, workspace) => this.roleStartModelFor(workspaceId, workspace),
       resolveExtensionFlags: (workspaceId, requested) =>
         this.resolveExtensionFlags(workspaceId, requested),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
@@ -1378,7 +1395,8 @@ export class DesktopAppStore {
       ensureSessionSubscription: (sessionRef) => this.ensureSessionSubscription(sessionRef),
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
-      buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      buildCreateSessionOptions: (workspaceId, folder, childGoal) =>
+        this.buildCreateSessionOptions(workspaceId, folder, childGoal),
       startThread: async (input) => {
         const enabled = (name: string) => !this.disabledBuiltinExtensions.has(name);
         const flags = startedByFlag(input.startedBy, enabled);
@@ -3852,23 +3870,50 @@ export class DesktopAppStore {
     workspaceId: string,
     provider: string,
     modelId: string,
+    billing?: BillingType,
   ): Promise<DesktopAppState> {
+    await this.initialize();
     const targetWorkspaceId = this.resolveModelSettingsWorkspaceId(workspaceId);
+    const ownerKey = this.defaultBillingKey(targetWorkspaceId);
+    const model = { provider, modelId };
+    // The billing type is on disk before pi's default changes, and one save ends before the next.
+    const saving = (call: () => Promise<RuntimeSnapshot>): Promise<RuntimeSnapshot> => {
+      const run = this.defaultModelSave.then(async () => {
+        const previous = this.defaultModelBilling;
+        this.defaultModelBilling = withDefaultBilling(
+          this.defaultModelBilling,
+          ownerKey,
+          model,
+          billing,
+        );
+        const restore = () => {
+          this.defaultModelBilling = previous;
+        };
+        await this.saveSetting(restore);
+        try {
+          return await call();
+        } catch (error) {
+          restore();
+          this.schedulePersistUiState();
+          throw error;
+        }
+      });
+      this.defaultModelSave = run.catch(() => undefined);
+      return run;
+    };
     if (this.state.modelSettingsScopeMode !== "per-repo") {
       return this.withRuntimeUpdate(targetWorkspaceId, (ws) =>
-        this.driver.runtimeSupervisor.setDefaultModel(ws, { provider, modelId }),
+        saving(() => this.driver.runtimeSupervisor.setDefaultModel(ws, { provider, modelId })),
       );
     }
-    await this.initialize();
     const ws = this.workspaceRefFromState(targetWorkspaceId);
     if (!ws) {
       return this.withError(`Unknown workspace: ${targetWorkspaceId}`);
     }
     return this.withErrorHandling(async () => {
-      const snapshot = await this.driver.runtimeSupervisor.setProjectDefaultModel(ws, {
-        provider,
-        modelId,
-      });
+      const snapshot = await saving(() =>
+        this.driver.runtimeSupervisor.setProjectDefaultModel(ws, { provider, modelId }),
+      );
       await this.recordSettingsSelfWrite();
       this.runtimeByWorkspace.set(ws.workspaceId, snapshot);
       return this.refreshState({ clearLastError: true });
@@ -4991,6 +5036,9 @@ export class DesktopAppStore {
       this.disabledBuiltinExtensions.add(name);
     }
     this.phoneAccessEnabled = persisted.phoneAccessEnabled ?? false;
+    this.defaultModelBilling = persisted.defaultModelBilling ?? {};
+    this.modelSetup = persisted.modelSetup;
+    this.state = { ...this.state, modelSetupOpen: this.modelSetup === "open" };
     this.remoteRelayUrl = persisted.remoteRelayUrl;
     this.phoneAccessStatus = this.phoneAccessEnabled ? "connecting" : "off";
     this.bundledMcpServerSwitches.clear();
@@ -7132,27 +7180,77 @@ export class DesktopAppStore {
     });
   }
 
-  async buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined> {
-    if (this.state.modelSettingsScopeMode !== "per-repo") {
+  /**
+   * `folder` is the one the thread runs in, when it is not the workspace's settings owner.
+   * `childGoal` is a child thread's brief.
+   */
+  async buildCreateSessionOptions(
+    workspaceId: string,
+    folder?: string,
+    childGoal?: string,
+  ): Promise<CreateSessionOptions | undefined> {
+    const perRepo = this.state.modelSettingsScopeMode === "per-repo";
+    if (!perRepo && Object.keys(this.defaultModelBilling).length === 0) {
       return undefined;
     }
-    const effectiveSettings = await this.loadEffectiveModelSettingsForWorkspace(workspaceId);
+    // Pi reads the project file of the folder the thread runs in; a new worktree lacks untracked ones.
+    const effectiveSettings = await this.loadEffectiveModelSettingsForWorkspace(
+      workspaceId,
+      perRepo ? undefined : folder,
+    );
     if (!effectiveSettings) {
       return undefined;
     }
+    const { defaultProvider: provider, defaultModelId: modelId } = effectiveSettings;
+    // A role thread never takes the default's billing type: a missing credential would stop it.
+    const role = await this.roleStartModelFor(
+      workspaceId,
+      this.state.workspaces.find((entry) => entry.id === workspaceId),
+      childGoal,
+    );
+    const billing = role
+      ? role.billing
+      : savedDefaultBilling(
+          this.defaultModelBilling,
+          this.defaultBillingKey(this.resolveModelSettingsWorkspaceId(workspaceId)),
+          effectiveSettings,
+        );
+    const initialModel =
+      role ??
+      (provider && modelId ? { provider, modelId, ...(billing ? { billing } : {}) } : undefined);
+    const model = initialModel ? { initialModel } : {};
+    const billed = billing ? { ...model, billing } : model;
+    // Shared settings are pi's own default, so only a saved billing type needs the model named.
+    if (!perRepo) {
+      return billing || role ? billed : undefined;
+    }
     return {
-      ...(effectiveSettings.defaultProvider && effectiveSettings.defaultModelId
-        ? {
-            initialModel: {
-              provider: effectiveSettings.defaultProvider,
-              modelId: effectiveSettings.defaultModelId,
-            },
-          }
-        : {}),
+      ...billed,
       ...(effectiveSettings.defaultThinkingLevel
         ? { initialThinkingLevel: effectiveSettings.defaultThinkingLevel }
         : {}),
     };
+  }
+
+  private async roleStartModelFor(
+    workspaceId: string,
+    workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform"> | undefined,
+    childGoal?: string,
+  ) {
+    const facts = {
+      workspace,
+      childGoal,
+      lifecycleEnabled: this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
+      runtime: undefined,
+    };
+    if (!roleOf(facts)) return undefined;
+    // An agent can start a thread in a project no window has shown yet.
+    await this.ensureRuntimeLoaded(workspaceId);
+    return roleStartModel({ ...facts, runtime: this.runtimeByWorkspace.get(workspaceId) });
+  }
+
+  private defaultBillingKey(ownerWorkspaceId: string): string {
+    return this.state.modelSettingsScopeMode === "per-repo" ? ownerWorkspaceId : SHARED_DEFAULT_KEY;
   }
 
   private async resolveExtensionFlags(
@@ -7293,6 +7391,11 @@ export class DesktopAppStore {
     scopedModelSettingsByWorkspace: Record<string, ModelSettingsSnapshot> | undefined,
     globalModelSettings: ModelSettingsSnapshot,
   ): Promise<Record<string, RuntimeSnapshot>> {
+    // Each way to show a runtime comes here with every open project's settings.
+    this.decideModelSetup([
+      globalModelSettings,
+      ...Object.values(scopedModelSettingsByWorkspace ?? {}),
+    ]);
     const shownModelSettings = (workspaceId: string): ModelSettingsSnapshot | undefined => {
       if (this.state.modelSettingsScopeMode !== "per-repo") {
         return globalModelSettings;
@@ -7335,18 +7438,54 @@ export class DesktopAppStore {
     const runtimeByWorkspace = this.serializeRuntimeState();
     for (const workspace of workspaces) {
       const runtime = runtimeByWorkspace[workspace.id];
-      const modelSettings = shownModelSettings(workspace.id);
-      if (!runtime || !modelSettings) {
+      if (!runtime) {
         continue;
       }
+      const modelSettings = shownModelSettings(workspace.id);
       const models = rescoped.get(runtime);
-      runtimeByWorkspace[workspace.id] = applyModelSettingsSnapshot(
-        models ? { ...runtime, models } : runtime,
-        modelSettings,
+      const shown = modelSettings
+        ? applyModelSettingsSnapshot(models ? { ...runtime, models } : runtime, modelSettings)
+        : runtime;
+      const defaultBilling = savedDefaultBilling(
+        this.defaultModelBilling,
+        this.defaultBillingKey(resolveRepoWorkspaceId(workspaces, workspace.id) ?? workspace.id),
+        shown.settings,
       );
+      runtimeByWorkspace[workspace.id] = defaultBilling
+        ? { ...shown, settings: { ...shown.settings, defaultBilling } }
+        : shown;
     }
 
     return shareEqualRuntimeParts(runtimeByWorkspace);
+  }
+
+  /** Once, when a loaded project's providers are known. */
+  private decideModelSetup(settings: readonly ModelSettingsSnapshot[]): void {
+    if (this.modelSetup) return;
+    this.modelSetup = nextModelSetup(undefined, [...this.runtimeByWorkspace.values()], settings);
+    if (!this.modelSetup) return;
+    this.state = { ...this.state, modelSetupOpen: this.modelSetup === "open" };
+    this.schedulePersistUiState();
+  }
+
+  async finishModelSetup(): Promise<DesktopAppState> {
+    await this.initialize();
+    if (this.modelSetup === "done") {
+      return copyStateSharingChildren(this.state);
+    }
+    const previous = this.modelSetup;
+    this.modelSetup = "done";
+    this.state = {
+      ...this.state,
+      modelSetupOpen: false,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.saveSetting(() => {
+      this.modelSetup = previous;
+      this.state = { ...this.state, modelSetupOpen: previous === "open" };
+    });
+    return this.emit();
   }
 
   /**
@@ -7538,6 +7677,7 @@ export class DesktopAppStore {
 
   private async loadEffectiveModelSettingsForWorkspace(
     workspaceId: string,
+    folder?: string,
   ): Promise<ModelSettingsSnapshot | undefined> {
     const ownerWorkspaceId = this.resolveModelSettingsWorkspaceId(workspaceId);
     const ownerWorkspace = this.workspaceRefFromState(ownerWorkspaceId);
@@ -7558,7 +7698,7 @@ export class DesktopAppStore {
           );
     return mergeModelSettingsSnapshot(
       globalModelSettings,
-      await readProjectModelSettingsFile(ownerWorkspace.path),
+      await readProjectModelSettingsFile(folder ?? ownerWorkspace.path),
     );
   }
 
@@ -7672,6 +7812,8 @@ export class DesktopAppStore {
       leadDecisionPinsBySession: nonEmptyRecord(this.state.leadDecisions.pinsBySession),
       phoneAccessEnabled: this.phoneAccessEnabled || undefined,
       remoteRelayUrl: this.remoteRelayUrl,
+      defaultModelBilling: nonEmptyRecord(this.defaultModelBilling),
+      modelSetup: this.modelSetup,
     };
   }
 
