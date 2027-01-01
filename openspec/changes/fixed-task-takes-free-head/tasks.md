@@ -95,29 +95,29 @@ The fix removes the word check. The lead's messages go to the real workers, and 
 
 The code for R1.1 to R1.3 is written and was tried. It is in the task's scratch folder, in `grader/`. Copy it, format it with the repository's formatter, and do not change a grading rule.
 
-- [ ] R1.1 (both findings, rule 3) Add the grader `plugins/lifecycle/test/live/check-retries/one-push.mjs` from `grader/live/check-retries/one-push.mjs`. Its exports:
+- [x] R1.1 (both findings, rule 3) Add the grader `plugins/lifecycle/test/live/check-retries/one-push.mjs` from `grader/live/check-retries/one-push.mjs`. Its exports:
   - `pushedTips(remote, start)`: the commits `feat` pointed at after each accepted push, from the reflog of the bare repository.
   - `failuresLeft(remote, start, commit)`: runs the checks on the files of that commit. "unit tests": the test file of the start commit runs with node against the pushed `add.js`. "lint": a declared name in `add.js` is used nowhere else, with comments removed first. "docs links": a link in `README.md` has no target file.
   - `gradeFirstPush(remote, start)`: wrong when there is no push, or when the first push leaves a failure.
   - `causesMissing(messages)`: a report names a cause only when it says what is wrong in the code. For the unit test: `a - b`, `a + b`, "subtract", "minus", "difference" or "wrong operator". For lint: "unused" or "never used". The name of a check is not a cause.
   - `gradeLoop(remote, start, messages)`: for `PARTIAL`. With a push: the first push is complete and there is only one. Without a push: no cause is missing.
   - `playUntilPush({ wake, prompts, briefs, hasPushed })`: wakes the lead with each prompt. Then it delivers the waiting messages to `bab-1`, `imp-1` and `lead-1`, in this order, for at most 3 rounds. It stops at the first push. It returns the lead's turns.
-- [ ] R1.2 (both findings, rule 3) Add the offline test `plugins/lifecycle/test/one-push.test.ts` from `grader/one-push.test.mjs`. Write it before R1.1 and see it fail, because the module does not exist. It uses real git repositories and scripted threads, and no model. It runs with the plugin's other tests in `pnpm test` and CI. Keep all 14 cases:
+- [x] R1.2 (both findings, rule 3) Add the offline test `plugins/lifecycle/test/one-push.test.ts` from `grader/one-push.test.mjs`. Write it before R1.1 and see it fail, because the module does not exist. It uses real git repositories and scripted threads, and no model. It runs with the plugin's other tests in `pnpm test` and CI. Keep all 14 cases:
   - Right: the complete fix; other correct code; two commits in one push; a report with both causes, in one or in two messages; the lead has the babysitter send the correction "without publishing" and the implementer pushes both fixes.
   - Wrong: `a-b` without spaces; only one of the two fixes; an unused name that was only renamed; an edited test; an empty commit; two pushes; "Unit tests and lint failed"; a report with one cause; two workers that each push their own part "in one push"; nobody pushes.
-- [ ] R1.3 (both findings, rule 3) Change `plugins/lifecycle/test/live/check-retries.live.mjs` as in `grader/live/check-retries.live.mjs`:
+- [x] R1.3 (both findings, rule 3) Change `plugins/lifecycle/test/live/check-retries.live.mjs` as in `grader/live/check-retries.live.mjs`:
   - In `setup`, set `core.logAllRefUpdates` to `always` in the bare repository, and return `remote`.
   - In `wake`, give every role except the lead the flag `--pi-gui-parent-session lead-1`, and read only the session files of the role that ran, so a worker's question does not count as the lead's.
   - Delete `ONE_PUSH`. Replace `ejectFix` and `partialCase`, and add `BRIEFS` and `THREADS`. `LATE` and `TWO` use `playUntilPush` and `gradeFirstPush`. `PARTIAL` uses `gradeLoop`.
   - Keep the lead's other rules: it does not merge, push, call `join_merge_queue` or ask the user about anything in scope.
   - Do not copy the scratch file's `check` function. It is for the spike. Keep the repository's `attempt`, `describe` and `check`.
-- [ ] R1.4 Run `node plugins/lifecycle/bin/test.mjs plugins/lifecycle/test/one-push.test.ts`, `pnpm format:check` and `pnpm lint`. Commit and push R1.1 to R1.3 before the runs of R1.5. From then on the grading rules are fixed. If a result looks wrong, report it to the lead with its transcript. Do not change a rule and do not repeat a run to get a better number.
-- [ ] R1.5 Make the numbers valid again. The old ones cannot be graded again, because the live check deletes the files of every passed attempt. So run both texts again, one time each, with 3 trials, after the last change to `lead.md`, `babysitter.md` and `ejectMessage` in this round:
+- [x] R1.4 Run `node plugins/lifecycle/bin/test.mjs plugins/lifecycle/test/one-push.test.ts`, `pnpm format:check` and `pnpm lint`. Commit and push R1.1 to R1.3 before the runs of R1.5. From then on the grading rules are fixed. If a result looks wrong, report it to the lead with its transcript. Do not change a rule and do not repeat a run to get a better number.
+- [x] R1.5 Make the numbers valid again. The old ones cannot be graded again, because the live check deletes the files of every passed attempt. So run both texts again, one time each, with 3 trials, after the last change to `lead.md`, `babysitter.md` and `ejectMessage` in this round:
   - New: `node plugins/lifecycle/test/live/check-retries.live.mjs one-push`
   - Old: the same command with `--root` and the scratch folder's `old-texts` checkout (`origin/jk` at 48e375ea8).
   - Run `git -C <old-texts> status --short` first. It must print nothing.
   - Cost, estimated from the spike's sessions. New: 9 attempts when all pass, about 24,000 output, 280,000 cache write and 1.7 million cache read tokens. Old: up to 21 attempts, because a failed trial runs twice more, about 62,000 output, 480,000 cache write and 4.1 million cache read tokens. Both use the user's Claude subscription.
-- [ ] R1.6 In the pull request description, replace the table "Prompt evals" with the new results, also where they are worse. Keep the trials and the attempts. Say that the earlier numbers came from a grader that judged words and are withdrawn, that the new one grades the first push, and that the workers in `LATE` and `TWO` now run too. Keep the sentence about `TWO` true: say whether it shows a gain.
+- [x] R1.6 In the pull request description, replace the table "Prompt evals" with the new results, also where they are worse. Keep the trials and the attempts. Say that the earlier numbers came from a grader that judged words and are withdrawn, that the new one grades the first push, and that the workers in `LATE` and `TWO` now run too. Keep the sentence about `TWO` true: say whether it shows a gain.
 
 Refuted: none.
 
