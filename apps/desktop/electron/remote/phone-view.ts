@@ -35,6 +35,7 @@ import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import {
   handlePhoneStart,
   newThreadOptionsMessage,
+  recordSentOptions,
   threadModelOptionsMessage,
   type PhoneStartHost,
   handlePhoneCreateProject,
@@ -380,10 +381,11 @@ export class PhoneView {
             this.uploads.takeForStart(command, project, ids),
           dropAttachments: (command) => this.uploads.drop(command),
           showsOptions: (this.host.phoneVersion ?? 0) >= NEW_THREAD_OPTIONS_SINCE_VERSION,
-          sendOptions: (project) => {
-            const options = newThreadOptionsMessage({ project }, this.host.snapshot());
-            if (options) this.host.send(options);
-          },
+          sendOptions: (project) =>
+            this.answerModelOptions(
+              () => newThreadOptionsMessage({ project }, this.host.snapshot()),
+              () => project,
+            ),
         });
         if (result instanceof Promise) {
           result
@@ -447,7 +449,7 @@ export class PhoneView {
     if (!known) return;
     const workspaceId = workspaceOf();
     if (!workspaceId || this.host.snapshot().runtimeByWorkspace[workspaceId]) {
-      this.host.send(known);
+      this.deliver(known);
       return;
     }
     this.answer(
@@ -462,12 +464,17 @@ export class PhoneView {
     if (result instanceof Promise) {
       result
         .then((answer) => {
-          if (answer && !this.disposed) this.host.send(answer);
+          if (answer && !this.disposed) this.deliver(answer);
         })
         .catch((error: unknown) => console.error("[phone] project answer failed", error));
     } else if (result) {
-      this.host.send(result);
+      this.deliver(result);
     }
+  }
+
+  private deliver(message: Message): void {
+    this.host.send(message);
+    recordSentOptions(message);
   }
 
   dispose(): void {

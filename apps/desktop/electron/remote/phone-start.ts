@@ -49,6 +49,13 @@ type PhoneModel = NonNullable<ReturnType<typeof expectPhoneStartThread>["model"]
 
 // What each project's last sent list showed. The phone's form outlives a connection, so this does too.
 const sentOptions = new Map<string, ReturnType<typeof optionsOf>>();
+// A built list counts only once it is sent: one built before its models loaded never leaves.
+const builtOptions = new WeakMap<Message, [string, ReturnType<typeof optionsOf>]>();
+
+export function recordSentOptions(message: Message): void {
+  const list = builtOptions.get(message);
+  if (list) sentOptions.set(...list);
+}
 
 function optionsOf(runtime: Parameters<typeof newThreadDefaults>[0]) {
   const saved = newThreadDefaults(runtime);
@@ -81,7 +88,6 @@ export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): M
   if (!folder) return undefined;
   const runtime = getEffectiveModelRuntime(state, folder);
   const options = optionsOf(runtime);
-  sentOptions.set(project, options);
   const { defaults } = options;
   const models = options.models.map((model) => ({
     provider: model.providerId,
@@ -101,7 +107,9 @@ export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): M
     },
   });
   while (messageBytes(message()) > MAX_PLAINTEXT_BYTES && models.length > 0) models.pop();
-  return message();
+  const built = message();
+  builtOptions.set(built, [project, options]);
+  return built;
 }
 
 /** A thread's model options as the desktop composer picker lists them. */

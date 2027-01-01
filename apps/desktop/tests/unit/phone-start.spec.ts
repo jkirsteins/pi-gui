@@ -19,6 +19,7 @@ import {
   MODEL_LABEL_MAX_CHARS,
   handlePhoneStart,
   newThreadOptionsMessage,
+  recordSentOptions,
   type PhoneStartHost,
 } from "../../electron/remote/phone-start";
 import { cutChars } from "../../electron/remote/phone-questions";
@@ -117,6 +118,12 @@ const start = (id: string, extra: Record<string, unknown>) => ({
   text: "Hi",
   ...extra,
 });
+
+function send(project: string, state: DesktopAppState) {
+  const options = newThreadOptionsMessage({ project }, state);
+  if (options) recordSentOptions(options);
+  return options;
+}
 
 async function answer(raw: unknown, host: PhoneStartHost) {
   return await handlePhoneStart(raw, host);
@@ -566,7 +573,7 @@ test("a phone start bills to the type its label shows", async () => {
   const billedState = { ...state, runtimeByWorkspace: { P1: billed } };
   host.host.snapshot = () => billedState;
 
-  const labels = newThreadOptionsMessage({ project: "P1" }, billedState);
+  const labels = send("P1", billedState);
   if (labels?.type !== "new_thread_options") throw new Error("no options");
   expect(labels.content.models?.map((entry) => [entry.provider, entry.label])).toEqual([
     ["anthropic", "Anthropic - B - API key"],
@@ -595,7 +602,7 @@ test("a phone start is refused when its billing changed after the list was sent"
   const sent: (Message | undefined)[] = [];
   const { host, starts } = fakeStart();
   host.snapshot = () => state;
-  host.sendOptions = (project) => sent.push(newThreadOptionsMessage({ project }, state));
+  host.sendOptions = (project) => sent.push(send(project, state));
   const go = (id: string, extra: Record<string, unknown> = {}) =>
     answer(start(R(id), { project: "P2", ...extra }), host);
   const pick = { model: { provider: "anthropic", model: "claude-b" } };
@@ -646,7 +653,7 @@ test("a default without a saved billing type is refused when the one its label s
       ...host,
       showsOptions,
       snapshot: () => state,
-      sendOptions: (project) => void newThreadOptionsMessage({ project }, state),
+      sendOptions: (project) => void send(project, state),
     });
   const expectRefused = async (id: string) =>
     expect(await go(id)).toMatchObject({
@@ -661,4 +668,68 @@ test("a default without a saved billing type is refused when the one its label s
   await expectRefused("plan-added");
   expect(await go("shown-again")).toMatchObject({ content: { ok: true } });
   expect(starts.map((input) => input.billing)).toEqual(["api", "api", "plan"]);
+});
+
+/** A phone view on a project with no loaded runtime, whose model load the test finishes. */
+function viewOfUnloaded(project: string) {
+  const base = stateOf();
+  const unloaded = {
+    ...base,
+    workspaces: [workspace(project)],
+    workspaceOrder: [project],
+    runtimeByWorkspace: {},
+  };
+  const loaded = { ...unloaded, runtimeByWorkspace: { [project]: base.runtimeByWorkspace.P1! } };
+  const fake = fakeHost(unloaded);
+  let finish!: (error?: Error) => void;
+  const load = new Promise<void>((resolve, reject) => {
+    finish = (error) => {
+      if (error) return reject(error);
+      fake.replaceState(loaded);
+      resolve();
+    };
+  });
+  const view = new PhoneView({ ...fake.host, phoneVersion: 18, loadModels: () => load });
+  const of = <T extends Message["type"]>(type: T) =>
+    fake.sent.flatMap(({ message }) =>
+      message.type === type ? [(message as Extract<Message, { type: T }>).content] : [],
+    );
+  const go = async (id: string) => {
+    view.receive({
+      type: "start_thread",
+      content: start(R(id), { project, environment: "local" }) as never,
+    });
+    await expect.poll(() => of("command_result").some((result) => result.id === R(id))).toBe(true);
+    return of("command_result").find((result) => result.id === R(id))!;
+  };
+  return { view, go, finish, lists: () => of("new_thread_options") };
+}
+
+test("a refused start of a project that is not loaded sends the loaded list", async () => {
+  const { view, go, finish, lists } = viewOfUnloaded("P4");
+  expect(await go("unloaded")).toMatchObject({ ok: false });
+  // Nothing reached the phone yet, so there is still no list to check a start against.
+  expect(await go("while-loading")).toMatchObject({ ok: false });
+  expect(lists()).toEqual([]);
+  finish();
+  await expect.poll(() => lists().length).toBe(2);
+  expect(lists()[0]?.default_model).toEqual({ provider: "anthropic", model: "claude-x" });
+  expect(await go("loaded")).toMatchObject({ ok: true });
+  view.dispose();
+});
+
+test("a list that never left is not what the phone was shown", async () => {
+  const gone = viewOfUnloaded("P5");
+  expect(await gone.go("gone")).toMatchObject({ ok: false });
+  gone.view.dispose();
+  gone.finish();
+  const next = viewOfUnloaded("P5");
+  expect(await next.go("next")).toMatchObject({ ok: false });
+  expect(gone.lists()).toEqual([]);
+  // A failed load sends the empty list, and that one counts.
+  next.finish(new Error("broken package"));
+  await expect.poll(() => next.lists().length).toBe(1);
+  expect(next.lists()[0]?.models).toBeUndefined();
+  expect(await next.go("after-failure")).toMatchObject({ ok: true });
+  next.view.dispose();
 });
