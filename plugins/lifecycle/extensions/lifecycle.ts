@@ -875,7 +875,7 @@ function lifecycle(
     const run = runs;
     const refresh = ++refreshes;
     const current = () => refresh === refreshes;
-    const { name, ready, open, number, url, base } = await refreshMergeReady(
+    const { name, ready, conflictPending, open, number, url, base } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
@@ -908,7 +908,7 @@ function lifecycle(
           { archive: false, origin: "lead", by: "lead" },
         );
       }
-    } else if (ready && ctx.hasUI && !mergeCard) {
+    } else if ((ready || conflictPending) && ctx.hasUI && !mergeCard) {
       offerMerge(
         ctx,
         number,
@@ -919,6 +919,7 @@ function lifecycle(
           (latest ?? state).checksWaived?.stage,
           declined,
           latest?.mergeLeaves,
+          conflictPending,
         ),
         { url, base },
       );
