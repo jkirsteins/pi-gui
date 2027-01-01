@@ -12,7 +12,7 @@
 
 ## 2. Proof
 
-- [ ] 2.1 Run both scenario checks, all of `sidebar-stage-badge.spec.ts`, `stage-title.spec.ts`, `phone-projection.spec.ts` and `thread-list-parity.spec.ts`, `pnpm check:rust` and `pnpm check`.
+- [x] 2.1 Run both scenario checks, all of `sidebar-stage-badge.spec.ts`, `stage-title.spec.ts`, `phone-projection.spec.ts` and `thread-list-parity.spec.ts`, `pnpm check:rust` and `pnpm check`.
 - [ ] 2.2 Put a screenshot of the sidebar with a running and an ended epic in the pull request.
 
 ## Scenario checks
