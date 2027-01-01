@@ -73,7 +73,7 @@ async function makeHost(options: {
       retired.push(ref);
     },
     ownsTaskFolders: () => false,
-    runClosingTurn: async () => undefined,
+    closeTask: async () => undefined,
     beginClosingTurn: () => false,
     buildCreateSessionOptions: async () => ({}),
     seedSession: () => undefined,

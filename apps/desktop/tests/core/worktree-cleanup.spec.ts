@@ -397,6 +397,54 @@ test("archiving a task gives its thread one turn to clean up while its folders s
   }
 });
 
+test("a closed task leaves a report: a note in its thread and a saved record", async () => {
+  test.setTimeout(150_000);
+  const rig = await setup({
+    reply: (request) =>
+      request.messages.some((message) => message.content.includes(CLOSING))
+        ? { text: "Stopped the dev server." }
+        : { text: "ok" },
+  });
+  try {
+    const { ref, state } = await startThread(rig, "worktree", "Say something");
+    await waitForReply(rig, ref);
+    const worktree = workspaceOf(state, ref);
+    const sessionFile = await findFile(rig.agentDir, ref.sessionId);
+
+    await archive(rig, ref);
+
+    await expect.poll(() => pathExists(worktree.path)).toBe(false);
+    const { reports } = JSON.parse(
+      await readFile(join(rig.userDataDir, "task-reports.json"), "utf8"),
+    ) as { reports: Record<string, unknown>[] };
+    expect(reports).toHaveLength(1);
+    const report = reports[0]!;
+    expect(report).toMatchObject({
+      workspaceId: ref.workspaceId,
+      sessionId: ref.sessionId,
+      project: rig.project.split("/").at(-1),
+      threads: 1,
+      cleanup: "Stopped the dev server.",
+    });
+    // This project does not use the task lifecycle, so the thread has no stages.
+    expect(report.stages).toEqual([]);
+    expect(Date.parse(String(report.closedAt))).toBeGreaterThan(
+      Date.parse(String(report.startedAt)),
+    );
+    // The folders of a new task keep a running total on this file system.
+    if (process.platform === "darwin") expect(report.bytes as number).toBeGreaterThan(0);
+    const saved = await readFile(sessionFile!, "utf8");
+    expect(saved).toContain("Task closed after");
+    expect(saved).toContain("- Disk space freed: ");
+    // The note comes after the thread's own cleanup answer.
+    expect(saved.indexOf("Task closed after")).toBeGreaterThan(
+      saved.indexOf("Stopped the dev server."),
+    );
+  } finally {
+    await rig.close();
+  }
+});
+
 test("a closing turn that does not end is stopped and the task is archived anyway", async () => {
   test.setTimeout(150_000);
   const rig = await setup({

@@ -250,7 +250,7 @@ test("a child that starts a turn before the write is refused", async () => {
     clearPendingAutoTitle: () => undefined,
     unpinSession: () => undefined,
     refreshState: async () => ({}),
-    runClosingTurn: async () => undefined,
+    closeTask: async () => undefined,
   } as unknown as Parameters<typeof createWorkspaceOwner>[0]);
   const f = await archiveOne({
     archiveIdleSession: async (ref) => {
@@ -288,7 +288,7 @@ test("an idle workflow child is archived with its leads and their workers", asyn
     refreshState: async () => ({}),
     retireOwnedWorktree: (ref: SessionRef) => void retired.push(ref.sessionId),
     ownsTaskFolders: () => false,
-    runClosingTurn: async () => undefined,
+    closeTask: async () => undefined,
     beginClosingTurn: () => false,
     deleteScheduledTasksOfThreads: async (refs: readonly SessionRef[]) => {
       deleted.push(...refs.map((ref) => ref.sessionId));
@@ -341,7 +341,7 @@ for (const [name, busy, title] of [
       refreshState: async () => ({}),
       retireOwnedWorktree: () => undefined,
       ownsTaskFolders: () => false,
-      runClosingTurn: async () => undefined,
+      closeTask: async () => undefined,
       beginClosingTurn: () => false,
       deleteScheduledTasksOfThreads: async () => undefined,
     } as unknown as Parameters<typeof createWorkspaceOwner>[0]);
