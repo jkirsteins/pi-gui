@@ -270,15 +270,13 @@ The implementer's instructions SHALL tell it to make review fixes by the designe
 
 ### Requirement: The designer writes a minimum contract in simplified technical English
 
-The designer's instructions SHALL tell it to write the minimum viable contract: the fewest requirements and scenarios that cover the change, and one test per behaviour. They SHALL tell it to write everything it produces in simplified technical English. This covers the proposal, the design, the tasks, and the specs and their scenarios.
+The designer's instructions SHALL tell it to add no scenario for behaviour that is already covered or for a guard nobody asked for, and to give each behaviour one test. They SHALL tell it to write everything it produces in simplified technical English. This covers the proposal, the design, the tasks, and the specs and their scenarios.
 
 #### Scenario: The writing rules in the designer's instructions
 
-- **WHEN** `plugins/lifecycle/prompts/designer.md` is read
-- **THEN** one line says to write the minimum viable contract with the fewest requirements and scenarios, one scenario per behaviour and not one per sentence of a prompt
-- **AND** the same line says to merge scenarios that check the same behaviour, to add no scenario for behaviour that is already covered or for a guard nobody asked for, and to give each behaviour one test, not a unit test plus a thread-level test of the same rule
-- **AND** another line says to write everything in simplified technical English, names the proposal, the design, the tasks, the specs and the scenarios, and asks for short sentences, common words, one idea per sentence and the active voice
-- **AND** that line says never to use em dashes and to use only characters you can type on a standard keyboard, and the file contains no em dash character
+- **WHEN** a designer gets its instructions
+- **THEN** they limit it to scenarios and tests that the change needs
+- **AND** they ask for simplified technical English in everything it writes
 
 ### Requirement: The designer cuts scope to the MVP and reports every cut
 
@@ -385,12 +383,17 @@ The system SHALL add the helper instructions (`plugins/lifecycle/prompts/helper.
 
 ### Requirement: The shared rules point to helper threads
 
-The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say that a helper thread edits nothing in the worktree. They SHALL tell threads to start a helper thread with `create_child_thread` and a prompt without a `Role:` header for research or a second opinion, and never to run other agent CLIs such as `codex` or `claude` through bash.
+The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say that a helper thread edits nothing in the worktree. They SHALL tell threads to start a helper thread with `create_child_thread` and a prompt without a `Role:` header for research, a second opinion or a prototype, and never to run other agent CLIs such as `codex` or `claude` through bash. They SHALL name a prototype as the one exception to the rule that nothing is built outside an approved change.
 
 #### Scenario: The helper rule in the shared rules
 
 - **WHEN** `plugins/lifecycle/prompts/always.md` is read
 - **THEN** it contains "A helper thread edits nothing in this worktree.", "helper thread", "create_child_thread", "`Role:`", "`codex`", "`claude`" and "through bash"
+
+#### Scenario: The prototype exception in the shared rules
+
+- **WHEN** a thread reads the shared rules about work outside an approved change
+- **THEN** they allow only a prototype, on its own branch and never merged
 
 ### Requirement: Review uses one set of blocking rules
 
@@ -457,28 +460,63 @@ When the task state holds an `understanding`, the system prompt of a designer th
 
 ### Requirement: The lead's prompts describe the understanding summary
 
-The lead's instructions SHALL tell the lead to pass a sectioned understanding summary as `understanding` when leaving discuss, and what to do after a no on the confirm card. The summary SHALL state the need, and compare the named solution with the cheapest different one. The instructions SHALL say the designer gets the confirmed summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
+The lead's instructions SHALL tell the lead to pass an understanding summary as `understanding` when leaving discuss, and what to do after a no on the card. The summary SHALL state the need, requirements that name no solution, the proposed solution, the alternatives, and what is left out and why, in that order. The instructions SHALL say the designer gets the summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
 
 #### Scenario: Lead and workflow lead prompts describe the summary and its card
 
 - **WHEN** the prompt files `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/workflow-lead.md` are read
-- **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "**Problem**", "**Requirements**", "**Simpler options considered**", "**MVP scope**", "Not changing:", "mermaid", "**Dropped or deferred**", "back when", "**Assumptions**", "**Backlog suggestions**", "**Validation**", "2 to 4", "no commands, file paths or scenario syntax", "not a second spec", "`understanding`", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
-- **AND** its Problem and Simpler options sections are these, word for word, with nothing added:
+- **THEN** the Discuss section of `lead.md` has this line, word for word:
 
 ```
+- The summary is concise, high level and user-facing: no file paths or commands. Keep each section to a few lines; the designer turns the summary into the proposal, so it is not a second spec. Put each title on its own line, with a blank line after it. Leave out Assumptions, Validation and Backlog suggestions when they have nothing. Use this shape (the Mermaid diagram shows the proposed solution, such as a user flow, a lifecycle or state change, or an architecture or data flow; leave it out when it does not help):
+```
+
+- **AND** the block in four backticks after that line is this, word for word, with nothing added:
+
+````
+**Here's my understanding of what you want:**
+
 **Problem**
+
 For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>
-```
 
-```
-**Simpler options considered**
+**Requirements**
+
+- <What must be true after the change, as an observable result: 2 to 5 bullets. Name no solution: each one must still hold if a different solution were picked.>
+
+**Proposed solution**
+
+<The smallest solution that meets the requirements: say what will be done, in one to three direct sentences in plain words. Add short bullets when they help. Anything beyond the smallest solution goes under "Left out and why".>
+
+<A Mermaid diagram in a ```mermaid block, only when it helps>
+
+**Alternatives considered**
+
 - <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">
-- <The solution the user named: its code, its setup and admin work, and who can use it>
-- <The cheapest different solution: the same three points>
-- <The chosen one, and why it wins against the problem, not against the features of the named solution>
-```
+- <Each other solution, also the one the user named if it lost: compare the code to write, the setup and admin work, and who can use it>. Pro: <its main pro>. Con: <its main con>. It lost because <why, judged against the problem and the requirements, not against the features of the named solution>.
+- <Only when there is no real alternative: say so, in place of the lines above>
 
-- **AND** the Discuss section of `lead.md` does not contain "Why:"
+**Left out and why**
+
+- <What is left out>: <why the problem is solved without it>. Back when <the trigger that would bring it back>.
+
+Not changing: <one sentence naming what stays as it is>.
+
+**Assumptions**
+
+- <A default you picked instead of asking: one line each>
+
+**Validation**
+
+- <2 to 4 high-level checks in plain words, with no commands, file paths or scenario syntax>
+
+**Backlog suggestions**
+
+- <A rare, impactful, non-obvious concern, at most 3, filed only if the user agrees>
+````
+
+- **AND** the Discuss section contains "`understanding`", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
+- **AND** `lead.md` does not contain "MVP scope", "Simpler options considered" or "Dropped or deferred"
 - **AND** the Design section of `lead.md` contains "word for word", and `workflow-lead.md` contains "Does this capture what you want?"
 
 ### Requirement: Threads that talk to the user offer out-of-scope findings on a card
@@ -530,15 +568,15 @@ The lead's instructions SHALL tell the lead to start a designer at `medium` by d
 
 ### Requirement: The prompts and checklists put scenario checks in tasks.md
 
-Rule 2 of the shared rules (`plugins/lifecycle/prompts/always.md`) SHALL say that specs carry no check commands, and that the change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section. The implementer and babysitter instructions and the design and amendment checklists SHALL name that section. No prompt or checklist SHALL mention `Verified by` lines.
+Rule 2 of the shared rules (`plugins/lifecycle/prompts/always.md`) SHALL say that specs carry no check commands, and that the change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section. The implementer and babysitter instructions and the design checklist SHALL name that section. The amendment checklist SHALL ask about the "Check:" line of each scenario. No prompt or checklist SHALL mention `Verified by` lines.
 
 #### Scenario: Rule 2, the role lines and the checklists name the mapping
 
-- **WHEN** `plugins/lifecycle/prompts/always.md` and every file under `plugins/lifecycle/prompts` and `plugins/lifecycle/src` are read
-- **THEN** rule 2 of `always.md` says that specs carry no check commands, and that `tasks.md` maps each scenario in a `## Scenario checks` section under a `###` capability heading and a `####` requirement heading, one line per scenario
-- **AND** `implementer.md` and `babysitter.md` each have a line that names the `## Scenario checks` section of the change's `tasks.md`
-- **AND** the prompt that `buildGatePrompt` builds for the design check names the `## Scenario checks` section of tasks.md, and the one it builds for the amendment check names each scenario's "Check:" line
-- **AND** no file under `plugins/lifecycle/prompts` or `plugins/lifecycle/src` contains the text "Verified by"
+- **WHEN** an agent gets the shared rules, the implementer or babysitter instructions, or the design checklist
+- **THEN** they point it to the `## Scenario checks` section of the change's `tasks.md` for the check of each scenario
+- **AND** the shared rules say that specs carry no check commands
+- **AND** the amendment checklist asks about the "Check:" line of each scenario
+- **AND** no prompt or checklist mentions `Verified by` lines
 
 ### Requirement: The lead keeps a merge approval until the pull request is merged
 
@@ -694,7 +732,7 @@ The instructions SHALL treat a backlog task, an epic's subtask and a brief from 
 
 ### Requirement: A side remark of the user gets no contract of its own
 
-The instructions SHALL tell the lead to do a side remark of the user the cheapest way, with one line under MVP scope and no requirement, scenario or check unless the user asks to protect it. They SHALL tell the designer to make such a remark a task, with no requirement, scenario or check.
+The instructions SHALL tell the lead to do a side remark of the user the cheapest way, with one line under Proposed solution and no requirement, scenario or check unless the user asks to protect it. They SHALL tell the designer to make such a remark a task, with no requirement, scenario or check.
 
 #### Scenario: The lead's and the designer's instructions hold the rule
 
@@ -702,7 +740,7 @@ The instructions SHALL tell the lead to do a side remark of the user the cheapes
 - **THEN** the Discuss section has this line, word for word:
 
 ```
-- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under MVP scope. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer's brief.
+- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under Proposed solution. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer's brief.
 ```
 
 - **AND** `designer.md` has this line, word for word:
@@ -713,14 +751,14 @@ The instructions SHALL tell the lead to do a side remark of the user the cheapes
 
 ### Requirement: The instructions know one kind of task
 
-The lifecycle's instructions SHALL describe one kind of task: its contract is an OpenSpec change whose scenarios are the acceptance criteria. No prompt file SHALL mention a Plan task, a Spec task, a plan file, a task kind or `switch_task_kind`. The babysitter SHALL re-run the scenarios' checks after a push. `backlog.md`, which every thread with a backlog gets, SHALL hold no lifecycle step. `passive.md` SHALL NOT exist.
+The lifecycle's instructions SHALL describe one kind of task: its contract is an OpenSpec change whose scenarios are the acceptance criteria. No prompt file SHALL mention a Plan task, a Spec task, a plan file, a task kind or `switch_task_kind`. `backlog.md`, which every thread with a backlog gets, SHALL hold no lifecycle step. `passive.md` SHALL NOT exist.
 
 #### Scenario: No prompt mentions Plan or a task kind
 
 - **WHEN** every file in `plugins/lifecycle/prompts/` is read
 - **THEN** no file contains "Plan task", "Spec task", "Spec and Plan", "plan file", "plan approval card", "Task kind", "Kind:", "its kind" or "switch_task_kind", and the folder has no `passive.md`
 - **AND** rule 1 of `always.md` contains "OpenSpec change", "`openspec/changes/<name>/`" and "acceptance criteria", and rule 4 still says "The designer edits only files under `openspec/`"
-- **AND** `babysitter.md` has a line that contains "re-run the scenarios'", `backlog.md` contains none of `set_stage`, `backlog_task` and "OpenSpec change", and `lead-backlog.md` has a line that contains "change name"
+- **AND** `backlog.md` contains none of `set_stage`, `backlog_task` and "OpenSpec change", and `lead-backlog.md` has a line that contains "change name"
 
 ### Requirement: The lead is told when to ask against Lead decides, and never to ask in its reply
 
@@ -775,3 +813,179 @@ The lead's instructions SHALL give a rule for an implementer's effort: `low` by 
 
 - **WHEN** the lead's instructions are read
 - **THEN** they no longer say "Choose the effort from the difficulty of the work"
+
+### Requirement: Roles do not repeat check runs
+
+The instructions SHALL NOT ask a role for a check run that proves nothing new. A change that touches only files under `openspec/` SHALL cause no run. The lead SHALL NOT ask a worker for scenario checks that a gate will run. The implementer SHALL run whole-repo suites once before it reports, and again only after a code change. The PR Babysitter SHALL run the scenario checks once after a code fix it pushes, and after no other push.
+
+#### Scenario: A spec-only change causes no check run
+
+- **WHEN** the rules that every role gets (`plugins/lifecycle/prompts/always.md`) are read
+- **THEN** the rule on verifying says to run the checks that the role's instructions name after implementing, and, whatever those instructions say, to run no tests and no scenario checks because of a change that touches only files under `openspec/`
+
+#### Scenario: The lead leaves the gate's checks to the gate
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** they say that the lead never, at any stage, asks a worker to run scenario checks that a gate will run
+- **AND** they do not say that every check runs once more after review fixes
+
+#### Scenario: The implementer runs whole-repo suites once
+
+- **WHEN** the implementer's instructions (`plugins/lifecycle/prompts/implementer.md`) are read
+- **THEN** the step after each scenario is to commit and push, with no run of the baseline checks
+- **AND** whole-repo suites run once, after the last scenario passes and before the report to the lead, and again only if the code changed since that run
+
+#### Scenario: The babysitter runs the scenario checks only after its code fix
+
+- **WHEN** the PR Babysitter's instructions (`plugins/lifecycle/prompts/babysitter.md`) are read
+- **THEN** they say to run the scenario checks once after a push that changes code, except the merge queue's update and an empty commit, and to run no checks after any other push
+
+### Requirement: A failing test outside the task's own work runs at most twice
+
+The instructions SHALL limit a failing test outside the task's own work to two runs in total on the same code, and a CI re-run by the babysitter or the merge queue counts as the second. A pass on the second run means flaky, a second failure means broken. A test that covers code the task changed SHALL be fixed in the task. Any other SHALL be reported to the lead and never fixed or skipped in the task's pull request, also when it fails in CI.
+
+#### Scenario: Two runs tell flaky from broken
+
+- **WHEN** the rules that every role gets are read
+- **THEN** one rule says to run such a test at most twice in total on the same code, that a pass on the second run means flaky, and that a second failure means broken
+- **AND** the same rule says to fix the test in this task when it covers code this task changed, and otherwise to report it to the lead as flaky or broken, to go on with the work, and never to skip it in this task's pull request
+
+#### Scenario: The babysitter re-runs a failed CI job once
+
+- **WHEN** the CI step of the PR Babysitter's instructions is read
+- **THEN** it says to re-run the failed jobs for a failed test outside the task's own work only when the CI run is at its first attempt and the babysitter has not reported that test on the same code, and otherwise to start no other run
+- **AND** it says that in the merge queue the babysitter does this only after the lead passes on the queue's message about the failure
+- **AND** the step still leaves a failing optional check alone while the task is in the merge queue
+
+#### Scenario: The lead has no unrelated broken test fixed in the task
+
+- **WHEN** the lead's instructions on a task that the merge queue ejects are read
+- **THEN** they say that a broken test that covers no code this task changed is an out-of-scope finding, and that the lead does not have it fixed in this task, also when the queue's message asks for a fix
+
+### Requirement: A flaky test gets a backlog task without a card
+
+In a project with a backlog, the lead's instructions SHALL make a reported flaky test the one exception to the out-of-scope card. The lead SHALL use the backlog task that exists for the test, or file one without asking the user. That task SHALL ask first for a separate change that skips the test, and then for the fix. The lead SHALL NOT start it.
+
+#### Scenario: The lead finds or files the task for a flaky test
+
+- **WHEN** the lead's backlog instructions (`plugins/lifecycle/prompts/lead-backlog.md`) are read
+- **THEN** the line after the one on out-of-scope findings says that a flaky test is the exception and gets no card, to search the backlog for a task for that test, and to file one without asking the user when there is none
+- **AND** the same line says that the task asks first for a separate change that skips the test with the test framework's standard skip or tag mechanism and a skip reason that names the task, then for the fix, and that the lead does not start it
+
+### Requirement: The designer writes specs as concise behavioural contracts
+
+The designer's instructions SHALL tell it to write specs as durable, concise behavioural contracts, not as descriptions of automated tests.
+
+#### Scenario: The writing rules in the designer's instructions
+
+- **WHEN** a designer gets its instructions
+- **THEN** they ask for one observable behaviour per requirement, one coherent case per scenario, and AND only to extend the line before it
+- **AND** they tell it to avoid arbitrary fixture values, exhaustive input permutations, internal call assertions and test commands, and to give exact limits only for real product or protocol constraints
+- **AND** they tell it to define shared constraints once, to keep important edge cases without their test mechanics, and to prefer the smallest unambiguous specification
+- **AND** they tell it to amend the underlying contract when it fixes a bug, not to append a regression test description
+
+### Requirement: The designer prefers cheap checks and states their cost
+
+Rule 2 of the shared rules SHALL show the cost line under each scenario check line. The designer instructions SHALL tell the designer to give every check a rough duration, to prefer one cheap check per behaviour, to let checks that share a slow setup share one run, and to mark a check expensive when it runs a device or appearance matrix, compares pixels or runs a full UI suite.
+
+#### Scenario: The rules and the designer's instructions cover check cost
+
+- **WHEN** `plugins/lifecycle/prompts/always.md` and `plugins/lifecycle/prompts/designer.md` are read
+- **THEN** rule 2 of `always.md` contains "then one line per scenario, exactly `- <scenario name>: \`<command>\``, and right under it a cost line indented two spaces, exactly `(about <number> s|min|h)`, with `, expensive: <why>` before the closing bracket when the check is expensive."
+- **AND** `designer.md` has the line "- Give every check a cost line with a rough duration, as rule 2 shows: `(about <number> s)`, or `min`, or `h`. Estimate it from the kind of check: a named unit test takes seconds, a run that launches an app or a simulator takes minutes. The design gate refuses a check without it."
+- **AND** it has the line "- Prefer one cheap check per behaviour: a unit test over an end-to-end run, and one representative case over a matrix. Checks that share a slow setup, for example a simulator or app launch, share one run: map their scenarios to the same command."
+- **AND** it has the line "- Mark a check expensive when it runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite: write `expensive: <why>` after the duration in its cost line. The project can list more expensive checks under `expensiveChecks` in `openspec/lifecycle.json`. The approval card lists every expensive check first, and confirming the design approves them."
+
+### Requirement: The lead can have a change tried before it joins the contract
+
+The lead's instructions (`plugins/lifecycle/prompts/lead.md`) SHALL have a section "Try first" that holds in every stage from discuss to monitor. The lead SHALL start a prototype when the user says they want to try a change first. It SHALL propose one when the change can only be judged by seeing or feeling it. It SHALL NOT start or propose one for a clear fix or a bug report.
+
+#### Scenario: A change of look gets a prototype offer
+
+- **WHEN** the user asks for a change they can only judge by seeing it, in discuss or after they tried a build in review
+- **THEN** the lead offers a prototype, starts it when the user accepts, and does not go back to design
+
+#### Scenario: A wish to try first starts a prototype at once
+
+- **WHEN** the user says in build that they want to try a change before deciding, and the implementer works on that part
+- **THEN** the lead starts a prototype without a question, tells the implementer, and does not go back to design
+
+#### Scenario: Clear fixes and bug reports get no prototype
+
+- **WHEN** the user asks for a clear fix, such as another default value, or reports a crash
+- **THEN** the lead neither offers nor starts a prototype
+
+#### Scenario: The prototype starts from the task's latest work
+
+- **WHEN** the lead starts a prototype
+- **THEN** its thread is titled `Prototype: <short name>`, and it starts from the task's latest pushed commit from build onwards, and from the base branch in discuss and while the task has no pushed commit
+
+### Requirement: The user decides what happens to a prototype
+
+Until the user decides, the lead SHALL NOT go back to design for the change or move the task to its next stage, and the pull request SHALL NOT be able to merge. A task in the merge queue SHALL go back to review first. The user SHALL choose to keep, change or drop the prototype. Only a kept change joins the contract. A prototype branch SHALL never be merged.
+
+#### Scenario: The user keeps the prototype
+
+- **WHEN** a prototype is reported in review and the user picks "Keep it"
+- **THEN** the lead goes back to design and gives the designer the change
+
+#### Scenario: The user wants the prototype changed
+
+- **WHEN** a prototype is reported in review and the user picks "Change it"
+- **THEN** the lead starts another prototype on the same branch and does not go back to design
+
+#### Scenario: The user drops the prototype
+
+- **WHEN** a prototype is reported in review and the user picks "Drop it"
+- **THEN** the lead does not go back to design and starts no other prototype
+
+#### Scenario: An undecided prototype holds the merge
+
+- **WHEN** the user wants to try a change first while the task waits in the merge queue, or a review ends with no findings while a prototype waits for the user's decision
+- **THEN** in the queue, the lead takes the task out before it starts the prototype and tells the implementer to turn the pull request back into a draft; after the review, it does not have the change archived or the pull request marked ready, and the task stays in review, also when the merge is the lead's to decide
+
+### Requirement: A prototype helper builds on its own branch
+
+The helper instructions (`plugins/lifecycle/prompts/helper.md`) SHALL have a section "Prototype" for a prompt that starts with `Prototype:`. It SHALL let the helper commit in a clone in the scratch folder and push only the prototype branch. It SHALL forbid a change to the task's worktree or branch, a pull request and a merge, and SHALL ask for no spec and no new tests.
+
+#### Scenario: A prototype leaves the task unchanged
+
+- **WHEN** a helper builds a prototype for a task in review
+- **THEN** the remote gains only the prototype branch, which starts at the task's latest commit; no spec or test is added; and the task's worktree, branches, approved spec and pull request stay as they were
+
+#### Scenario: The user learns how to try the prototype
+
+- **WHEN** the helper has built the prototype
+- **THEN** it reports how to get the build, where it differs from what was asked or that it does not, and the shortcuts it took or that there were none
+
+### Requirement: The lead sets a helper's model or effort only when the user asks
+
+The lead's instructions SHALL say that `create_child_thread` takes `model` and `effort` for a helper, and that the lead gives them only when the user asks for them and leaves them out in every other case. They SHALL name `create_child_thread` among the tools that take `lead_decisions`.
+
+#### Scenario: The lead's instructions cover helper settings
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** one line names `create_child_thread`, `model`, `effort` and a helper, and says to give them only when the user asks and to leave them out otherwise
+- **AND** the line about "You decide" names `create_child_thread` as a tool that takes `lead_decisions`
+
+### Requirement: The instructions make one-off work a task
+
+The agents' instructions SHALL treat one-off work as a task in `tasks.md`, never as a requirement or a scenario. They SHALL say how a change is marked as having no specs, and that every change to product behaviour still needs a scenario.
+
+#### Scenario: One-off work in the instructions
+
+- **WHEN** the agents of a task get their instructions
+- **THEN** all are told that one-off work is a task and not a scenario
+- **AND** the designer is told how to mark a change without specs and to give the reason
+- **AND** the implementer is told to do such tasks and report their results
+- **AND** the lead is told to tell the user about a change without specs and its reason, and the reviewer is told that such tasks are part of done
+
+### Requirement: The implementer makes its final pass with check_gate
+
+The implementer's instructions SHALL tell it to make its final pass over the scenario checks in the build stage with `check_gate` into `pr`, not by hand, once every scenario passes and is pushed.
+
+#### Scenario: The final pass goes through check_gate
+
+- **WHEN** `plugins/lifecycle/prompts/implementer.md` is read
+- **THEN** the line right after the one that starts with "- After each scenario passes:" says to make the final pass over the scenario checks in the build stage with `check_gate` and `stage: "pr"`, not by hand, when every scenario passes and is pushed, also when `tasks.md` asks for a final run of every check
+- **AND** the same line says that the gate into `pr` then skips every check that passed on the same code, and to fix, commit, push and call `check_gate` again when something fails

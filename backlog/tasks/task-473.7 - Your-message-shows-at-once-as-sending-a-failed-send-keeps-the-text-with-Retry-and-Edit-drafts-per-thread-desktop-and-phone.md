@@ -3,10 +3,10 @@ id: TASK-473.7
 title: >-
   Your message shows at once as sending; a failed send keeps the text with Retry
   and Edit; drafts per thread (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-30T07:13:10Z'
+updated_date: '2026-12-31T18:13:39Z'
 labels:
   - desktop
   - ux
@@ -28,11 +28,11 @@ Scope: on Enter the renderer adds an optimistic user row keyed by the client id,
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With the host's send held, the message shows in the transcript marked sending within 150 ms, on desktop and phone
-- [ ] #2 When the confirmed copy arrives it replaces the optimistic item with no duplicate
-- [ ] #3 A refused, failed or unconfirmed send leaves a Failed item with Retry and Edit and the text is not lost
-- [ ] #4 A sent, steered or queued message moves into the transcript at once, on desktop and phone; a queued one is marked as queued
-- [ ] #5 A failed send stays in the transcript with a red "Failed to send" caption and Retry, like iMessage, and its text is not lost
+- [x] #1 With the host's send held, the message shows in the transcript marked sending within 150 ms, on desktop and phone
+- [x] #2 When the confirmed copy arrives it replaces the optimistic item with no duplicate
+- [x] #3 A refused, failed or unconfirmed send leaves a Failed item with Retry and Edit and the text is not lost
+- [x] #4 A sent message moves into the transcript at once, on desktop and phone (queued messages: TASK-473.23)
+- [x] #5 A failed send stays in the transcript with a red "Failed to send" caption and Retry, like iMessage, and its text is not lost
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -53,4 +53,16 @@ Scope: on Enter the renderer adds an optimistic user row keyed by the client id,
 2026-12-30 OpenSpec change: optimistic-sent-messages. Confirmed understanding: a failed send stays in the transcript with Retry and Edit on both surfaces (text not put back into the composer), failed messages survive an app restart, queued messages show in the transcript with their actions instead of the separate list, and a message lost in a crash right after pi took it becomes a failed one. Dropped criterion "A draft typed in one thread does not show in another": it already works and is tested on both surfaces. Slash and shell commands keep today's behaviour.
 
 2026-12-30 workflow decision: split by message state. This task delivers the sending and failed rows (with Retry and Edit). Queued messages in the transcript moved to TASK-473.23; criterion #5's queued part is done there, and the queued list above the input box stays until then.
+
+2026-12-31 merged in PR #322 (merge commit 25f62b26e). Criterion #4 now names only sent messages: the queued part is criterion #4 of TASK-473.23, as the workflow lead decided on 2026-12-30.
+
+Known limits: a message in pi's queue is still lost when the app is killed. Text whose first save failed or took over 2 seconds is lost if the app is then killed before pi saves it. On the phone, a failed message keeps its text but not its attachments after an app restart. With a desktop app older than protocol 16, Retry after a lost connection can deliver twice.
+
+Tests: the desktop window and iPhone scenario checks last ran on 3043994c3. The merged commit 33c99ac28 adds one more update from jk, which changed no desktop or Rust core code; only the GitHub checks ran on it. The thread-pause test "pause and quit waits for the step" passed 1 of 5 runs on this branch and 0 of 4 on clean jk (see TASK-533), so an effect of this change is not fully ruled out.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #322: https://github.com/jkirsteins/pi-gui/pull/322
+<!-- SECTION:FINAL_SUMMARY:END -->

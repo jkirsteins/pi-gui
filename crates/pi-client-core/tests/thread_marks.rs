@@ -3,7 +3,7 @@
 use pi_client_core::thread_list::{preview_len, preview_overflows};
 use pi_client_core::thread_marks::{
     Activity, Facts, Mark, RowMark, Worker, folder_activity, has_top_row, is_finished_stage,
-    rolled_up_workers, thread_mark,
+    rolled_up_workers, shown_stage, thread_mark,
 };
 
 fn own(bits: u32) -> RowMark {
@@ -23,6 +23,7 @@ fn a_row_shows_the_first_mark_that_applies() {
     let order = [
         (Facts::QUESTION, Mark::Waiting),
         (Facts::PAUSE, Mark::UserPaused),
+        (Facts::STALLED, Mark::Stalled),
         (Facts::RUNNING, Mark::Running),
         (Facts::PAUSED_WAIT, Mark::Paused),
         (Facts::SLOT_WAIT, Mark::Slot),
@@ -89,6 +90,24 @@ fn the_finished_stages() {
 }
 
 #[test]
+fn a_row_shows_merged_before_queued_before_its_own_stage() {
+    assert_eq!(shown_stage("Ready", true, true, false), Some("Merged"));
+    assert_eq!(shown_stage("Ready", false, true, false), Some("Queued"));
+    assert_eq!(shown_stage("Ready", false, false, false), Some("Ready"));
+    assert_eq!(shown_stage("Closed", true, true, false), Some("Closed"));
+}
+
+#[test]
+fn a_workflow_row_shows_only_a_finished_stage() {
+    for stage in ["Done", "Merged", "Closed"] {
+        assert_eq!(shown_stage(stage, true, true, true), Some(stage));
+    }
+    for (merged, queued) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert_eq!(shown_stage("Discuss", merged, queued, true), None);
+    }
+}
+
+#[test]
 fn only_a_thread_of_its_own_has_a_top_row() {
     assert!(has_top_row(false, false));
     assert!(!has_top_row(true, false));
@@ -98,11 +117,17 @@ fn only_a_thread_of_its_own_has_a_top_row() {
 #[test]
 fn waiting_and_running_rows_count_as_active() {
     assert_eq!(
-        folder_activity([Mark::Waiting, Mark::Running, Mark::Failed, Mark::Running]),
+        folder_activity([
+            Mark::Waiting,
+            Mark::Running,
+            Mark::Failed,
+            Mark::Running,
+            Mark::Stalled
+        ]),
         Activity {
             waiting: true,
             running: true,
-            count: 3
+            count: 4
         }
     );
 }

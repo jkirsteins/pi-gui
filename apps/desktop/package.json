@@ -8,6 +8,7 @@
   "homepage": "https://github.com/minghinmatthewlam/pi-gui",
   "main": "out/main/main.js",
   "scripts": {
+    "eval:mcp-request": "pnpm --dir ../.. build:shared && node scripts/mcp-request-eval/run.mts",
     "build:deps": "node ../../scripts/build-client-core.mjs && pnpm --dir ../.. --filter @pi-gui/session-driver --filter @pi-gui/pi-sdk-driver --filter @pi-gui/extension-ui --filter @pi-gui/catalogs run build && pnpm run build:bundled-tools",
     "build:bundled-tools": "pnpm --dir bundled-tools install --ignore-workspace --frozen-lockfile",
     "build:notification-helper": "node scripts/build-notification-status-helper.mjs",
@@ -76,6 +77,7 @@
     "test:core:parallel": "pnpm build && cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/parallel-runs.spec.ts",
     "test:core:mcp-sign-in": "pnpm build && cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/mcp-sign-in.spec.ts",
     "test:core:thread-activity-line": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/thread-activity-line.spec.ts",
+    "test:core:silence-watch": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/silence-watch.spec.ts",
     "test:core:task-summary": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/task-summary.spec.ts",
     "test:core:task-pills": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/task-pills.spec.ts",
     "test:core:tree-branch-switch": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/tree-branch-switch.spec.ts",

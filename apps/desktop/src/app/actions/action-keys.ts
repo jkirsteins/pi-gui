@@ -65,6 +65,8 @@ export const workspaceCollapseKey = (workspaceId: string) => `workspace-collapse
 
 export const composerSendKey = (workspaceId: string, sessionId: string) =>
   `composer-send:${workspaceId}:${sessionId}`;
+export const composerEditFailedKey = (workspaceId: string, sessionId: string, messageId: string) =>
+  `composer-edit-failed:${workspaceId}:${sessionId}:${messageId}`;
 export const composerStopKey = (workspaceId: string, sessionId: string) =>
   `composer-stop:${workspaceId}:${sessionId}`;
 export const composerClearAnsweredDraftKey = (workspaceId: string, sessionId: string) =>
@@ -125,6 +127,7 @@ export const SETTINGS_THEME_MODE_KEY = "settings-theme-mode";
 export const SETTINGS_THEME_PRESET_KEY = "settings-theme-preset";
 export const SETTINGS_TRANSPARENCY_KEY = "settings-transparency";
 export const SETTINGS_QUICK_ANSWERS_KEY = "settings-quick-answers";
+export const MODEL_SETUP_KEY = "model-setup";
 export const leadDecisionDefaultKey = (workspaceId: string, type: string) =>
   `lead-decision-default:${workspaceId}:${type}`;
 export const threadLeadDecisionKey = (workspaceId: string, sessionId: string, type: string) =>

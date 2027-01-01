@@ -6,12 +6,14 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T07:13:18Z'
+updated_date: '2026-12-31T10:54:08Z'
 labels:
   - providers
   - billing
 dependencies:
   - TASK-470.4
   - TASK-470.9
+  - TASK-470.20
 parent_task_id: TASK-470
 priority: high
 type: task
@@ -32,3 +34,9 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #2 Thread history is unchanged
 - [ ] #3 A test covers a profile with claude-bridge threads and settings before and after migration
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Waits on TASK-470.20: the user decides which Claude plan sign-in stays before the bridge is removed (found by TASK-442.1, 2026-12-31).
+<!-- SECTION:NOTES:END -->

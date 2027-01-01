@@ -18,6 +18,8 @@ import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-p
 import {
   MODEL_LABEL_MAX_CHARS,
   handlePhoneStart,
+  newThreadOptionsMessage,
+  recordSentOptions,
   type PhoneStartHost,
 } from "../../electron/remote/phone-start";
 import { cutChars } from "../../electron/remote/phone-questions";
@@ -103,6 +105,7 @@ function fakeStart(reject?: Error) {
     },
     takeAttachments: async () => ({ attachments: [] }),
     dropAttachments: () => undefined,
+    sendOptions: () => undefined,
   };
   return { host, starts };
 }
@@ -115,6 +118,12 @@ const start = (id: string, extra: Record<string, unknown>) => ({
   text: "Hi",
   ...extra,
 });
+
+function send(project: string, state: DesktopAppState) {
+  const options = newThreadOptionsMessage({ project }, state);
+  if (options) recordSentOptions(options);
+  return options;
+}
 
 async function answer(raw: unknown, host: PhoneStartHost) {
   return await handlePhoneStart(raw, host);
@@ -141,6 +150,7 @@ test("a valid phone start builds the new thread input and answers with the threa
     attachments: [],
     provider: "anthropic",
     modelId: "claude-x",
+    billing: "api" as const,
     thinkingLevel: "high",
   };
   expect(starts).toEqual([
@@ -353,6 +363,7 @@ test("new thread options list the desktop picker's models and thinking levels", 
 
 test("a phone start with an image, a file, a model and a thinking level starts the thread with all of them", async () => {
   const rig = await phoneRig();
+  rig.view.receive({ type: "new_thread_options_request", content: { project: "P1" } });
   const note = Buffer.from("note one");
   await rig.upload("c1-0", "c1", "a.png", "image", PNG);
   await rig.upload("c1-1", "c1", "n.txt", "file", note);
@@ -397,6 +408,7 @@ test("a phone start with an image, a file, a model and a thinking level starts t
         ],
         provider: "anthropic",
         modelId: "claude-b",
+        billing: "api",
         thinkingLevel: "low",
         flags: {
           "some-flag": true,
@@ -495,6 +507,7 @@ test("a repeated start id starts one thread and every repeat gets its answer", a
       },
       takeAttachments: async () => ({ attachments: [] }),
       dropAttachments: () => undefined,
+      sendOptions: () => undefined,
     };
     return { host, starts, release };
   };
@@ -543,4 +556,184 @@ test("a repeated start id starts one thread and every repeat gets its answer", a
   });
   expect(legacyA.starts).toHaveLength(1);
   expect(legacyB.starts).toHaveLength(1);
+});
+
+test("a phone start bills to the type its label shows", async () => {
+  const state = stateOf([model("openai-codex", "gpt-x", "GPT X")]);
+  const runtime = state.runtimeByWorkspace.P1!;
+  const billed = {
+    ...runtime,
+    providers: [
+      { id: "anthropic", hasAuth: true, billing: { plan: true, api: true } },
+      { id: "openai-codex", hasAuth: true, billing: { plan: true, api: false } },
+    ],
+    settings: { ...runtime.settings, defaultBilling: "api" },
+  } as unknown as RuntimeSnapshot;
+  const host = fakeStart();
+  const billedState = { ...state, runtimeByWorkspace: { P1: billed } };
+  host.host.snapshot = () => billedState;
+
+  const labels = send("P1", billedState);
+  if (labels?.type !== "new_thread_options") throw new Error("no options");
+  expect(labels.content.models?.map((entry) => [entry.provider, entry.label])).toEqual([
+    ["anthropic", "Anthropic - B - API key"],
+    ["anthropic", "Anthropic - X - API key"],
+    ["openai-codex", "OpenAI - GPT X - Plan"],
+  ]);
+
+  await answer(start("none", {}), host.host);
+  await answer(start("other", { model: { provider: "anthropic", model: "claude-b" } }), host.host);
+  await answer(start("codex", { model: { provider: "openai-codex", model: "gpt-x" } }), host.host);
+  expect(host.starts.map((input) => input.billing)).toEqual(["api", "api", "plan"]);
+});
+
+test("a phone start is refused when its billing changed after the list was sent", async () => {
+  const base = stateOf();
+  const at = (plan: boolean, defaultModelId = "claude-x") => {
+    const runtime = base.runtimeByWorkspace.P1!;
+    const billed = {
+      ...runtime,
+      providers: [{ id: "anthropic", hasAuth: true, billing: { plan: true, api: !plan } }],
+      settings: { ...runtime.settings, defaultModelId, defaultBilling: "api" },
+    } as unknown as RuntimeSnapshot;
+    return { ...base, runtimeByWorkspace: { P2: billed } };
+  };
+  let state = at(false);
+  const sent: (Message | undefined)[] = [];
+  const { host, starts } = fakeStart();
+  host.snapshot = () => state;
+  host.sendOptions = (project) => sent.push(send(project, state));
+  const go = (id: string, extra: Record<string, unknown> = {}) =>
+    answer(start(R(id), { project: "P2", ...extra }), host);
+  const pick = { model: { provider: "anthropic", model: "claude-b" } };
+  const refused = (id: string) => ({
+    type: "command_result",
+    content: {
+      id: R(id),
+      ok: false,
+      error: "The model or its billing changed on the desktop. Check it and start again.",
+    },
+  });
+
+  // Nothing was sent for this project yet: a pick cannot be checked, a start without one can.
+  expect(await go("unasked", pick)).toEqual(refused("unasked"));
+  expect(sent).toHaveLength(1);
+  expect(await go("first", pick)).toMatchObject({ content: { ok: true } });
+
+  state = at(true);
+  expect(await go("picked", pick)).toEqual(refused("picked"));
+  expect(sent).toHaveLength(2);
+  expect(await go("picked", pick)).toEqual(refused("picked"));
+  expect(sent).toHaveLength(2);
+  expect(await go("again", pick)).toMatchObject({ content: { ok: true } });
+  expect(starts.map((input) => input.billing)).toEqual(["api", "plan"]);
+
+  state = at(true, "claude-b");
+  expect(await go("default")).toEqual(refused("default"));
+  expect(await go("default-again")).toMatchObject({ content: { ok: true } });
+  expect(starts.map((input) => input.billing)).toEqual(["api", "plan", "api"]);
+  expect(starts.at(-1)?.modelId).toBe("claude-b");
+});
+
+test("a default without a saved billing type is refused when the one its label showed changed", async () => {
+  const base = stateOf();
+  const at = (plan: boolean) => {
+    const runtime = base.runtimeByWorkspace.P1!;
+    const billed = {
+      ...runtime,
+      providers: [{ id: "anthropic", hasAuth: true, billing: { plan, api: true } }],
+      settings: { ...runtime.settings, defaultModelId: "claude-x" },
+    } as unknown as RuntimeSnapshot;
+    return { ...base, runtimeByWorkspace: { P3: billed } };
+  };
+  let state = at(false);
+  const { host, starts } = fakeStart();
+  const go = (id: string, showsOptions = true) =>
+    answer(start(R(id), { project: "P3", environment: "local" }), {
+      ...host,
+      showsOptions,
+      snapshot: () => state,
+      sendOptions: (project) => void send(project, state),
+    });
+  const expectRefused = async (id: string) =>
+    expect(await go(id)).toMatchObject({
+      content: { ok: false, error: expect.stringMatching(/billing changed on the desktop/) },
+    });
+
+  // A phone that never shows options has no label to keep to.
+  expect(await go("old-phone", false)).toMatchObject({ content: { ok: true } });
+  await expectRefused("nothing-sent");
+  expect(await go("shown")).toMatchObject({ content: { ok: true } });
+  state = at(true);
+  await expectRefused("plan-added");
+  expect(await go("shown-again")).toMatchObject({ content: { ok: true } });
+  expect(starts.map((input) => input.billing)).toEqual(["api", "api", "plan"]);
+});
+
+/** A phone view on a project with no loaded runtime, whose model load the test finishes. */
+function viewOfUnloaded(project: string) {
+  const base = stateOf();
+  const unloaded = {
+    ...base,
+    workspaces: [workspace(project)],
+    workspaceOrder: [project],
+    runtimeByWorkspace: {},
+  };
+  const loaded = { ...unloaded, runtimeByWorkspace: { [project]: base.runtimeByWorkspace.P1! } };
+  const fake = fakeHost(unloaded);
+  let finish!: (error?: Error) => void;
+  const load = new Promise<void>((resolve, reject) => {
+    finish = (error) => {
+      if (error) return reject(error);
+      fake.replaceState(loaded);
+      resolve();
+    };
+  });
+  const view = new PhoneView({ ...fake.host, phoneVersion: 18, loadModels: () => load });
+  const results = () =>
+    fake.sent.flatMap(({ message }) =>
+      message.type === "command_result" ? [message.content] : [],
+    );
+  const lists = () =>
+    fake.sent.flatMap(({ message }) =>
+      message.type === "new_thread_options" ? [message.content] : [],
+    );
+  const go = async (id: string) => {
+    view.receive({
+      type: "start_thread",
+      content: start(R(id), { project, environment: "local" }) as never,
+    });
+    await expect.poll(() => results().some((result) => result.id === R(id))).toBe(true);
+    return results().find((result) => result.id === R(id))!;
+  };
+  return { view, go, finish, lists };
+}
+
+test("a refused start of a project that is not loaded sends the loaded list", async () => {
+  const { view, go, finish, lists } = viewOfUnloaded("P4");
+  expect(await go("unloaded")).toMatchObject({ ok: false });
+  // Nothing reached the phone yet, so there is still no list to check a start against.
+  expect(await go("while-loading")).toMatchObject({ ok: false });
+  expect(lists()).toEqual([]);
+  finish();
+  await expect.poll(() => lists().length).toBe(2);
+  expect(lists()[0]?.default_model).toEqual({ provider: "anthropic", model: "claude-x" });
+  expect(await go("loaded")).toMatchObject({ ok: true });
+  view.dispose();
+});
+
+test("a list that never left is not what the phone was shown", async () => {
+  const gone = viewOfUnloaded("P5");
+  expect(await gone.go("gone")).toMatchObject({ ok: false });
+  gone.view.dispose();
+  gone.finish();
+  const next = viewOfUnloaded("P5");
+  expect(await next.go("next")).toMatchObject({ ok: false });
+  expect(gone.lists()).toEqual([]);
+  // A failed load sends the empty list, and that one counts.
+  next.finish(new Error("broken package"));
+  await expect.poll(() => next.lists().length).toBe(1);
+  expect(next.lists()[0]?.models).toBeUndefined();
+  expect(await next.go("after-failure")).toMatchObject({ ok: true });
+  next.view.dispose();
 });

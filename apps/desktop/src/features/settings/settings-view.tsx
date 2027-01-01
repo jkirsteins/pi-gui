@@ -53,6 +53,7 @@ interface SettingsViewProps {
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
   readonly worktreeTotals: DesktopAppState["worktreeTotals"];
+  readonly taskStorage: DesktopAppState["taskStorage"];
   readonly themeMode: "system" | "light" | "dark";
   readonly themePresetId: ThemePresetId;
   readonly enableTransparency: boolean;
@@ -102,6 +103,7 @@ export function SettingsView({
   modelSettingsScopeMode,
   integratedTerminalShell,
   worktreeTotals,
+  taskStorage,
   themeMode,
   themePresetId,
   enableTransparency,
@@ -191,6 +193,7 @@ export function SettingsView({
               modelSettingsScopeMode={modelSettingsScopeMode}
               integratedTerminalShell={integratedTerminalShell}
               worktreeTotals={worktreeTotals}
+              taskStorage={taskStorage}
               onSetModelSettingsScopeMode={onSetModelSettingsScopeMode}
               onSetIntegratedTerminalShell={onSetIntegratedTerminalShell}
               phoneAccess={phoneAccess}

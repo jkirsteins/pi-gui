@@ -300,7 +300,7 @@ test("a thread whose own reconnect fails after a sign-in shows the error, and ch
   cards.acceptWarning(sessionA, warning({ name: "srv", kind: "needs-auth" }), "start");
   let outcome: unknown = "pending";
   const hold = cards
-    .holdForUse(sessionA, "tool_search", { query: "srv echo" }, new AbortController().signal)
+    .holdForRequest(sessionA, "srv", new AbortController().signal)
     .then((answer) => {
       outcome = answer;
     });
@@ -322,7 +322,9 @@ test("a thread whose own reconnect fails after a sign-in shows the error, and ch
   state.replies.set("a", "ok");
   await cards.run(sessionA, "srv", "check-again");
   await hold;
-  expect(outcome).toEqual({});
+  expect(outcome).toEqual({
+    text: 'MCP server "srv" is connected now. Search for its tools again with tool_search.',
+  });
   expect(card().rows[0]!.state).toBe("connected");
 });
 
@@ -761,7 +763,7 @@ test("a wait starts once, follows its row and ends with its hold", async () => {
     "start",
   );
   const signal = new AbortController().signal;
-  const call = () => cards.holdForUse(sessionA, "tool_search", { query: "srv" }, signal);
+  const call = () => cards.holdForRequest(sessionA, "srv", signal);
   const both = Promise.all([call(), call()]);
   const current = () => waits.get("a") ?? [];
 
@@ -796,7 +798,7 @@ test("a wait starts once, follows its row and ends with its hold", async () => {
   ]);
   expect(waitStarts).toEqual([{ servers: ["srv"], listed: ["srv"] }]);
 
-  const down = cards.holdForUse(sessionA, "tool_search", { query: "down" }, signal);
+  const down = cards.holdForRequest(sessionA, "down", signal);
   expect(current()).toEqual([
     { id: expect.stringMatching(/^mcp-wait:/), server: "down", state: "failed", error: "refused" },
   ]);
@@ -805,7 +807,7 @@ test("a wait starts once, follows its row and ends with its hold", async () => {
   expect(current()).toEqual([]);
 
   const run = new AbortController();
-  const third = cards.holdForUse(sessionA, "tool_search", { query: "plain" }, run.signal);
+  const third = cards.holdForRequest(sessionA, "plain", run.signal);
   expect(current()).toEqual([
     { id: expect.stringMatching(/^mcp-wait:/), server: "plain", state: "failed" },
   ]);

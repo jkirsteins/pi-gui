@@ -4,10 +4,24 @@ import SwiftUI
 struct ThreadListView: View {
     @ObservedObject var core: CoreShell
     @Binding var composing: Bool
+    var detail: String?
     let showBacklog: () -> Void
 
     var body: some View {
         List {
+            if let detail {
+                Text(verbatim: detail)
+                    .font(Theme.Font.bannerDetail)
+                    .foregroundStyle(Theme.Palette.mutedStrong)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("banner-detail")
+                    .listRowInsets(
+                        EdgeInsets(
+                            top: 0, leading: Theme.Space.lg, bottom: Theme.Space.sm, trailing: Theme.Space.lg)
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
             MergeQueueSection(core: core)
             ForEach(core.view.projects, id: \.id) { project in
                 ProjectHeaderView(project: project, core: core) { composing = true }

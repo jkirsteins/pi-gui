@@ -25,6 +25,7 @@ fn summary() -> ThreadSummary {
         workflow_threads: Vec::new(),
         workflow_progress: None,
         merge_status: None,
+        disk_size: None,
         pause: None,
         pause_action: None,
     }
@@ -52,6 +53,34 @@ fn thread_summary_model_and_thinking_level_are_optional() {
     assert_eq!(json["thinking_level"], "high");
     let back: ThreadSummary = serde_json::from_value(json).unwrap();
     assert_eq!(back, full);
+}
+
+#[test]
+fn thread_summary_disk_size_is_optional_and_needs_no_new_version() {
+    let json = serde_json::to_value(summary()).unwrap();
+    assert!(json.get("disk_size").is_none());
+
+    // A desktop from before the field sends none, and the phone reads that as no size.
+    let old: ThreadSummary = serde_json::from_str(
+        r#"{"id":"t","project_id":"p","title":"T","status":"idle","needs_you":false}"#,
+    )
+    .unwrap();
+    assert_eq!(old.disk_size, None);
+
+    let heavy = ThreadSummary {
+        disk_size: Some("38 GB".into()),
+        ..summary()
+    };
+    let json = serde_json::to_value(&heavy).unwrap();
+    assert_eq!(json["disk_size"], "38 GB");
+    assert_eq!(
+        serde_json::from_value::<ThreadSummary>(json.clone()).unwrap(),
+        heavy
+    );
+
+    // A phone from before the field reads the same summary and skips what it does not know.
+    let before: OldSummary = serde_json::from_value(json).unwrap();
+    assert_eq!(before.id, "t");
 }
 
 #[derive(serde::Deserialize)]
@@ -191,6 +220,6 @@ fn the_pause_fields_and_actions_have_the_documented_json() {
         assert_eq!(serde_json::to_string(&message).unwrap(), json);
         assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), message);
     }
-    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 19 });
+    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 20 });
     assert_eq!(PAUSE_SINCE_VERSION, 19);
 }

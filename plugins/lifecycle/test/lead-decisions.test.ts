@@ -929,7 +929,11 @@ test("on Lead decides for merge an open pull request joins the merge queue befor
   try {
     asked.conflictingPending();
     await asked.settle();
-    assert.deepEqual(asked.selects, [], "Ask me: no card before the checks pass");
+    assert.deepEqual(
+      asked.selects.map((select) => select.title.split("\n")[0]),
+      ["PR #21 is ready. Merge it?"],
+      "Ask me: the card, since the conflict stops the checks",
+    );
     assert.deepEqual(joinsOf(asked), []);
   } finally {
     asked.restore();

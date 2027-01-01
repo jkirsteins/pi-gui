@@ -69,7 +69,7 @@ export function fakeHost(
     isArchiving: () => false,
     isPaused: () => false,
     isRunning: () => false,
-    archiveLead: async () => undefined,
+    archiveLead: async () => true,
     pendingDialogs: () => [],
     openDialogThreads: () => [],
     decidesPlanChanges: () => false,

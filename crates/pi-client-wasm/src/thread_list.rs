@@ -346,6 +346,13 @@ pub fn is_finished_stage(stage: &str) -> bool {
     thread_marks::is_finished_stage(stage)
 }
 
+/// The stage a thread's row shows, if any.
+#[wasm_bindgen(js_name = shownStage)]
+#[must_use]
+pub fn shown_stage(stage: &str, merged: bool, queued: bool, workflow: bool) -> Option<String> {
+    thread_marks::shown_stage(stage, merged, queued, workflow).map(str::to_owned)
+}
+
 /// The activity of rows with these marks, as `[waiting, running, count]`.
 #[wasm_bindgen(js_name = folderActivity)]
 #[must_use]

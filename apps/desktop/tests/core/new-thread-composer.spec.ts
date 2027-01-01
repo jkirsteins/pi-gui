@@ -9,6 +9,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   openNewThread,
+  skipModelSetup,
   pasteTinyPng,
   seedAgentDir,
 } from "../helpers/electron-app";
@@ -224,7 +225,7 @@ test("refreshing after a provider becomes available auto-enables that provider's
 
   try {
     const window = await harness.firstWindow();
-    await openNewThread(window);
+    await skipModelSetup(window);
 
     const composer = window.getByTestId("new-thread-composer");
     const notice = window.getByTestId("model-onboarding-notice");
@@ -283,7 +284,7 @@ test("settings do not show stale enabled-model pills when no providers are conne
 
   try {
     const window = await harness.firstWindow();
-    await openNewThread(window);
+    await skipModelSetup(window);
 
     await window.getByTestId("new-thread-composer").fill("check no provider settings");
     await expect(window.getByTestId("model-onboarding-notice")).toContainText(

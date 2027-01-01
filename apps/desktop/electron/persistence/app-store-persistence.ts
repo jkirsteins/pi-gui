@@ -26,6 +26,8 @@ import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types
 import { readJsonWithBackup } from "./atomic-file-write";
 import { toDecisionValues, type DecisionValues } from "../../contracts/lead-decisions";
 import { decodeAttachments } from "./attachment-store";
+import type { DefaultModelBillingRecords } from "../application/default-model-billing";
+import type { ModelSetup } from "../application/model-setup";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 
 export interface PersistedUiState {
@@ -37,6 +39,8 @@ export interface PersistedUiState {
   readonly activeView?: AppView;
   readonly composerDraft?: string;
   readonly composerDraftsBySession?: Record<string, string>;
+  /** The window's messages that pi has not taken, by session key. */
+  readonly unsentMessagesBySession?: Record<string, readonly SavedUnsentMessage[]>;
   readonly extensionCommandCompatibilityByWorkspace?: Record<
     string,
     readonly ExtensionCommandCompatibilityRecord[]
@@ -63,6 +67,8 @@ export interface PersistedUiState {
   readonly pinnedSessionOrder?: readonly string[];
   readonly workspaceOrder?: readonly string[];
   readonly modelSettingsScopeMode?: ModelSettingsScopeMode;
+  readonly defaultModelBilling?: DefaultModelBillingRecords;
+  readonly modelSetup?: ModelSetup;
   readonly appGlobalModelSettings?: ModelSettingsSnapshot;
   readonly sidebarCollapsed?: boolean;
   readonly threadGrouping?: ThreadGrouping;
@@ -76,6 +82,16 @@ export interface PersistedUiState {
   readonly themeMode?: ThemeMode;
   readonly themePresetId?: ThemePresetId;
   readonly orchestrationChildren?: readonly OrchestrationChildThread[];
+}
+
+export interface SavedUnsentMessage {
+  readonly id: string;
+  readonly text: string;
+  readonly attachmentIds: readonly string[];
+  readonly reason?: string;
+  /** pi has the message; the entry is there until its images are gone. */
+  readonly taken?: true;
+  readonly lost?: true;
 }
 
 export interface LegacyPersistedUiState extends PersistedUiState {
@@ -129,6 +145,8 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     activeView: toAppView(candidate.activeView),
     composerDraft: stringValue(candidate.composerDraft) ?? "",
     composerDraftsBySession: toStringRecord(candidate.composerDraftsBySession),
+    unsentMessagesBySession: candidate.unsentMessagesBySession as
+      Record<string, readonly SavedUnsentMessage[]> | undefined,
     extensionCommandCompatibilityByWorkspace: toPersistedCompatibilityByWorkspace(
       candidate.extensionCommandCompatibilityByWorkspace,
     ),
@@ -159,6 +177,8 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
         ? candidate.modelSettingsScopeMode
         : undefined,
     appGlobalModelSettings: toPersistedModelSettingsSnapshot(candidate.appGlobalModelSettings),
+    defaultModelBilling: candidate.defaultModelBilling as DefaultModelBillingRecords | undefined,
+    modelSetup: candidate.modelSetup as ModelSetup | undefined,
     sidebarCollapsed:
       typeof candidate.sidebarCollapsed === "boolean" ? candidate.sidebarCollapsed : undefined,
     threadGrouping: isThreadGrouping(candidate.threadGrouping)
@@ -180,6 +200,17 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     composerAttachmentsBySession: toObjectArrayRecord(candidate.composerAttachmentsBySession),
     transcripts: toObjectArrayRecord(candidate.transcripts),
   };
+}
+
+function isDefaultModelBilling(value: unknown): boolean {
+  const record = objectRecord(value);
+  return (
+    !!record &&
+    Object.keys(record).every((key) => ["provider", "modelId", "billing"].includes(key)) &&
+    typeof record.provider === "string" &&
+    typeof record.modelId === "string" &&
+    (record.billing === "plan" || record.billing === "api")
+  );
 }
 
 /** Layouts are per-task conveniences: one bad layout must not block the rest of saved UI state. */
@@ -225,6 +256,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "activeView",
       "composerDraft",
       "composerDraftsBySession",
+      "unsentMessagesBySession",
       "extensionCommandCompatibilityByWorkspace",
       "extensionFlagsByWorkspace",
       "extensionFlagsBySession",
@@ -243,6 +275,8 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "workspaceOrder",
       "modelSettingsScopeMode",
       "appGlobalModelSettings",
+      "defaultModelBilling",
+      "modelSetup",
       "sidebarCollapsed",
       "threadGrouping",
       "collapsedWorkspaceIds",
@@ -316,7 +350,34 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "phoneAccessEnabled",
   ])
     optional(root, key, boolean);
+  optional(root, "unsentMessagesBySession", (v) => {
+    const records = objectRecord(v);
+    return (
+      !!records &&
+      Object.values(records).every(
+        (entries) =>
+          Array.isArray(entries) &&
+          entries.every((entry) => {
+            const message = objectRecord(entry);
+            return (
+              !!message &&
+              string(message.id) &&
+              string(message.text) &&
+              strings(message.attachmentIds) &&
+              (message.reason === undefined || string(message.reason)) &&
+              (message.taken === undefined || message.taken === true) &&
+              (message.lost === undefined || message.lost === true)
+            );
+          }),
+      )
+    );
+  });
   optional(root, "remoteRelayUrl", string);
+  optional(root, "modelSetup", (v) => v === "open" || v === "done");
+  optional(root, "defaultModelBilling", (v) => {
+    const records = objectRecord(v);
+    return !!records && Object.values(records).every(isDefaultModelBilling);
+  });
   optional(root, "activeView", (v) => toAppView(v) !== undefined);
   optional(root, "threadGrouping", isThreadGrouping);
   optional(root, "themeMode", isThemeMode);

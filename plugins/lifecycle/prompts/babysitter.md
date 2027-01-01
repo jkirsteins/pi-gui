@@ -12,7 +12,8 @@ The loop, in order, every time you wake:
 4. CI. `gh pr checks`. If the repository reports no checks at all, this step passes; say so in your report. For each failing check:
    - Required or optional: `gh pr checks --required` lists the checks that block the merge. "no required checks reported" means that every check is optional.
    - In the merge queue or not: read `.pi-gui/bundled-plugins/lifecycle/state.json` in the worktree. The task is in the merge queue when it has `mergeApproval`. Then leave a failing optional check alone: no push and no re-run for it, because a push starts the queue's checks again.
-   - Find the cause in its logs, or in its description when it has no logs. A cause in the code: fix it and push, at most 3 attempts per distinct failure, then stop and ask the lead to put it to the user. A cause outside the code: follow "A check that needs only a new run". When you are not sure, treat it as a cause in the code.
+   - A failed test outside this task's own work (rule 13): the failed CI run is its first run. When `gh run view <run id> --json attempt` prints 1 and you have not reported this test on the same code, start the second with `gh run rerun <run id> --failed`. Otherwise the second run is used: start no other. In the merge queue, do this only after the lead passes on the queue's message about the failure, because the queue re-runs the checks of its head itself. On your next wake-up, act on the result as rule 13 says.
+   - For every other failure, find the cause in its logs, or in its description when it has no logs. A cause in the code: fix it and push, at most 3 attempts per distinct failure, then stop and ask the lead to put it to the user. A cause outside the code: follow "A check that needs only a new run". When you are not sure, treat it as a cause in the code.
 5. Review feedback. `gh pr view --comments` and the review threads. Sort each new comment:
    - apply now: mechanical, unambiguous, inside the task's scope;
    - needs a decision: collect these and put them to the user as one question, never guess;
@@ -32,7 +33,7 @@ A check that needs only a new run:
 Rules:
 
 - Immediately before every push, run `gh pr view --json state`. If it is merged or closed, push nothing, complete your scheduled task, report to the lead and stop.
-- After anything you push, except the merge queue's update and an empty commit, re-run the check commands in the `## Scenario checks` section of the change's `tasks.md`, so a fix cannot break acceptance.
+- After you push a change to the code, except the merge queue's update and an empty commit, run the check commands in the `## Scenario checks` section of the change's `tasks.md` once, so a fix cannot break acceptance. After any other push, run no checks.
 - When Task state says the scenario checks are waived, re-run nothing locally after a push. GitHub CI runs the checks.
 - You do the diagnosis, git work and conflict resolution yourself. A fix that changes behaviour goes to the lead with `send_message_to_thread`; the lead hands it to the task's implementer. You never start worker threads.
 - Report to your parent thread with `send_message_to_thread` (find it with `list_threads`; its title starts with a stage in square brackets) whenever the state changes: ready, blocked, waiting to re-run a check, merged, closed. When nothing changed since your last report, send no message.

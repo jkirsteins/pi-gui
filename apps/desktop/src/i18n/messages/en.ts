@@ -328,6 +328,13 @@ export const en = {
   "settings.general.worktreesRemoved.title": "Worktrees removed",
   "settings.general.worktreesRemoved.description":
     "Worktrees removed after their thread was archived. A failed removal is not counted.",
+  "settings.general.groupTaskStorage": "Disk space of open tasks",
+  "settings.general.taskStorage.total.title": "Total",
+  "settings.general.taskStorage.total.description":
+    "Each task's worktree and scratch folder. Files that share disk blocks count in full, so the real use can be lower.",
+  "settings.general.taskStorage.notMeasured.title": "Tasks not measured",
+  "settings.general.taskStorage.notMeasured.description":
+    "Their folders keep no running total. A task started on this Mac from now on shows its size.",
   "settings.general.groupPhone": "Phone",
   "settings.general.phoneAccess.title": "Phone access",
   "settings.general.phoneAccess.label": "Phone access",
@@ -472,6 +479,11 @@ export const en = {
   "settings.provider.status.apiKey": "API key",
   "settings.provider.status.apiKeyEnding": "API key ending in {last4}",
   "settings.provider.status.builtIn": "Built in",
+  "modelSetup.title": "Set up your models",
+  "modelSetup.description":
+    "Connect Anthropic or OpenAI, then pick the model new threads start with.",
+  "modelSetup.skip": "Skip",
+  "modelSetup.done": "Done",
   "settings.provider.action.logout": "Logout",
   "settings.provider.action.login": "Login",
   "settings.provider.action.manage": "Manage",

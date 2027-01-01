@@ -1642,7 +1642,7 @@ test("the simulator app continues a helper's run without an MCP server", async (
       if (firstUser(request) !== prompt) return { text: "Done." };
       return request.messages.some((message) => message.role === "tool")
         ? { text: "Answered without srv" }
-        : { tool: "tool_search", args: { query: "srv echo" } };
+        : { tool: "request_mcp_server", args: { server: "srv" } };
     },
   });
   let child: ReturnType<typeof spawn> | undefined;

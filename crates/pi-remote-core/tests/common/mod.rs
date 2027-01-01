@@ -550,6 +550,7 @@ pub fn thread(id: &str, project: &str, title: &str, status: ThreadStatus) -> Thr
         workflow_threads: Vec::new(),
         workflow_progress: None,
         merge_status: None,
+        disk_size: None,
         pause: None,
         pause_action: None,
     }

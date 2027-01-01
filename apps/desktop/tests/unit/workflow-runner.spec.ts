@@ -477,6 +477,7 @@ test("a skipped subtask stays skipped over later runs and its dependents start",
     },
     archiveLead: async (lead) => {
       archived.push(lead);
+      return true;
     },
   };
   const failed = {
@@ -639,6 +640,7 @@ test("a skip saved during a tick stops that tick from archiving the skipped lead
         await release.promise;
       }
       archived.push(lead.sessionId);
+      return true;
     },
   });
   const owner = createWorkflowOwner(fake.host);
@@ -673,7 +675,7 @@ test("the workflow thread is told once when no subtask is left to run", async ()
       ]),
     ],
     project,
-    { deliver, isRunning, archiveLead: async () => undefined },
+    { deliver, isRunning, archiveLead: async () => true },
   );
   const owner = createWorkflowOwner(first.host);
 

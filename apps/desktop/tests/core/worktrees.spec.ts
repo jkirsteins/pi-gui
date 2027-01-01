@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import {
+  acceptNextDialog,
   addWorkspaceViaIpc,
   assertExists,
   chooseThreadGrouping,
@@ -250,8 +251,9 @@ test("keeps orphaned worktree workspaces visible after removing the root workspa
   test.setTimeout(90_000);
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeGitWorkspace("worktree-orphan-visibility");
+  const otherPath = await makeWorkspace("worktree-orphan-other");
   const harness = await launchDesktop(userDataDir, {
-    initialWorkspaces: [workspacePath],
+    initialWorkspaces: [otherPath, workspacePath],
     testMode: "background",
   });
 
@@ -275,6 +277,30 @@ test("keeps orphaned worktree workspaces visible after removing the root workspa
         return state.workspaces.some((workspace) => workspace.id === createdWorkspace.id);
       })
       .toBe(true);
+
+    const otherWorkspace = await waitForWorkspaceByPath(window, otherPath);
+    const thread = (await getDesktopState(window)).workspaces.find(
+      (workspace) => workspace.id === createdWorkspace.id,
+    )?.sessions[0];
+    assertExists(thread, "the worktree has no thread");
+    const row = window
+      .locator(`.workspace-group[data-workspace-id="${createdWorkspace.id}"] .session-row`)
+      .filter({ hasText: thread.title });
+    await row.locator(".session-row__select").click();
+    await expect(window.locator(".chat-header__title")).toHaveText(thread.title);
+    await row.hover();
+    acceptNextDialog(window);
+    await row.getByLabel(`Archive ${thread.title}`).click();
+
+    await expect
+      .poll(async () => (await getDesktopState(window)).workspaces.map((entry) => entry.id), {
+        timeout: 30_000,
+      })
+      .toEqual([otherWorkspace.id]);
+    await expect(window.getByTestId("new-thread-logo")).toBeVisible();
+    await expect(window.getByTestId("new-thread-project-picker")).toContainText(
+      otherWorkspace.name,
+    );
   } finally {
     await harness.close();
   }

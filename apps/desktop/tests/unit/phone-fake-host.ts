@@ -1,3 +1,4 @@
+import type { TaskReport } from "../../contracts/task-report";
 import os from "node:os";
 import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -98,6 +99,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   const taskStates = new Map<string, { understanding?: string }>();
   const queues = new Map<string, readonly QueuedComposerMessage[]>();
   const sent: { at: number; message: Message }[] = [];
+  const taskReports: TaskReport[] = [];
   const submitted: { ref: SessionRef; text: string; deliverAs: string | undefined }[] = [];
   const modelChanges: {
     ref: SessionRef;
@@ -152,6 +154,8 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     send: (message) => sent.push({ at: now(), message }),
     uploads: { root: path.join(os.tmpdir(), "phone-fake-host-uploads"), measure: () => undefined },
     readProjectIcon: async () => undefined,
+    taskReports: () => taskReports,
+    loadModels: async () => undefined,
     backlog: {
       listRepositories: async () => backlog.repositories,
       getTasks: async (repositoryId) => answer(backlog.lists.get(repositoryId)),
@@ -231,6 +235,8 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   };
   return {
     host,
+    /** The reports of closed tasks the store holds. */
+    taskReports,
     backlog,
     /** The store queue of each thread, by `workspace:session`. */
     queues,
