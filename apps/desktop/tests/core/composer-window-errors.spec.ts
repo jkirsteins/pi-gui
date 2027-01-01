@@ -123,7 +123,8 @@ test("sending or selecting another thread clears a window error, and it does not
       hold: true,
       failWith: "forced send failure",
     });
-    await window.getByTestId("composer").fill("hello");
+    // A shell command gets no message row, so its error stays at the composer.
+    await window.getByTestId("composer").fill("!ls");
     await window.getByTestId("send").click();
     await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
     await expect(banner).toHaveCount(0);
@@ -137,6 +138,7 @@ test("sending or selecting another thread clears a window error, and it does not
     await clickSession(window, "Other");
     await expect(window.locator(".chat-header__title")).toHaveText("Other");
     await expect(banner).toHaveCount(0);
+    await expect(window.getByTestId("composer-action-errors")).toHaveCount(0);
 
     await clickSession(window, "Main");
     await expect(window.locator(".chat-header__title")).toHaveText("Main");

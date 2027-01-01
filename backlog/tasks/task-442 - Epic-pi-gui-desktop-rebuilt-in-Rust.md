@@ -4,6 +4,7 @@ title: 'Epic: pi-gui desktop rebuilt in Rust'
 status: To Do
 assignee: []
 created_date: '2026-12-17T16:32:38Z'
+updated_date: '2026-12-31T14:48:29Z'
 labels:
   - rust
   - architecture
@@ -38,3 +39,9 @@ Related tasks: TASK-360, TASK-281, TASK-187, TASK-147
 - [ ] #1 A feasibility report gives a go / no-go / partial recommendation and a migration path for rebuilding the pi-gui desktop in Rust
 - [ ] #2 Desktop pieces that the shared Rust core already provides are moved to Rust where the subtasks show it pays off
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Result of the feasibility study TASK-442.1, 2026-12-31 (doc-5): partial go. No single rewrite. TASK-563 first builds a shared TypeScript host; this epic then moves host pieces to Rust one at a time (order to consider: process supervision, storage of the catalog and threads, the runtime protocol). Proposed limit per piece: at least 200 MB less host memory after a day of real use, or a host stall of 500 ms or more removed. The window stays on Electron and pi stays the agent base for now. This is a recommendation; the user has not yet confirmed a change of this epic's scope.
+<!-- SECTION:NOTES:END -->

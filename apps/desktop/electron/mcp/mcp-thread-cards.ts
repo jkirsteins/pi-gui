@@ -12,9 +12,9 @@ import type {
   TimelineMcpCardRow,
   TranscriptMessage,
 } from "../../contracts/timeline-types";
-import type { McpAttentionHost, McpServerRequestAnswer, McpUseAnswer } from "@pi-gui/pi-sdk-driver";
+import type { McpAttentionHost, McpServerRequestAnswer } from "@pi-gui/pi-sdk-driver";
 import { mcpNamespace } from "./bundled-mcp-servers";
-import { callNamesServer, mcpAttentionHint, NO_MCP_ATTENTION_TEXT } from "./mcp-use";
+import { mcpAttentionHint, NO_MCP_ATTENTION_TEXT } from "./mcp-use";
 import type { McpSignInResult } from "./mcp-status-owner";
 import type { McpAttentionWarning } from "./mcp-attention-warning";
 import type { DesktopMcpWait } from "../../contracts/desktop-state";
@@ -78,10 +78,11 @@ interface RowRecord {
   actionError?: string;
 }
 
-/** A tool call of the agent that waits for the named servers to be reconnected or skipped. */
+/** A `request_mcp_server` call that waits for its server to be reconnected or skipped. */
 interface Hold {
-  readonly names: readonly string[];
-  readonly settle: (answer: McpUseAnswer) => void;
+  readonly name: string;
+  /** With the text for a server that is not available; without it once the server is connected. */
+  readonly settle: (unavailable?: string) => void;
 }
 
 interface CardRecord {
@@ -200,7 +201,7 @@ export class McpThreadCards {
   forget(key: string): void {
     const session = this.sessions.get(key);
     if (!session) return;
-    for (const hold of session.holds) hold.settle({});
+    for (const hold of session.holds) hold.settle();
     this.sessions.delete(key);
     this.host.waitsChanged(session.ref, []);
   }
@@ -218,48 +219,32 @@ export class McpThreadCards {
 
   private hold(
     session: McpSessionCards,
-    names: readonly string[],
+    name: string,
     signal: AbortSignal,
-  ): Promise<McpUseAnswer> {
-    return new Promise<McpUseAnswer>((resolve) => {
+  ): Promise<string | undefined> {
+    return new Promise((resolve) => {
       const onAbort = () => {
         session.holds = session.holds.filter((candidate) => candidate !== hold);
-        resolve({});
+        resolve(undefined);
         this.changed(session.ref);
       };
       const hold: Hold = {
-        names,
-        settle: (answer) => {
+        name,
+        settle: (unavailable) => {
           signal.removeEventListener("abort", onAbort);
-          resolve(answer);
+          resolve(unavailable);
         },
       };
       if (signal.aborted) {
-        resolve({});
+        resolve(undefined);
         return;
       }
       signal.addEventListener("abort", onAbort, { once: true });
-      const fresh = names.filter((name) => !session.waitIds.has(name));
+      const fresh = !session.waitIds.has(name);
       session.holds.push(hold);
       this.changed(session.ref);
-      const started = fresh.filter((name) => session.waitIds.has(name));
-      if (started.length > 0) this.host.waitStarted(session.ref, started);
+      if (fresh && session.waitIds.has(name)) this.host.waitStarted(session.ref, [name]);
     });
-  }
-
-  /** A tool call of the agent: waits when it names a server whose row is open. */
-  async holdForUse(
-    sessionRef: SessionRef,
-    toolName: string,
-    input: unknown,
-    signal: AbortSignal,
-  ): Promise<McpUseAnswer> {
-    const session = this.sessions.get(sessionKey(sessionRef));
-    if (!session) return {};
-    const names = this.openRows(session)
-      .filter((row) => callNamesServer(row.name, toolName, input))
-      .map((row) => row.name);
-    return names.length === 0 ? {} : this.hold(session, names, signal);
   }
 
   /** `request_mcp_server`: waits for the named server's row through the same hold. */
@@ -280,14 +265,14 @@ export class McpThreadCards {
     if (!session || !row) {
       // The folder's server list may not be read yet, so an unknown name gets the same answer.
       const first = skipped
-        ? skipText([skipped.name])
+        ? skipText(skipped.name)
         : `MCP server "${server}" does not need sign-in or a reconnect in this thread.`;
       return { text: `${first}\n\n${(await this.hint(sessionRef)) ?? NO_MCP_ATTENTION_TEXT}` };
     }
-    const answer = await this.hold(session, [row.name], signal);
+    const unavailable = await this.hold(session, row.name, signal);
     const text = signal.aborted
       ? "The run was stopped."
-      : (answer.block ??
+      : (unavailable ??
         `MCP server "${row.name}" is connected now. Search for its tools again with tool_search.`);
     return { text };
   }
@@ -316,21 +301,14 @@ export class McpThreadCards {
 
   /** Lets the calls that wait go on, or tells them the server is not available. */
   private settleHolds(session: McpSessionCards): void {
-    if (session.holds.length === 0) return;
-    const rowOf = (name: string) =>
-      session.cards.flatMap((card) => card.rows).find((row) => row.name === name);
     for (const hold of [...session.holds]) {
-      const unavailable: string[] = [];
-      let ready = true;
-      for (const name of hold.names) {
-        const row = rowOf(name);
-        if (!row) continue;
+      const { name } = hold;
+      const row = session.cards.flatMap((card) => card.rows).find((each) => each.name === name);
+      let unavailable: string | undefined;
+      if (row) {
         if (row.skipped || this.serverStatus(session.ref.workspaceId, name)?.state === "disabled") {
-          unavailable.push(name);
-        } else if (row.reconnected) {
-          continue;
-        } else {
-          ready = false;
+          unavailable = skipText(name);
+        } else if (!row.reconnected) {
           if (
             this.rowState(session.ref, row).state === "connected" &&
             !row.checking &&
@@ -338,11 +316,11 @@ export class McpThreadCards {
           ) {
             this.reconnectInBackground(session.ref, row);
           }
+          continue;
         }
       }
-      if (!ready) continue;
       session.holds = session.holds.filter((candidate) => candidate !== hold);
-      hold.settle(unavailable.length === 0 ? {} : { block: skipText(unavailable) });
+      hold.settle(unavailable);
     }
   }
 
@@ -359,7 +337,7 @@ export class McpThreadCards {
   /** One wait for each server that a call of the thread still waits for. */
   private waitsOf(session: McpSessionCards): DesktopMcpWait[] {
     const waits: DesktopMcpWait[] = [];
-    const held = new Set(session.holds.flatMap((hold) => hold.names));
+    const held = new Set(session.holds.map((hold) => hold.name));
     for (const name of held) {
       const wait = this.waitFor(session, name);
       if (wait) waits.push(wait);
@@ -694,7 +672,7 @@ export class McpThreadCards {
   private rowState(sessionRef: SessionRef, row: RowRecord): TimelineMcpCardRow {
     const holding = this.sessions
       .get(sessionKey(sessionRef))
-      ?.holds.some((hold) => hold.names.includes(row.name));
+      ?.holds.some((hold) => hold.name === row.name);
     const base = {
       name: row.name,
       kind: row.kind,
@@ -763,9 +741,6 @@ export class McpThreadCards {
   }
 }
 
-function skipText(names: readonly string[]): string {
-  const quoted = names.map((name) => `"${name}"`).join(", ");
-  return names.length === 1
-    ? `MCP server ${quoted} is not available in this thread: the user skipped it. Continue without it.`
-    : `MCP servers ${quoted} are not available in this thread: the user skipped them. Continue without them.`;
+function skipText(name: string): string {
+  return `MCP server "${name}" is not available in this thread: the user skipped it. Continue without it.`;
 }

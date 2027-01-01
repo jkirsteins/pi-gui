@@ -1,3 +1,4 @@
+import type { DesktopSubmitOptions } from "../../contracts/ipc";
 import type { BillingType } from "@pi-gui/session-driver/billing";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import type { ThreadProcess } from "../../contracts/new-thread";
@@ -59,10 +60,10 @@ import {
   refinePrompt,
   summarizeThreadActivity,
   SECURE_API_KEY_PROVIDER_IDS,
-  type McpUseRequest,
   type SharedMcpServer,
   type SharedMcpServerRequest,
   type SharedMcpServersLost,
+  savedMessageIds,
 } from "@pi-gui/pi-sdk-driver";
 import { createCatalogHostHandlers, type HostHandler } from "@pi-gui/pi-sdk-driver/process";
 import { builtinIdentities } from "../runtime/builtin-identities";
@@ -166,6 +167,16 @@ import type {
   LegacyPersistedUiState,
   PersistedUiState,
 } from "../persistence/app-store-persistence";
+import {
+  attachmentsToSave,
+  ATTACHMENTS_GONE_REASON,
+  CLOSED_BEFORE_SENT_REASON,
+  dropUnsent,
+  failedMessagesOf,
+  findUnsent,
+  markTaken,
+  toSavedUnsent,
+} from "../conversation/unsent-messages";
 import { AttachmentStore } from "../persistence/attachment-store";
 import { UiStatePersistence } from "../persistence/ui-state-persistence";
 import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
@@ -314,6 +325,15 @@ import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-ow
 import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { TASK_PROGRESS_EXEC_TIMEOUT_MS, TaskProgressOwner } from "../workflows/task-progress-owner";
+import { TaskStorageOwner } from "../platform/worktrees/task-storage-owner";
+import { readFolderTotal } from "../platform/worktrees/folder-totals";
+import { scratchDirOf } from "../../../../plugins/lifecycle/src/scratch";
+import { formatDiskSize, HEAVY_TASK_BYTES } from "../../contracts/disk-size";
+import {
+  EMPTY_TASK_STORAGE,
+  taskStorageView,
+  type TaskStorageView,
+} from "../../contracts/task-storage";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { runGh } from "../merge-queue/gh-runner";
@@ -493,6 +513,9 @@ function createTestHold(): TestHold {
   return { promise, release, waiting: 0 };
 }
 
+/** A send goes on after this wait: a disk that never answers must not stop it. */
+const SAVE_BEFORE_SEND_LIMIT_MS = 2_000;
+
 async function waitOnTestHold(hold: TestHold | undefined): Promise<void> {
   if (!hold) return;
   hold.waiting += 1;
@@ -602,7 +625,13 @@ export class DesktopAppStore {
   private workflowTimer: NodeJS.Timeout | undefined;
   private progressTimer: NodeJS.Timeout | undefined;
   private readonly taskProgress: TaskProgressOwner;
+  private readonly taskStorage: TaskStorageOwner;
+  private taskStorageList: TaskStorageView = EMPTY_TASK_STORAGE;
   private readonly attachmentStore: AttachmentStore;
+  /** The saves after pi took a message; the quit waits for them. */
+  private readonly savesBeforeQuit = new Set<Promise<void>>();
+  /** The threads whose composer attachments are in memory; the file is not read again. */
+  private readonly composerAttachmentsRead = new Set<string>();
   private readonly uiStatePersistence: UiStatePersistence;
   private readonly workspaceIcons: WorkspaceIconOwner;
   private readonly pullRequests: PullRequestOwner;
@@ -619,6 +648,9 @@ export class DesktopAppStore {
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
   /** Raised by every change to all workspaces' runtimes, so a first load in flight reloads. */
   private runtimeGeneration = 0;
+  /** Removals per workspace id, so a load that began before one fills nothing. */
+  private readonly runtimeRemovals = new Map<string, number>();
+  private readonly workspacesBeingRemoved = new Set<string>();
   private readonly extensionCommandCompatibilityByWorkspace = new Map<
     string,
     Map<string, ExtensionCommandCompatibilityRecord>
@@ -700,6 +732,22 @@ export class DesktopAppStore {
         this.emit();
       },
       warn: (message, error) => console.error(`[app-store] ${message}`, error),
+      heavy: (path) => {
+        const bytes = this.taskStorage.bytesFor(path);
+        return bytes !== undefined && bytes >= HEAVY_TASK_BYTES ? formatDiskSize(bytes) : undefined;
+      },
+    });
+    this.taskStorage = new TaskStorageOwner({
+      tasks: () =>
+        this.worktreeTracker
+          .live()
+          .filter((entry) => entry.totalsKept)
+          .map(({ path }) => {
+            const scratch = scratchDirOf(path);
+            return { path, folders: scratch ? [path, scratch] : [path] };
+          }),
+      read: (folder) => readFolderTotal(folder),
+      changed: () => this.updateTaskStorageList(),
     });
     this.providerApiKeys = options.providerApiKeys;
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
@@ -746,10 +794,6 @@ export class DesktopAppStore {
         ...runtime.hostHandlers,
         // A session's shared MCP server: the hub address main gives, or a refusal, after which
         // the session runs the server as its own command.
-        "mcpUse.wait": ([request], { signal }) => {
-          const { sessionRef, toolName, input } = request as McpUseRequest;
-          return this.mcpCards.holdForUse(sessionRef, toolName, input, signal);
-        },
         "mcpUse.hint": ([sessionRef]) => this.mcpCards.hint(sessionRef as SessionRef),
         "mcpUse.request": ([request], { signal }) => {
           const { sessionRef, server } = request as { sessionRef: SessionRef; server: string };
@@ -814,7 +858,11 @@ export class DesktopAppStore {
             // Read again on next use, with the interrupted note the new process saves first.
             this.transcriptsToReload.add(sessionKey(sessionRef));
             // A pausing or paused tree keeps its queue, saved, for Resume.
-            if (!this.threadPauses.isPaused(sessionRef)) this.moveQueuedMessagesToDraft(sessionRef);
+            if (!this.threadPauses.isPaused(sessionRef)) {
+              void this.beforeQuit(this.handBackQueue(sessionRef)).catch((error: unknown) =>
+                console.error("[app-store] handing back the queue failed", error),
+              );
+            }
             if (this.sessionFromState(sessionRef)?.status === "running") {
               this.interruptedRuns.add(sessionKey(sessionRef));
               this.markSessionInterrupted(sessionRef);
@@ -999,6 +1047,7 @@ export class DesktopAppStore {
         activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
         composerAttachmentsBySession: this.sessionState.composerAttachmentsBySession,
         composerDraftsBySession: this.sessionState.composerDraftsBySession,
+        unsentMessagesBySession: this.sessionState.unsentMessagesBySession,
         endedComposerEditsBySession: this.sessionState.endedComposerEditsBySession,
         loadedTranscriptKeys: this.sessionState.loadedTranscriptKeys,
         sessionCommandsBySession: this.sessionState.sessionCommandsBySession,
@@ -1120,6 +1169,9 @@ export class DesktopAppStore {
       clearExtensionUiForSession: (sessionRef) => this.clearExtensionUiForSession(sessionRef),
       persistComposerAttachments: (key, attachments) =>
         this.persistComposerAttachments(key, attachments),
+      persistUiState: () => this.persistUiState(),
+      saveUnsentBeforeSend: (key, withImages) => this.saveUnsentBeforeSend(key, withImages),
+      unsentMessageTaken: (sessionRef, messageId) => this.unsentMessageTaken(sessionRef, messageId),
       schedulePersistUiState: () => this.schedulePersistUiState(),
       recordUserMessageRecency: (sessionRef) => this.recordUserMessageRecency(sessionRef),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
@@ -1132,6 +1184,8 @@ export class DesktopAppStore {
     });
 
     this.workspaceOwner = createWorkspaceOwner({
+      whileRemovingWorkspace: (workspaceId, remove) =>
+        this.whileRemovingWorkspace(workspaceId, remove),
       driver: this.driver,
       catalogStore: this.catalogStore,
       worktreeManager: this.worktreeManager,
@@ -1187,7 +1241,11 @@ export class DesktopAppStore {
       handOverThreadStart: (id, ref) => this.handOverThreadStart(id, ref),
       showThreadStart: (id) => this.showThreadStart(id),
       ensureSessionSubscription: (ref) => this.ensureSessionSubscription(ref),
-      recordWorktree: (entry) => this.worktreeTracker.record(entry),
+      recordWorktree: (entry) =>
+        this.worktreeTracker.record({
+          ...entry,
+          ...(this.worktreeManager.keepsTotals(entry.path) ? { totalsKept: true as const } : {}),
+        }),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       runSlowStep: (lane, work) => this.runSlowStep(lane, work),
@@ -1797,6 +1855,7 @@ export class DesktopAppStore {
         selectedWorkspaceId,
         selectedSessionId,
       ),
+      failedMessages: this.resolveFailedMessages(selectedWorkspaceId, selectedSessionId),
       editingQueuedMessageId: this.resolveEditingQueuedMessageId(
         selectedWorkspaceId,
         selectedSessionId,
@@ -1814,6 +1873,7 @@ export class DesktopAppStore {
   async flushPersistence(): Promise<void> {
     this.streamingUiPublisher.clear();
     await this.initialize();
+    await Promise.allSettled(this.savesBeforeQuit);
     await this.persistUiState();
     await this.persistScheduledTasks();
     await this.scriptRuns.flush();
@@ -2280,9 +2340,17 @@ export class DesktopAppStore {
   async submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
+    options?: DesktopSubmitOptions,
   ): Promise<DesktopAppState> {
     return this.conversationOwner.submitComposer(sessionRef, textInput, options);
+  }
+
+  async editFailedMessage(
+    sessionRef: SessionRef | undefined,
+    messageId: string,
+    draft: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.editFailedMessage(sessionRef, messageId, draft);
   }
 
   /** The text from the paired phone, sent like a user message that leaves the composer alone. */
@@ -2706,14 +2774,24 @@ export class DesktopAppStore {
     return this.workflowOwner.tick();
   }
 
-  tickTaskProgress(): Promise<void> {
+  async tickTaskProgress(): Promise<void> {
+    await this.tickTaskStorage();
     return this.taskProgress.refresh();
   }
 
+  /** Reads the sizes, then rebuilds the list: a title or the set of tasks may have changed too. */
+  private async tickTaskStorage(): Promise<void> {
+    await this.taskStorage.tick();
+    this.updateTaskStorageList();
+  }
+
   private tickTaskProgressInBackground(): void {
-    this.taskProgress.tick().catch((error: unknown) => {
-      console.error("[app-store] tickTaskProgress failed", error);
-    });
+    // Sizes first: the progress pass puts a heavy task's size on its row.
+    this.tickTaskStorage()
+      .then(() => this.taskProgress.tick())
+      .catch((error: unknown) => {
+        console.error("[app-store] tickTaskProgress failed", error);
+      });
   }
 
   private taskProgressLeads(): { key: string; path: string }[] {
@@ -2732,6 +2810,10 @@ export class DesktopAppStore {
       for (const node of record.nodes)
         if (node.status === "running" && node.lead)
           leads.set(sessionKey(node.lead), node.lead.path);
+    // The owner of a worktree with a known size, so that a heavy task shows it at any stage.
+    for (const entry of this.worktreeTracker.live())
+      if (entry.totalsKept && !leads.has(sessionKey(entry.owner)))
+        leads.set(sessionKey(entry.owner), entry.path);
     return [...leads].map(([key, path]) => ({ key, path }));
   }
 
@@ -3658,7 +3740,13 @@ export class DesktopAppStore {
     await this.initialize();
     await this.ensureRuntimeLoaded(workspaceId);
     if (!this.runtimeByWorkspace.has(workspaceId)) return;
-    const runtimeByWorkspace = await this.serializeRuntimeStateForCurrentWorkspaces();
+    let published: DesktopAppState["runtimeByWorkspace"];
+    let runtimeByWorkspace: DesktopAppState["runtimeByWorkspace"];
+    // A publish made while this waited holds newer settings, so serialize again.
+    do {
+      published = this.state.runtimeByWorkspace;
+      runtimeByWorkspace = await this.serializeRuntimeStateForCurrentWorkspaces();
+    } while (this.state.runtimeByWorkspace !== published);
     this.state = { ...this.state, runtimeByWorkspace, revision: this.state.revision + 1 };
     this.emit();
   }
@@ -4592,7 +4680,9 @@ export class DesktopAppStore {
       this.emit();
       return;
     }
+    let droppedUnsent: readonly string[] = [];
     try {
+      droppedUnsent = await this.restoreUnsentMessages(persisted.unsentMessagesBySession ?? {});
       const skippedSavedAttachments = await this.validatePersistedAttachments();
       if (skippedSavedAttachments > 0) {
         startupDiagnostics.push({
@@ -4647,6 +4737,7 @@ export class DesktopAppStore {
       return;
     }
     this.uiStatePersistence.markReady();
+    await this.saveWithoutSentMessages(droppedUnsent);
     await this.workspaceIcons.initialize();
     await this.pullRequests.initialize();
     await this.scriptRuns.initialize();
@@ -5005,6 +5096,129 @@ export class DesktopAppStore {
     return skippedCounts.reduce((total, count) => total + count, 0);
   }
 
+  /**
+   * A message the session file has was sent; every other one failed. Gives the threads that
+   * lost one, whose saved files still have it.
+   */
+  private async restoreUnsentMessages(
+    saved: NonNullable<PersistedUiState["unsentMessagesBySession"]>,
+  ): Promise<string[]> {
+    await this.attachmentStore.removeUnfinishedWrites();
+    const { sessions } = await this.catalogStore.sessions.listSessions();
+    const refs = new Map(sessions.map((entry) => [sessionKey(entry.sessionRef), entry.sessionRef]));
+    const dropped: string[] = [];
+    for (const [key, messages] of Object.entries(saved)) {
+      let sent: ReadonlySet<string> = new Set();
+      try {
+        const ref = refs.get(key);
+        const file = ref && (await this.catalogStore.getSessionFile(ref));
+        if (file) sent = await savedMessageIds(file);
+      } catch (error) {
+        console.warn("[app-store] reading the saved messages failed", error);
+      }
+      const attachments = quarantinePersistedComposerAttachments(
+        cloneComposerAttachments((await this.attachmentStore.read(key)) ?? []),
+      ).kept;
+      const byId = new Map(attachments.map((attachment) => [attachment.id, attachment]));
+      const unsent = this.sessionState.unsentMessagesBySession;
+      unsent.set(
+        key,
+        messages.map(({ id, text, reason = CLOSED_BEFORE_SENT_REASON, attachmentIds, lost }) => {
+          const attachments = attachmentIds.flatMap((held) => byId.get(held) ?? []);
+          return attachments.length < attachmentIds.length
+            ? { id, text, reason: `${reason} ${ATTACHMENTS_GONE_REASON}`, attachments, lost: true }
+            : { id, text, reason, attachments, lost };
+        }),
+      );
+      const taken = messages.filter((message) => message.taken || sent.has(message.id));
+      for (const message of taken) markTaken(unsent, key, message.id);
+      if (taken.length > 0) dropped.push(key);
+      const held = new Set(messages.flatMap((message) => message.attachmentIds));
+      this.sessionState.composerAttachmentsBySession.set(
+        key,
+        attachments.filter((attachment) => !held.has(attachment.id)),
+      );
+      this.composerAttachmentsRead.add(key);
+    }
+    return dropped;
+  }
+
+  private async saveWithoutSentMessages(keys: readonly string[]): Promise<void> {
+    try {
+      // Also writes the reasons the start gave to the messages that were on their way.
+      if (this.sessionState.unsentMessagesBySession.size > 0 || keys.length > 0) {
+        await this.persistUiState();
+      }
+      // Also when the file has no such image: its backup can still have one.
+      for (const key of keys) await this.dropTakenImages(key, true);
+    } catch (error) {
+      console.error("[app-store] saving the unsent messages failed", error);
+    }
+  }
+
+  /** The quit waits for these saves. */
+  private unsentMessageTaken(sessionRef: SessionRef, messageId: string): Promise<void> {
+    return this.beforeQuit(this.saveTakenMessage(sessionRef, messageId));
+  }
+
+  private beforeQuit(work: Promise<void>): Promise<void> {
+    this.savesBeforeQuit.add(work);
+    const done = () => void this.savesBeforeQuit.delete(work);
+    void work.then(done, done);
+    return work;
+  }
+
+  private async saveTakenMessage(sessionRef: SessionRef, messageId: string): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const unsent = this.sessionState.unsentMessagesBySession;
+    if (!findUnsent(unsent, key, messageId)) return;
+    if (!this.composerAttachmentsRead.has(key)) {
+      await this.ensureComposerAttachmentsLoaded(sessionRef);
+    }
+    if (!markTaken(unsent, key, messageId)) return;
+    await this.persistUiState();
+    await this.dropTakenImages(key);
+  }
+
+  /** Until the images are gone, the saved entries of the taken messages say whose they were. */
+  private async dropTakenImages(key: string, always = false): Promise<void> {
+    const unsent = this.sessionState.unsentMessagesBySession;
+    const taken = (unsent.get(key) ?? []).filter((message) => message.taken);
+    if (always || taken.some((message) => message.attachments.length > 0)) {
+      await this.persistComposerAttachments(
+        key,
+        this.sessionState.composerAttachmentsBySession.get(key) ?? [],
+      );
+    }
+    for (const message of taken) dropUnsent(unsent, key, message.id);
+    this.schedulePersistUiState();
+  }
+
+  /** Resolves once the thread's unsent messages can be read after a kill, or after the wait limit. */
+  private async saveUnsentBeforeSend(key: string, withImages: boolean): Promise<void> {
+    const saves = Promise.allSettled([
+      this.uiStatePersistence.flushNow({ uiStateOnly: true }),
+      withImages
+        ? this.persistComposerAttachments(
+            key,
+            this.sessionState.composerAttachmentsBySession.get(key) ?? [],
+          )
+        : undefined,
+    ]).then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected") {
+          console.error("[app-store] saving the message being sent failed", result.reason);
+        }
+      }
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SAVE_BEFORE_SEND_LIMIT_MS);
+    });
+    await Promise.race([saves, limit]);
+    clearTimeout(timer);
+  }
+
   private async validatePersistedAttachments(): Promise<number> {
     const keys = await this.attachmentStore.listKeys();
     const skippedCounts = await Promise.all(
@@ -5281,6 +5495,7 @@ export class DesktopAppStore {
           selection.workspaceId,
           selection.sessionId,
         ),
+        failedMessages: this.resolveFailedMessages(selection.workspaceId, selection.sessionId),
         editingQueuedMessageId: this.resolveEditingQueuedMessageId(
           selection.workspaceId,
           selection.sessionId,
@@ -5723,25 +5938,50 @@ export class DesktopAppStore {
 
   private async ensureComposerAttachmentsLoaded(sessionRef: SessionRef): Promise<void> {
     const key = sessionKey(sessionRef);
-    if (this.sessionState.composerAttachmentsBySession.has(key)) {
+    if (
+      this.composerAttachmentsRead.has(key) ||
+      this.sessionState.composerAttachmentsBySession.has(key)
+    ) {
       return;
     }
 
     const attachments = await this.attachmentStore.read(key);
-    if (attachments === undefined) {
+    if (attachments === undefined || this.sessionState.composerAttachmentsBySession.has(key)) {
       return;
     }
     const quarantined = quarantinePersistedComposerAttachments(
       cloneComposerAttachments(attachments),
     );
-    this.sessionState.composerAttachmentsBySession.set(key, quarantined.kept);
+    const held = new Set(
+      (this.sessionState.unsentMessagesBySession.get(key) ?? []).flatMap((message) =>
+        message.attachments.map((attachment) => attachment.id),
+      ),
+    );
+    this.sessionState.composerAttachmentsBySession.set(
+      key,
+      quarantined.kept.filter((attachment) => !held.has(attachment.id)),
+    );
+    this.composerAttachmentsRead.add(key);
+  }
+
+  private async whileRemovingWorkspace<T>(
+    workspaceId: string,
+    remove: () => Promise<T>,
+  ): Promise<T> {
+    this.runtimeRemovals.set(workspaceId, (this.runtimeRemovals.get(workspaceId) ?? 0) + 1);
+    this.workspacesBeingRemoved.add(workspaceId);
+    try {
+      return await remove();
+    } finally {
+      this.workspacesBeingRemoved.delete(workspaceId);
+    }
   }
 
   private async ensureRuntimeLoaded(
     workspaceId: string,
     workspaces?: readonly { workspaceId: string; path: string; displayName: string }[],
   ): Promise<void> {
-    if (this.runtimeByWorkspace.has(workspaceId)) {
+    if (this.runtimeByWorkspace.has(workspaceId) || this.workspacesBeingRemoved.has(workspaceId)) {
       return;
     }
 
@@ -5753,12 +5993,15 @@ export class DesktopAppStore {
     }
 
     const ref = { workspaceId: ws.workspaceId, path: ws.path, displayName: ws.displayName };
+    const removals = this.runtimeRemovals.get(workspaceId);
+    const removed = () => this.runtimeRemovals.get(workspaceId) !== removals;
     let generation = this.runtimeGeneration;
     let snapshot = await this.driver.runtimeSupervisor.getRuntimeSnapshot(ref);
-    while (generation !== this.runtimeGeneration) {
+    while (!removed() && generation !== this.runtimeGeneration) {
       generation = this.runtimeGeneration;
       snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ref);
     }
+    if (removed()) return;
     this.runtimeByWorkspace.set(workspaceId, snapshot);
     // Seed the settings-file baseline so an external edit made before the first
     // focus is still detected as changed rather than swallowed by that first check.
@@ -6593,6 +6836,12 @@ export class DesktopAppStore {
         }
       }
 
+      // A message kept as failed shows its own error, so the thread shows none for it.
+      const rowShowsFailure =
+        event.type === "runFailed" &&
+        event.unsentMessageId !== undefined &&
+        findUnsent(this.sessionState.unsentMessagesBySession, key, event.unsentMessageId) !==
+          undefined;
       switch (event.type) {
         case "queuedMessageStarted":
           this.removeDeliveredQueuedMessage(event.sessionRef, event.message.id);
@@ -6658,10 +6907,12 @@ export class DesktopAppStore {
           if (!event.resumeNotStarted) {
             this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
           }
-          this.state = {
-            ...this.state,
-            lastError: event.error.message,
-          };
+          if (!rowShowsFailure) {
+            this.state = {
+              ...this.state,
+              lastError: event.error.message,
+            };
+          }
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "extensionCompatibilityIssue":
@@ -6700,7 +6951,9 @@ export class DesktopAppStore {
       }
 
       if (event.type === "runFailed") {
-        this.sessionState.sessionErrorsBySession.set(key, { message: event.error.message });
+        if (!rowShowsFailure) {
+          this.sessionState.sessionErrorsBySession.set(key, { message: event.error.message });
+        }
       } else if (event.type === "runCompleted" || event.type === "sessionClosed") {
         this.sessionState.sessionErrorsBySession.delete(key);
       }
@@ -6713,6 +6966,7 @@ export class DesktopAppStore {
         pendingAssistantMessageBySession: this.sessionState.pendingAssistantMessageBySession,
         extensionToolLabels: (ref) =>
           extensionToolLabels(this.runtimeByWorkspace.get(ref.workspaceId)),
+        rowShowsFailure,
       });
       const liveStatus = statusOfEvent(event);
       if (liveStatus) this.sessionState.liveStatusBySession.set(key, liveStatus);
@@ -7123,6 +7377,10 @@ export class DesktopAppStore {
         state.selectedWorkspaceId,
         state.selectedSessionId,
       ),
+      failedMessages: this.resolveFailedMessages(
+        state.selectedWorkspaceId,
+        state.selectedSessionId,
+      ),
       editingQueuedMessageId: this.resolveEditingQueuedMessageId(
         state.selectedWorkspaceId,
         state.selectedSessionId,
@@ -7315,8 +7573,15 @@ export class DesktopAppStore {
         this.state.activeView === "thread-start"
           ? "threads"
           : this.state.activeView,
-      composerDraft: this.state.composerDraft || undefined,
+      // From the thread's draft: the shown copy still has the text just after a send took it.
+      composerDraft: this.sessionState.composerDraftsBySession.get(
+        this.currentSelectedSessionKey(),
+      ),
       composerDraftsBySession: mapToRecord(this.sessionState.composerDraftsBySession),
+      unsentMessagesBySession: toSavedUnsent(
+        this.sessionState.unsentMessagesBySession,
+        this.sessionState.composerAttachmentsBySession,
+      ),
       extensionCommandCompatibilityByWorkspace: serializeCompatibilityByWorkspace(
         this.extensionCommandCompatibilityByWorkspace,
       ),
@@ -7367,7 +7632,14 @@ export class DesktopAppStore {
     key: string,
     attachments: readonly ComposerAttachment[],
   ): Promise<void> {
-    await this.attachmentStore.write(key, cloneComposerAttachments(attachments));
+    this.composerAttachmentsRead.add(key);
+    await this.attachmentStore.write(
+      key,
+      attachmentsToSave(
+        cloneComposerAttachments(attachments),
+        this.sessionState.unsentMessagesBySession.get(key),
+      ),
+    );
     this.schedulePersistUiState();
   }
 
@@ -7463,19 +7735,21 @@ export class DesktopAppStore {
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
-    this.state = this.withStalled(
-      this.withTaskProgress(
-        this.withThreadActivity(
-          this.withThreadPause(
-            this.withTurnWait(
-              this.withDiskSpace(
-                this.withArchivePending(
-                  this.withPhoneAccess(
-                    this.withRuntimeStatus(
-                      this.withTaskStateRevisions({
-                        ...this.state,
-                        revision: this.publishRevision,
-                      }),
+    this.state = this.withTaskStorage(
+      this.withStalled(
+        this.withTaskProgress(
+          this.withThreadActivity(
+            this.withThreadPause(
+              this.withTurnWait(
+                this.withDiskSpace(
+                  this.withArchivePending(
+                    this.withPhoneAccess(
+                      this.withRuntimeStatus(
+                        this.withTaskStateRevisions({
+                          ...this.state,
+                          revision: this.publishRevision,
+                        }),
+                      ),
                     ),
                   ),
                 ),
@@ -7668,6 +7942,35 @@ export class DesktopAppStore {
     return changed ? { ...input, workspaces } : input;
   }
 
+  /** Puts the storage list on the state. The list is built once per pass, never per publish. */
+  private withTaskStorage(input: DesktopAppState): DesktopAppState {
+    return input.taskStorage === this.taskStorageList
+      ? input
+      : { ...input, taskStorage: this.taskStorageList };
+  }
+
+  /** Builds the storage list for Settings and publishes it when it changed. */
+  private updateTaskStorageList(): void {
+    const workspaces = new Map(this.state.workspaces.map((entry) => [entry.id, entry] as const));
+    const titleOf = (owner: SessionRef) =>
+      workspaces.get(owner.workspaceId)?.sessions.find((entry) => entry.id === owner.sessionId)
+        ?.title;
+    const list = taskStorageView(
+      this.worktreeTracker.live().map((entry) => {
+        const title = titleOf(entry.owner);
+        return {
+          path: entry.path,
+          title: title === undefined ? basename(entry.path) : splitStageTitle(title).title,
+          project: basename(entry.projectPath),
+          bytes: entry.totalsKept ? this.taskStorage.bytesFor(entry.path) : undefined,
+        };
+      }),
+    );
+    if (JSON.stringify(list) === JSON.stringify(this.taskStorageList)) return;
+    this.taskStorageList = list;
+    this.emit();
+  }
+
   /** Projects each lead's task progress onto its record; rows that did not change keep their identity. */
   private withTaskProgress(input: DesktopAppState): DesktopAppState {
     let changed = false;
@@ -7685,7 +7988,8 @@ export class DesktopAppStore {
             view.line === old.line &&
             view.short === old.short &&
             view.stageShort === old.stageShort &&
-            view.loop === old.loop)
+            view.loop === old.loop &&
+            view.disk === old.disk)
         ) {
           return session;
         }
@@ -8073,17 +8377,39 @@ export class DesktopAppStore {
   }
 
   /**
-   * Hands a lost process's queued messages back to the user: their texts go after the draft,
-   * each separated by a blank line, their attachments join the composer's, and the queue empties.
+   * pi can save a queued message just before it dies, with no time left to say so. The lists are
+   * taken before the file is read: the thread's next process replaces them.
    */
-  private moveQueuedMessagesToDraft(sessionRef: SessionRef): void {
-    const all = this.getQueuedComposerMessages(sessionRef);
+  private async handBackQueue(sessionRef: SessionRef): Promise<void> {
+    const queued = this.takeQueueOfLostProcess(sessionRef);
+    let saved: ReadonlySet<string> = new Set();
+    if (queued.length > 0) {
+      try {
+        const file = await this.catalogStore.getSessionFile(sessionRef);
+        if (file) saved = await savedMessageIds(file);
+      } catch (error) {
+        console.warn("[app-store] reading the saved messages failed", error);
+      }
+    }
+    // The thread was removed meanwhile, with its draft and its attachments.
+    if (!this.sessionFromState(sessionRef)) return;
+    await this.moveQueuedMessagesToDraft(
+      sessionRef,
+      queued.filter((message) => !saved.has(message.id)),
+    );
+  }
+
+  /**
+   * Takes the lists out at once, so what follows never touches the queue of the thread's next
+   * process. A thread message is not the user's: it never goes into the composer. It is held out of
+   * sight and goes to the model with the thread's next run. Messages the driver already held come
+   * first; each id is kept once.
+   */
+  private takeQueueOfLostProcess(sessionRef: SessionRef): readonly QueuedComposerMessage[] {
     const key = sessionKey(sessionRef);
+    const all = this.getQueuedComposerMessages(sessionRef);
     const held = this.sessionState.heldThreadMessagesBySession.get(key) ?? [];
-    if (all.length === 0 && held.length === 0) return;
-    // A thread message is not the user's: it never goes into the composer. It is held out of
-    // sight and goes to the model with the thread's next run. Messages the driver already held
-    // come first; each id is kept once.
+    if (all.length === 0 && held.length === 0) return [];
     const seen = new Set<string>();
     const threadMessages = [
       ...held,
@@ -8098,34 +8424,42 @@ export class DesktopAppStore {
       this.runtimeRouter.holdThreadMessages(sessionRef, threadMessages);
     }
     this.sessionState.heldThreadMessagesBySession.delete(key);
-    const queued = all.filter((message) => !message.threadMessage);
-    if (queued.length > 0) {
-      const draft = [
-        this.sessionState.composerDraftsBySession.get(key) ?? "",
-        ...queued.map((m) => m.text),
-      ]
-        .filter((part) => part.trim())
-        .join("\n\n");
-      this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
-      const attachments = queued.flatMap((message) => message.attachments);
-      if (attachments.length > 0) {
-        const next = [
-          ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
-          ...attachments,
-        ];
-        this.sessionState.composerAttachmentsBySession.set(key, next);
-        // Saved like any composer attachment, so they survive a relaunch.
-        this.persistComposerAttachments(key, next).catch((error: unknown) =>
-          console.warn("[app-store] saving the moved queued attachments failed", error),
-        );
-      }
-    }
     this.sessionState.queuedComposerMessagesBySession.delete(key);
     this.sessionState.queuedComposerEditsBySession.delete(key);
     this.sessionState.endedComposerEditsBySession.delete(key);
+    const queued = all.filter((message) => !message.threadMessage);
     // A stopped thread's saved queue must not bring back what is now in the draft.
     if (queued.length > 0) this.threadPauses.queueChanged(sessionRef);
     this.emit();
+    return queued;
+  }
+
+  /**
+   * Hands a lost process's queued messages back to the user: their texts go after the draft,
+   * each separated by a blank line, and their attachments join the composer's.
+   */
+  private async moveQueuedMessagesToDraft(
+    sessionRef: SessionRef,
+    queued: readonly QueuedComposerMessage[],
+  ): Promise<void> {
+    if (queued.length === 0) return;
+    const key = sessionKey(sessionRef);
+    const draft = [
+      this.sessionState.composerDraftsBySession.get(key) ?? "",
+      ...queued.map((message) => message.text),
+    ]
+      .filter((part) => part.trim())
+      .join("\n\n");
+    this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
+    const attachments = queued.flatMap((message) => message.attachments);
+    const next = [
+      ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
+      ...attachments,
+    ];
+    if (attachments.length > 0) this.sessionState.composerAttachmentsBySession.set(key, next);
+    this.emit();
+    // Saved like any composer attachment, so they survive a relaunch.
+    if (attachments.length > 0) await this.persistComposerAttachments(key, next);
   }
 
   /** The runtime processes now running, for tests and diagnostics. */
@@ -8560,6 +8894,17 @@ export class DesktopAppStore {
       this.sessionState.composerAttachmentsBySession
         .get(sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }))
         ?.map(cloneComposerAttachment) ?? []
+    );
+  }
+
+  private resolveFailedMessages(
+    selectedWorkspaceId: string,
+    selectedSessionId: string,
+  ): DesktopAppState["failedMessages"] {
+    if (!selectedWorkspaceId || !selectedSessionId) return [];
+    return failedMessagesOf(
+      this.sessionState.unsentMessagesBySession,
+      sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }),
     );
   }
 

@@ -182,6 +182,13 @@ struct ThreadRowView: View {
                     .lineLimit(2)
                     .accessibilityIdentifier("thread-\(thread.id)-merge-status")
             }
+            if let size = thread.diskSize {
+                Text(verbatim: size)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("thread-\(thread.id)-disk-size")
+            }
             if let progress = thread.workflowProgress {
                 Text(verbatim: progress)
                     .font(Theme.Font.rowMeta)

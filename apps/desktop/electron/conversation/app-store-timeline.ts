@@ -45,6 +45,8 @@ interface TimelineRuntimeState {
   readonly pendingAssistantMessageBySession: Map<string, string>;
   /** Labels of the tools the session's folder extensions registered. */
   readonly extensionToolLabels: (sessionRef: SessionRef) => ExtensionToolLabels;
+  /** The failed message's row shows this run failure, so it gets no item. */
+  readonly rowShowsFailure?: boolean;
 }
 
 export function timelineFromDriverTranscript(
@@ -322,13 +324,15 @@ export function applyTimelineEvent(
       const failureLabel = clearerRunFailureLabel(event.error.message, latestToolError);
       const failureDetail = event.error.code;
       clearRunState(key, event.sessionRef, state);
-      transcript.push(
-        makeActivityItem(failureLabel, {
-          tone: "error",
-          metadata: metrics ? workedForLabel(metrics.startedAt, event.timestamp) : undefined,
-          detail: failureDetail,
-        }),
-      );
+      if (!state.rowShowsFailure) {
+        transcript.push(
+          makeActivityItem(failureLabel, {
+            tone: "error",
+            metadata: metrics ? workedForLabel(metrics.startedAt, event.timestamp) : undefined,
+            detail: failureDetail,
+          }),
+        );
+      }
       break;
     }
     case "sessionClosed":

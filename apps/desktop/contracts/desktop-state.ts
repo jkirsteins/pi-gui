@@ -25,6 +25,7 @@ import type { ScheduledTaskRecord } from "./scheduled-tasks";
 import type { ScriptRunRecord } from "./project-runs";
 import type { ProviderLimitStatus } from "./limit-status";
 import type { ThreadStartRecord } from "./thread-start";
+import { EMPTY_TASK_STORAGE, type TaskStorageView } from "./task-storage";
 export type {
   CreateScheduledTaskInput,
   ScheduledTaskFilter,
@@ -177,6 +178,16 @@ export type ComposerAttachment = ComposerImageAttachment | ComposerFileAttachmen
 
 export type QueuedComposerMessageMode = "steer" | "followUp";
 
+/** A message the user sent from the window that was not sent. */
+export interface FailedComposerMessage {
+  readonly id: string;
+  readonly text: string;
+  readonly reason: string;
+  readonly attachments: readonly ComposerAttachment[];
+  /** Some of its attachments are gone, so it offers no Retry. */
+  readonly lost?: true;
+}
+
 export interface QueuedComposerMessage {
   readonly id: string;
   readonly mode: QueuedComposerMessageMode;
@@ -201,6 +212,8 @@ export interface TaskProgressView {
   readonly stageShort: string;
   /** The loop text; set only while the loop signal is on. */
   readonly loop?: string;
+  /** The task's disk space, for example "38 GB"; set only for a task that takes a lot of space. */
+  readonly disk?: string;
 }
 
 export interface ThreadActivity {
@@ -702,6 +715,8 @@ export interface DesktopAppState {
   readonly composerDraftSyncNonce: number;
   readonly composerAttachments: readonly ComposerAttachment[];
   readonly queuedComposerMessages: readonly QueuedComposerMessage[];
+  /** The selected thread's messages that were not sent, oldest first. */
+  readonly failedMessages: readonly FailedComposerMessage[];
   readonly editingQueuedMessageId?: string;
   /** The last edit of the selected thread that a delivery overtook. */
   readonly overtakenQueuedEdit?: {
@@ -743,6 +758,8 @@ export interface DesktopAppState {
   readonly mergeQueueMerged: readonly MergeQueueMergedRecord[];
   /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
   readonly worktreeTotals: { readonly created: number; readonly removed: number };
+  /** The disk space each open task takes, for Settings. */
+  readonly taskStorage: TaskStorageView;
   readonly notificationPreferences: NotificationPreferences;
   /** App-wide provider limit status, in memory only. */
   readonly providerLimits: readonly ProviderLimitStatus[];
@@ -819,6 +836,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     composerDraftSyncNonce: 0,
     composerAttachments: [],
     queuedComposerMessages: [],
+    failedMessages: [],
     runtimeByWorkspace: {},
     sessionCommandsBySession: {},
     sessionUsageBySession: {},
@@ -837,6 +855,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     mergeQueue: [],
     mergeQueueMerged: [],
     worktreeTotals: { created: 0, removed: 0 },
+    taskStorage: EMPTY_TASK_STORAGE,
     notificationPreferences: {
       backgroundFailure: true,
       attentionNeeded: true,

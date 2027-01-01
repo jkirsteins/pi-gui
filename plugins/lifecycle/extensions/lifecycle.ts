@@ -12,6 +12,7 @@ import {
   answerText,
   answerReplyFirst,
   askError,
+  checksTab,
   designSummary,
   designTabs,
   mayAskUser,
@@ -132,6 +133,7 @@ import {
   findCheckout,
   TASK_FOLDER,
   readBase,
+  readExpensiveChecks,
   readState,
   writeState,
   type Checkout,
@@ -2175,7 +2177,10 @@ function lifecycle(
           "The specs, the review bar and the scenario checks match the approved ones: nothing to amend.",
         );
       const report: string[] = [];
-      const script = await designToBuild(snapshot, change, exec, { reviewBar: false });
+      const script = await designToBuild(snapshot, change, exec, {
+        reviewBar: false,
+        durations: false,
+      });
       report.push(gateText("Script gate", script));
       if (!script.ok) return refused(`${report.join("\n")}\nNothing changed.`);
       const amendment = amendmentChanges(snapshot, change, shownDir);
@@ -2632,11 +2637,13 @@ function lifecycle(
           if (!verdict.pass) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
           // The signal closes the card when the run is stopped. pi passes the options through to
           // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
-          const changes = designChanges(root, next.change, next.reworkReason, shownDir);
-          const tabs = designTabs(shownDir);
+          const projectList = readExpensiveChecks(root);
+          const summary = designSummary(shownDir, next.change, projectList);
+          const changes = designChanges(root, next.change, next.reworkReason, shownDir, summary);
+          const usual = [checksTab(shownDir, projectList), ...designTabs(shownDir)];
           const options: ExtensionUIDialogOptions & { tabs: unknown; decisionType: string } = {
             signal,
-            tabs: changes ? [changes.tab, ...tabs] : tabs,
+            tabs: changes ? [changes.tab, ...usual] : usual,
             decisionType: "design",
           };
           const designTitle = changes
@@ -2646,11 +2653,7 @@ function lifecycle(
           const approved =
             "decision" in decided
               ? true
-              : await ctx.ui.confirm(
-                  designTitle,
-                  changes ? changes.message : designSummary(shownDir, next.change),
-                  options,
-                );
+              : await ctx.ui.confirm(designTitle, changes ? changes.message : summary, options);
           if ("decision" in decided)
             taken.push(() => lead.post("design", approvedWhat(designTitle), decided.decision));
           if (!approved)

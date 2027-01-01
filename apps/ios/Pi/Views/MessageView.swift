@@ -28,7 +28,6 @@ struct MessageView: View {
             .padding(.vertical, Theme.Space.md)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.xl).fill(Theme.Palette.accent.opacity(0.16)))
             .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 2)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("message-\(index)")
         }

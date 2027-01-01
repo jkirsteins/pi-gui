@@ -820,8 +820,14 @@ fn errors_belong_to_their_thread() {
             Some("U is busy"),
         ),
     );
-    let error = |shell: &Shell| shell.view().thread.unwrap().composer.error;
-    assert_eq!(error(&shell).as_deref(), Some("U is busy"));
+    let failed = |shell: &Shell| {
+        let thread = shell.view().thread.unwrap();
+        assert_eq!(thread.composer.error, None);
+        let rows = thread.failed.into_iter();
+        rows.map(|m| (m.text, m.reason)).collect::<Vec<_>>()
+    };
+    let in_u = [("hello U".to_owned(), "U is busy".to_owned())];
+    assert_eq!(failed(&shell), in_u);
     shell.deliver(
         &mut desktop,
         &result(
@@ -830,7 +836,7 @@ fn errors_belong_to_their_thread() {
             Some("T is busy"),
         ),
     );
-    assert_eq!(error(&shell).as_deref(), Some("U is busy"));
+    assert_eq!(failed(&shell), in_u);
 }
 
 #[test]

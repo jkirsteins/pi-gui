@@ -28,6 +28,7 @@ interface SettingsGeneralSectionProps {
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
   readonly worktreeTotals: DesktopAppState["worktreeTotals"];
+  readonly taskStorage: DesktopAppState["taskStorage"];
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
@@ -41,6 +42,7 @@ export function SettingsGeneralSection({
   modelSettingsScopeMode,
   integratedTerminalShell,
   worktreeTotals,
+  taskStorage,
   onSetModelSettingsScopeMode,
   onSetIntegratedTerminalShell,
   onToggleSkillCommands,
@@ -139,6 +141,29 @@ export function SettingsGeneralSection({
         >
           <span data-testid="worktrees-removed">{worktreeTotals.removed}</span>
         </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup title={t("settings.general.groupTaskStorage")}>
+        {taskStorage.tasks.map((task) => (
+          <SettingsRow key={task.path} title={task.title} description={task.project}>
+            <span data-testid="task-storage-size">{task.size}</span>
+          </SettingsRow>
+        ))}
+        <SettingsRow
+          title={t("settings.general.taskStorage.total.title")}
+          description={t("settings.general.taskStorage.total.description")}
+        >
+          <span data-testid="task-storage-total">{taskStorage.total}</span>
+        </SettingsRow>
+        {taskStorage.notMeasured.map((count) => (
+          <SettingsRow
+            key="not-measured"
+            title={t("settings.general.taskStorage.notMeasured.title")}
+            description={t("settings.general.taskStorage.notMeasured.description")}
+          >
+            <span data-testid="task-storage-not-measured">{count}</span>
+          </SettingsRow>
+        ))}
       </SettingsGroup>
 
       {phoneAccess ? <SettingsPhoneSection phoneAccess={phoneAccess} {...phoneActions} /> : null}

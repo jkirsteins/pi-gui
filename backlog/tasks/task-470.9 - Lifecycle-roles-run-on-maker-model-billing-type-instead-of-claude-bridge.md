@@ -4,13 +4,14 @@ title: Lifecycle roles run on maker + model + billing type instead of claude-bri
 status: To Do
 assignee: []
 created_date: '2026-12-24T07:13:15Z'
-updated_date: '2026-12-30T11:02:38Z'
+updated_date: '2026-12-31T10:54:06Z'
 labels:
   - providers
   - billing
 dependencies:
   - TASK-470.4
   - TASK-470.5
+  - TASK-470.20
 parent_task_id: TASK-470
 priority: high
 type: feature
@@ -31,6 +32,12 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #2 A role whose billing type has no sign-in reports it plainly instead of failing a run
 - [ ] #3 Role and fallback tests pass with the new choices
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Waits on TASK-470.20: the user decides which Claude plan sign-in stays before the bridge is removed (found by TASK-442.1, 2026-12-31).
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 

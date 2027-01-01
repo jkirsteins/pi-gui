@@ -1046,6 +1046,47 @@ Main SHALL answer a phone's `stop` once, when the stop is done: `ok` true when i
 - **WHEN** the phone sends `stop` again and the test lets the real cancel call run
 - **THEN** the phone gets `ok` true, and the window shows Alpha not running
 
+### Requirement: A phone message gets one true answer
+
+Main SHALL answer a valid `send`, `steer` or `queue` with `ok` true only after pi took the message or the thread's queue holds it, and without waiting for the reply to end. When the message was not taken, the answer SHALL be `ok` false with the reason. An error after pi took the message SHALL NOT change the answer.
+
+#### Scenario: A phone message is answered when it is taken, and a failed one says why
+
+- **GIVEN** the phone command handler on a real conversation owner with a fake driver that holds each call
+- **WHEN** the phone sends "one" to an idle thread
+- **THEN** there is no answer while the driver has not accepted it, and `ok` true comes once the driver reports it accepted, while the driver's call is still open
+- **WHEN** that call then rejects with "stream broke"
+- **THEN** no other answer comes, and a repeat of the same id gets `ok` true with no second driver call
+- **WHEN** the driver rejects "two" with "No API key found" before accepting it
+- **THEN** the answer is `ok` false with an error that contains "No API key found", and the same id sent again makes a second driver call
+- **WHEN** the phone sends `queue` "three" to a running thread
+- **THEN** `ok` true comes only after the driver's queue write ends, and a queue write that rejects with "queue broke" gives `ok` false with an error that contains "queue broke"
+- **AND** an older phone's `send` with the command id `c1` that the driver rejects also gets `ok` false with the reason
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/message-ids.spec.ts -g "a phone message is answered when it is taken, and a failed one says why"`
+
+#### Scenario: The app answers the phone when pi takes the message, and a crash before that fails it
+
+- **GIVEN** the app with a project extension whose `input` hook waits for a gate file on the text "hold me" and kills its own process on the text "crash me", and a scripted reply to "hold me" that streams one part and then pauses
+- **WHEN** a test phone sends "hold me" to an idle thread
+- **THEN** it gets no `command_result` for 1 second
+- **WHEN** the gate file is written
+- **THEN** it gets `ok` true while the reply is still paused
+- **WHEN** the reply is released, the thread is idle, and the phone sends "crash me"
+- **THEN** it gets exactly one `command_result` for that id, with `ok` false and a non-empty error
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "the app answers the phone when pi takes the message, and a crash before that fails it"`
+
+#### Scenario: The driver reports when pi took a message
+
+- **WHEN** a driver session with real pi gets a message whose reply is held
+- **THEN** `onAccepted` is called once while `sendUserMessage` is still open
+- **WHEN** an extension's `input` hook holds the next message
+- **THEN** `onAccepted` is not called until the hook ends
+- **WHEN** the model has no API key
+- **THEN** `sendUserMessage` rejects with "No API key found", and `onAccepted` is not called
+- **WHEN** the key is back, an extension's `agent_settled` hook holds the end of a run, and a message is sent with `onAccepted`
+- **THEN** `sendUserMessage` rejects with the busy error code, `onAccepted` is not called, and after the hook ends the message is not in the session
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "the driver reports when pi took a message" packages/pi-sdk-driver/test/message-ids.test.mts`
+
 ### Requirement: The desktop sends each thread's pause to the phone
 
 Each thread the desktop sends to a phone SHALL carry its pause state and the pause action that the desktop's thread menu offers for it. `paused_disk` SHALL mean a pause by a disk that is still full.
@@ -1080,3 +1121,26 @@ A `resume` that cannot start the thread's run SHALL be answered as not ok with t
 - **THEN** the answer is not ok with a reason, the model gets no request, and the phone gets A with `pause` `paused` and `pause_action` `resume` and still has that 1 second later
 - **WHEN** the extension lets runs start again and the phone sends `resume` for A
 - **THEN** the answer is ok, and the model gets exactly one next request for A, which holds "Resumed after a pause." exactly once
+
+### Requirement: The desktop loads a project's models before it sends them to the phone
+
+When the phone asks for a thread's model options or a project's New thread options, and the desktop has not loaded the models of that project or worktree yet, the desktop SHALL load them first and then answer with the full list. A model picked from that list SHALL be accepted. When the load fails, the desktop SHALL still answer, without models. When the models are already loaded, the desktop SHALL answer without a new load.
+
+#### Scenario: The phone lists and picks models of projects the desktop has not opened
+
+- **GIVEN** the running desktop app shows project A, and has not opened project B, which has one thread, or project C since it started
+- **AND** the models "scripted" (the default) and "scripted-two" are enabled
+- **WHEN** a paired phone opens B's thread and asks for its model options, and asks for the New thread options of C
+- **THEN** both answers list "scripted" and "scripted-two"
+- **WHEN** the phone sets B's thread to "scripted-two", and starts a thread in C with "scripted-two"
+- **THEN** both commands get `ok` true, and the desktop shows "scripted-two" as the model of B's thread
+- **AND** the desktop window still shows project A
+
+#### Scenario: A failed load still gets an answer, and loaded models are not loaded again
+
+- **GIVEN** a phone view with a fake host whose model load fails, and a project with one thread and no loaded models
+- **WHEN** the phone asks for the thread's model options and for the project's New thread options
+- **THEN** the host is asked to load that project's models for each request
+- **AND** the phone gets one answer to each request, with the thinking levels and no models
+- **WHEN** the project's models are loaded and the phone asks for both again
+- **THEN** both answers list the models, and the host is not asked to load again
