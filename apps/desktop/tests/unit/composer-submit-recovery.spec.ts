@@ -289,6 +289,85 @@ test("a busy refusal of a queued message's edit leaves the next draft alone", as
   expect(composerDraftsBySession.get("ws:sess")).toBe("next draft");
 });
 
+test("a failed edit or command loses no text and no image", async () => {
+  const key = "ws:sess";
+  const image = (id: string) =>
+    ({ id, kind: "image", name: `${id}.png`, mimeType: "image/png", data: "AA==" }) as const;
+  const composerHost = (status: "idle" | "running", draft: string, attached: string) => {
+    const { host } = deliveryHost({ archived: false, status });
+    const { composerDraftsBySession, composerAttachmentsBySession } = host.conversationState;
+    composerDraftsBySession.set(key, draft);
+    composerAttachmentsBySession.set(key, [image(attached)]);
+    const saved = { attachments: [] as readonly unknown[] };
+    Object.assign(host.conversationState, { endedComposerEditsBySession: new Map() });
+    host.persistComposerAttachments = async (_key, attachments) => {
+      saved.attachments = attachments;
+    };
+    Object.assign(host, {
+      setComposerDraftForSession: (_ref: SessionRef, text: string) => {
+        composerDraftsBySession.set(key, text);
+      },
+      runtimeAcceptsCommands: () => true,
+      getLearnedRuntimeCommandCompatibility: () => undefined,
+      beginRuntimeCommandExecution: () => undefined,
+      finishRuntimeCommandExecution: () => undefined,
+    });
+    const attach = (id: string) =>
+      composerAttachmentsBySession.set(key, [
+        ...(composerAttachmentsBySession.get(key) ?? []),
+        image(id),
+      ]);
+    const held = () => ({
+      draft: composerDraftsBySession.get(key),
+      attachments: composerAttachmentsBySession.get(key),
+      saved: saved.attachments,
+    });
+    return { host, composerDraftsBySession, attach, held };
+  };
+
+  const edit = composerHost("running", "edited", "queued-image");
+  let editState: unknown = {
+    messageId: "queued",
+    queuedText: "queued",
+    queuedAttachmentIds: ["queued-image"],
+    restoreDraft: "draft",
+    restoreAttachments: [image("draft-image")],
+  };
+  edit.host.getQueuedComposerMessages = () => [
+    { id: "queued", text: "queued", mode: "followUp", attachments: [image("queued-image")] },
+  ];
+  edit.host.getQueuedComposerEditState = () => editState as never;
+  edit.host.setQueuedComposerEditState = ((_ref: SessionRef, state: unknown) => {
+    editState = state;
+  }) as never;
+  edit.host.driver.replaceQueuedMessages = async () => {
+    edit.attach("added-image");
+    throw new Error("the queue refused it");
+  };
+  await createConversationOwner(edit.host as never).submitComposer(sessionRef, "edited", {
+    messageId: `m-${"8".repeat(32)}`,
+    editedMessageId: "queued",
+  });
+  const all = [image("queued-image"), image("draft-image"), image("added-image")];
+  expect(edit.held()).toEqual({ draft: "edited\n\ndraft", attachments: all, saved: all });
+  expect(editState).toMatchObject({ messageId: "queued", restoreDraft: "draft" });
+
+  const command = composerHost("idle", "/deploy", "sent-image");
+  command.host.conversationState.sessionCommandsBySession.set(key, [
+    { name: "deploy", source: "extension" },
+  ]);
+  command.host.driver.sendUserMessage = async () => {
+    command.composerDraftsBySession.set(key, "typed");
+    command.attach("added-image");
+    throw new Error("the command failed");
+  };
+  await createConversationOwner(command.host as never).submitComposer(sessionRef, "/deploy", {
+    messageId: `m-${"9".repeat(32)}`,
+  });
+  const both = [image("sent-image"), image("added-image")];
+  expect(command.held()).toEqual({ draft: "/deploy\n\ntyped", attachments: both, saved: both });
+});
+
 test("a failure after the thread was removed is not kept", async () => {
   const { host } = deliveryHost({ archived: false, status: "idle" });
   const { unsentMessagesBySession } = host.conversationState;

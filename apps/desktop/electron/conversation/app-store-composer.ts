@@ -581,6 +581,49 @@ async function cancelQueuedComposerEdit(
   });
 }
 
+/** The first text above the second; one of them alone when the other adds nothing. */
+function textAbove(first: string, second: string): string {
+  if (first.trim() === second.trim()) return first;
+  return [first, second].filter((part) => part.trim() !== "").join("\n\n");
+}
+
+/** The first attachments and then the second, each id once. */
+function attachmentsWith(
+  first: readonly ComposerAttachment[],
+  second: readonly ComposerAttachment[],
+): ComposerAttachment[] {
+  const ids = new Set(first.map((attachment) => attachment.id));
+  return cloneComposerAttachments([
+    ...first,
+    ...second.filter((attachment) => !ids.has(attachment.id)),
+  ]);
+}
+
+interface ComposerInput {
+  readonly text: string;
+  readonly attachments: readonly ComposerAttachment[];
+}
+
+/** A returned send goes above what the composer holds now, so no text and no image is lost. */
+function joinReturnedInput(returned: ComposerInput, now: ComposerInput): ComposerInput {
+  return {
+    text: textAbove(returned.text, now.text),
+    attachments: attachmentsWith(returned.attachments, now.attachments),
+  };
+}
+
+/** Sets the thread's saved draft and attachments, without writing them to disk. */
+function holdComposerInput(store: ComposerStore, key: string, input: ComposerInput): void {
+  const { composerDraftsBySession, composerAttachmentsBySession } = store.conversationState;
+  if (input.text) composerDraftsBySession.set(key, input.text);
+  else composerDraftsBySession.delete(key);
+  if (input.attachments.length > 0) {
+    composerAttachmentsBySession.set(key, cloneComposerAttachments(input.attachments));
+  } else {
+    composerAttachmentsBySession.delete(key);
+  }
+}
+
 /** What the composer shows after a delivery took the edited message: nothing typed is lost. */
 function overtakenDraft(edit: QueuedComposerEditState, text: string): string {
   if (text.trim() === edit.queuedText.trim()) return edit.restoreDraft;
@@ -1044,6 +1087,34 @@ async function sendComposerSubmit(
   const listed = store.sessionFromState(sessionRef) !== undefined;
   /** Whether this send already took its text out of the saved draft. */
   let draftCleared = false;
+  const draftAtSend = store.conversationState.composerDraftsBySession.get(key) ?? "";
+  /** What was typed since the send. The saved draft from before it is the sent text. */
+  const draftSinceSend = (): string => {
+    const draft = store.conversationState.composerDraftsBySession.get(key) ?? "";
+    // A message from an agent or a schedule never took the draft: it is the person's.
+    return !draftCleared && options.userSubmit === true && draft === draftAtSend ? "" : draft;
+  };
+  /** The composer of now, which for an edit includes what it held before the edit. */
+  const composerNow = (edit: QueuedComposerEditState | undefined): ComposerInput => {
+    const text = draftSinceSend();
+    const held = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
+    // Once the send cleared the composer, it already holds the draft from before the edit.
+    if (!edit || draftCleared) return { text, attachments: held };
+    return {
+      text: textAbove(edit.restoreDraft, text),
+      attachments: attachmentsWith(edit.restoreAttachments, held),
+    };
+  };
+  /** Hands a failed edit or command back to the composer. */
+  const putBack = async (
+    edit: QueuedComposerEditState | undefined,
+    publishDraft = false,
+  ): Promise<void> => {
+    const back = joinReturnedInput({ text: textInput, attachments }, composerNow(edit));
+    holdComposerInput(store, key, back);
+    if (publishDraft) store.setComposerDraftForSession(sessionRef, back.text, "command");
+    await store.persistComposerAttachments(key, back.attachments);
+  };
   /** Keeps the message with its reason, and takes what it was sent from out of the composer. */
   const failMessage = async (id: string, error: unknown): Promise<DesktopAppState> => {
     const reason = describeStoreError(error);
@@ -1096,6 +1167,7 @@ async function sendComposerSubmit(
         (!text.startsWith("/") &&
           shellDraftMode(text) === undefined &&
           !store.getQueuedComposerEditState(sessionRef));
+      if (!message && !keepsComposer) await putBack(store.getQueuedComposerEditState(sessionRef));
       if (failedId === undefined || !message) throw error;
       return failMessage(failedId, error);
     }
@@ -1106,7 +1178,14 @@ async function sendComposerSubmit(
       ? undefined
       : endedEditOf(store, sessionRef, options.editedMessageId);
   const handBack = async (edit: QueuedComposerEditState): Promise<DesktopAppState> => {
-    await keepLateEdit(store, sessionRef, edit, textInput, attachments);
+    const now = composerNow(edit);
+    await keepLateEdit(
+      store,
+      sessionRef,
+      { ...edit, restoreDraft: now.text },
+      textInput,
+      attachmentsWith(attachments, now.attachments),
+    );
     attempt.failed();
     return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
   };
@@ -1146,6 +1225,8 @@ async function sendComposerSubmit(
       const lateDuringCommand = lateEdit();
       if (lateDuringCommand) {
         await keepLateEdit(store, sessionRef, lateDuringCommand, textInput, attachments);
+      } else if (!keepsComposer) {
+        await putBack(store.getQueuedComposerEditState(sessionRef));
       }
       throw error;
     });
@@ -1231,15 +1312,11 @@ async function sendComposerSubmit(
         resolvedRuntimeSlashCommand,
       );
       if (learnedCompatibility?.status === "terminal-only") {
-        if (attachments.length > 0) {
-          store.conversationState.composerAttachmentsBySession.set(
-            key,
-            cloneComposerAttachments(attachments),
-          );
-          await store.persistComposerAttachments(key, attachments);
-        }
-        store.setComposerDraftForSession(sessionRef, textInput, "command");
-        store.publishComposerAttachments(sessionRef, attachments);
+        await putBack(editingState, true);
+        store.publishComposerAttachments(
+          sessionRef,
+          store.conversationState.composerAttachmentsBySession.get(key) ?? [],
+        );
         attempt.failed(learnedCompatibility.message);
         return store.withSessionError(sessionRef, learnedCompatibility.message);
       }
@@ -1305,9 +1382,18 @@ async function sendComposerSubmit(
 
         if (editingState) {
           if (!draftCleared) {
-            store.conversationState.composerDraftsBySession.delete(key);
+            // The composer holds the draft from before the edit again.
+            const draft = store.conversationState.composerDraftsBySession.get(key) ?? "";
+            const held = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
+            const sent = new Set(shell ? [] : attachments.map((attachment) => attachment.id));
+            holdComposerInput(store, key, {
+              text: draft === draftAtSend ? editingState.restoreDraft : draft,
+              attachments: attachmentsWith(
+                editingState.restoreAttachments,
+                held.filter((attachment) => !sent.has(attachment.id)),
+              ),
+            });
             draftCleared = true;
-            if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
           }
           store.setQueuedComposerEditState(sessionRef, undefined);
         }
@@ -1331,7 +1417,7 @@ async function sendComposerSubmit(
           console.error("[main] closing the answered question failed", error);
         });
       }
-      if (!shell && !keepsComposer) {
+      if ((!shell || editingState) && !keepsComposer) {
         await store.persistComposerAttachments(
           key,
           store.conversationState.composerAttachmentsBySession.get(key) ?? [],
@@ -1351,6 +1437,7 @@ async function sendComposerSubmit(
       // pi runs an extension command and ignores attachments, so it is not a message: only the
       // typed text is used up.
       store.setComposerDraftForSession(sessionRef, "", "command");
+      draftCleared = true;
       await sendExtensionCommand(store, sessionRef, text);
     } else {
       try {
@@ -1415,27 +1502,10 @@ async function sendComposerSubmit(
       // A message pi saved is in the transcript; only its run failed.
       return taken ? store.withSessionError(sessionRef, error) : failMessage(failedId, error);
     }
-    if (keepsComposer) {
-      // The composer was never touched, so there is nothing to hand back.
-    } else if (resolvedRuntimeSlashCommand?.source === "extension") {
-      // The command path cleared the shown draft before sending, so hand the text back there too.
-      store.setComposerDraftForSession(sessionRef, textInput, "command");
-    } else if (textInput) {
-      // The draft can already hold queued messages that a lost process handed back.
-      const current = draftCleared
-        ? (store.conversationState.composerDraftsBySession.get(key) ?? "")
-        : "";
-      store.conversationState.composerDraftsBySession.set(
-        key,
-        current.trim() === "" ? textInput : `${current}\n\n${textInput}`,
-      );
-    }
-    if (!keepsComposer && attachments.length > 0) {
-      store.conversationState.composerAttachmentsBySession.set(
-        key,
-        cloneComposerAttachments(attachments),
-      );
-      await store.persistComposerAttachments(key, attachments);
+    // Card text, a phone message and a Retry never took the composer.
+    if (!keepsComposer) {
+      // An extension command cleared the shown draft before sending, so the text goes there too.
+      await putBack(editingState, resolvedRuntimeSlashCommand?.source === "extension");
     }
     if (editingState) {
       store.setQueuedComposerEditState(sessionRef, editingState);
