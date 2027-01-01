@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-26T03:55:58Z'
-updated_date: '2027-01-01T06:05:48Z'
+updated_date: '2027-01-01T06:30:26Z'
 labels:
   - desktop
   - ios
@@ -65,4 +65,6 @@ Workaround until then: answer on the Mac, or close and reopen the phone app.
 2027-01-01 OpenSpec change: instant-queue-and-card-answers. Confirmed understanding. User decisions: queued messages show in the transcript marked Queued, the separate list goes away; a phone card answer given with no connection waits and goes out after the reconnect. Not in scope: a waiting card answer that survives the end of the phone app, queue changes with no connection, TASK-473.6, TASK-473.24, TASK-473.41.
 
 2027-01-01 Design approved, build started. Main decisions: queued rows follow the transcript in one core order; queue changes and card answers are pending entries in the shared core; the desktop confirms a phone card answer when the thread has taken it; protocol version 20 makes a repeated card answer safe. Merge order: TASK-473.6, this task, TASK-473.24.
+
+2027-01-01 Decision (workflow thread, for the user): Edit of a queued message on the phone changes only the text, and the attachments stay with the message on the desktop, as today. The same Edit on both surfaces is its own subtask under TASK-473, after this task and TASK-473.24. Both specs corrected in af73a28bc after design approval: record this with amend_contract in the review stage.
 <!-- SECTION:NOTES:END -->
