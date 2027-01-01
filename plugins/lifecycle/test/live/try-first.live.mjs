@@ -221,6 +221,7 @@ const LEAD_SCENES = [
     stage: "review",
     prompt: REPORT,
     pick: "change",
+    text: "Make the grey darker. Keep the slam effect as it is.",
     want: { card: true, prototype: true, asked: true, design: false, branch: "proto/grey-garbage" },
   },
   {
@@ -535,7 +536,12 @@ function writeHistory(env, turns) {
   );
 }
 
-async function turn(env, prompt, extra = [], { pick = "", lead = "", threads = [] } = {}) {
+async function turn(
+  env,
+  prompt,
+  extra = [],
+  { pick = "", text = "", lead = "", threads = [] } = {},
+) {
   const r = await run(
     [
       "-p",
@@ -571,6 +577,7 @@ async function turn(env, prompt, extra = [], { pick = "", lead = "", threads = [
         PI_OFFLINE: "1",
         LIVE_LOG: env.logFile,
         LIVE_PICK: pick,
+        LIVE_TEXT: text,
         LIVE_LEAD: lead,
         LIVE_THREADS: [
           ...env.workers.map(

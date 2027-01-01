@@ -86,6 +86,9 @@ export default (pi: any) => {
       return {
         content: [{ type: "text", text: "The user closed the card without an answer." }],
       };
+    // As in the app, text typed with a pick is a user message steered into the running turn.
+    const typed = wanted ? process.env.LIVE_TEXT : undefined;
+    if (typed) pi.sendUserMessage(typed, { deliverAs: "steer" });
     return {
       content: [
         {
