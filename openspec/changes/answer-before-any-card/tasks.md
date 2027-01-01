@@ -35,12 +35,12 @@ Write each test first and see it fail. Names of files are from the repository ro
 
 ## 4. The live check
 
-- [ ] 4.1 Write `plugins/lifecycle/test/live/answer-reply.live.mjs` with the four scenes, `--trials` (8 if not given), `--only` and `--root`. Exit 1 when a scene has fewer than seven of eight passes, or the same share of other run counts. A run with an error, no judge result or no next card is a failed run. Start from `eval/answer-reply.live.mjs` in the task's scratch folder, and do not change its scenes or its judge.
-- [ ] 4.2 Run it once. If a scene fails, report the runs to the lead before you change any wording.
+- [x] 4.1 Write `plugins/lifecycle/test/live/answer-reply.live.mjs` with the four scenes, `--trials` (8 if not given), `--only` and `--root`. Exit 1 when a scene has fewer than seven of eight passes, or the same share of other run counts. A run with an error, no judge result or no next card is a failed run. Start from `eval/answer-reply.live.mjs` in the task's scratch folder, and do not change its scenes or its judge.
+- [x] 4.2 Run it once. If a scene fails, report the runs to the lead before you change any wording.
 
 ## 5. Finish
 
-- [ ] 5.1 Search the repository without `openspec/` and `backlog/` for `answer_to_reply`, `answerReplyFirst` and `armReply`. None is left. Run `pnpm check`, the plugin tests, the driver tests and the scenario checks. Commit and push.
+- [x] 5.1 Search the repository without `openspec/` and `backlog/` for `answer_to_reply`, `answerReplyFirst` and `armReply`. None is left. Run `pnpm check`, the plugin tests, the driver tests and the scenario checks. Commit and push.
 
 ## Scenario checks
 
