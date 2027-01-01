@@ -51,19 +51,16 @@ test("a malformed header is an error", () => {
   assert.ok(r && "error" in r);
 });
 
-test("every role but the reviewer runs through the Claude Code bridge", () => {
-  for (const role of ["lead", "designer", "implementer", "babysitter", "gate"] as const) {
-    assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
-  }
-  assert.equal(resolveRole("reviewer", table).provider, "openai-codex");
+test("no role runs on the Claude Code bridge", () => {
+  assert.doesNotMatch(JSON.stringify(table), /claude-bridge/);
 });
 
-test("only the reviewer has a fallback model, and it is Opus on the bridge", () => {
+test("only the reviewer has a fallback model, and it is Opus on anthropic", () => {
   for (const role of ["lead", "designer", "implementer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).fallback, undefined, role);
   }
   assert.deepEqual(resolveRole("reviewer", table).fallback, {
-    provider: "claude-bridge",
+    provider: "anthropic",
     modelId: "claude-opus-5-6",
   });
 });
@@ -71,7 +68,7 @@ test("only the reviewer has a fallback model, and it is Opus on the bridge", () 
 test("the designer and the lead run on Opus at medium by default", () => {
   for (const role of ["designer", "lead"] as const) {
     const r = resolveRole(role, table);
-    assert.equal(r.provider, "claude-bridge", role);
+    assert.equal(r.provider, "anthropic", role);
     assert.equal(r.modelId, "claude-opus-5-6", role);
     assert.equal(r.effort, "medium", role);
   }
@@ -89,18 +86,24 @@ test("the babysitter runs on Sonnet at medium and the other roles keep their mod
     "lead",
     "reviewer",
   ]);
+  for (const entry of Object.values(table)) {
+    assert.deepEqual(
+      Object.keys(entry).filter((key) => !["model", "effort", "fallback"].includes(key)),
+      [],
+    );
+  }
   for (const role of ["babysitter", "implementer"] as const) {
     const r = resolveRole(role, table);
     assert.deepEqual(
       [r.provider, r.modelId, r.effort],
-      ["claude-bridge", "claude-sonnet-5-6", role === "implementer" ? "low" : "medium"],
+      ["anthropic", "claude-sonnet-5-6", role === "implementer" ? "low" : "medium"],
       role,
     );
   }
   const gate = resolveRole("gate", table);
   assert.deepEqual(
     [gate.provider, gate.modelId, gate.effort],
-    ["claude-bridge", "claude-sonnet-5-6", "low"],
+    ["anthropic", "claude-sonnet-5-6", "low"],
   );
   const reviewer = resolveRole("reviewer", table);
   assert.deepEqual(

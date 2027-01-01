@@ -100,8 +100,20 @@ test("a gate call uses the role table's gate model and effort", async () => {
   const h = task("true", "true", "design");
   assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
   assert.deepEqual(h.gateCalls, [
-    { model: { provider: "claude-bridge", id: "claude-sonnet-5-6" }, reasoning: "low" },
+    { model: { provider: "anthropic", id: "claude-sonnet-5-6" }, reasoning: "low" },
   ]);
+});
+
+test("a gate without the sign-in fails and says so", async () => {
+  const entry = { type: "custom", customType: "pi-gui-billing", data: { billing: "plan" } };
+  const h = task("true", "true", "design", { noAuth: true, entries: [entry] });
+  const result = await h.call("set_stage", { stage: "build" });
+  assert.match(
+    result,
+    /This thread bills to your Claude Pro\/Max plan, but you are not signed in to it\. Sign in under Settings > Providers\./,
+  );
+  assert.equal(h.state()?.stage, "design");
+  assert.deepEqual(h.gateCalls, []);
 });
 
 test("stop ends a gate run, keeps the stage and leaves no process", async () => {

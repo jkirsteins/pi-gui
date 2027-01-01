@@ -201,6 +201,7 @@ async function createThreadSession(
               usesOpenSpec: existsSync(join(targetWorkspace.path, "openspec", "config.yaml")),
               ...(input.freeform ? { freeform: true as const } : {}),
             },
+            targetWorkspace.path,
           );
       const asked =
         input.provider && input.modelId

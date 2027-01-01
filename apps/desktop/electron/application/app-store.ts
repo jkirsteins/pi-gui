@@ -1341,7 +1341,8 @@ export class DesktopAppStore {
       noteSessionCreated: (sessionRef) => this.noteSessionCreated(sessionRef),
       buildCreateSessionOptions: (workspaceId, folder) =>
         this.buildCreateSessionOptions(workspaceId, folder),
-      roleStartModel: (workspaceId, workspace) => this.roleStartModelFor(workspaceId, workspace),
+      roleStartModel: (workspaceId, workspace, folder) =>
+        this.roleStartModelFor(workspaceId, workspace, undefined, folder),
       resolveExtensionFlags: (workspaceId, requested) =>
         this.resolveExtensionFlags(workspaceId, requested),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
@@ -7190,7 +7191,10 @@ export class DesktopAppStore {
     childGoal?: string,
   ): Promise<CreateSessionOptions | undefined> {
     const perRepo = this.state.modelSettingsScopeMode === "per-repo";
-    if (!perRepo && Object.keys(this.defaultModelBilling).length === 0) {
+    const workspace = this.state.workspaces.find((entry) => entry.id === workspaceId);
+    // A role thread takes the default's billing type also when none is saved.
+    const isRole = roleOf(this.roleFacts(workspace, childGoal)) !== undefined;
+    if (!perRepo && !isRole && Object.keys(this.defaultModelBilling).length === 0) {
       return undefined;
     }
     // Pi reads the project file of the folder the thread runs in; a new worktree lacks untracked ones.
@@ -7202,12 +7206,7 @@ export class DesktopAppStore {
       return undefined;
     }
     const { defaultProvider: provider, defaultModelId: modelId } = effectiveSettings;
-    // A role thread never takes the default's billing type: a missing credential would stop it.
-    const role = await this.roleStartModelFor(
-      workspaceId,
-      this.state.workspaces.find((entry) => entry.id === workspaceId),
-      childGoal,
-    );
+    const role = await this.roleStartModelFor(workspaceId, workspace, childGoal, folder);
     const billing = role
       ? role.billing
       : savedDefaultBilling(
@@ -7236,17 +7235,46 @@ export class DesktopAppStore {
     workspaceId: string,
     workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform"> | undefined,
     childGoal?: string,
+    folder?: string,
   ) {
-    const facts = {
+    const facts = this.roleFacts(workspace, childGoal);
+    if (!roleOf(facts)) return undefined;
+    // An agent can start a thread in a project no window has shown yet.
+    await this.ensureRuntimeLoaded(workspaceId);
+    const runtime = this.runtimeByWorkspace.get(workspaceId);
+    const settings = await this.loadEffectiveModelSettingsForWorkspace(
+      workspaceId,
+      this.state.modelSettingsScopeMode === "per-repo" ? undefined : folder,
+    );
+    if (!runtime || !settings) return roleStartModel({ ...facts, runtime });
+    const defaultBilling = savedDefaultBilling(
+      this.defaultModelBilling,
+      this.defaultBillingKey(this.resolveModelSettingsWorkspaceId(workspaceId)),
+      settings,
+    );
+    return roleStartModel({
+      ...facts,
+      runtime: {
+        ...runtime,
+        settings: {
+          ...runtime.settings,
+          ...settings,
+          ...(defaultBilling ? { defaultBilling } : {}),
+        },
+      },
+    });
+  }
+
+  private roleFacts(
+    workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform"> | undefined,
+    childGoal: string | undefined,
+  ) {
+    return {
       workspace,
       childGoal,
       lifecycleEnabled: this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
       runtime: undefined,
     };
-    if (!roleOf(facts)) return undefined;
-    // An agent can start a thread in a project no window has shown yet.
-    await this.ensureRuntimeLoaded(workspaceId);
-    return roleStartModel({ ...facts, runtime: this.runtimeByWorkspace.get(workspaceId) });
   }
 
   private defaultBillingKey(ownerWorkspaceId: string): string {
@@ -7290,6 +7318,8 @@ export class DesktopAppStore {
           child.childWorkspaceId === ref.workspaceId && child.childSessionId === ref.sessionId,
       )?.goal,
       runsWorkflow: this.workflowOf(ref) !== null,
+      lockedBilling: workspace?.sessions.find((entry) => entry.id === ref.sessionId)?.config
+        ?.lockedBilling,
       runtime: getEffectiveModelRuntime(this.state, workspace),
     });
   }

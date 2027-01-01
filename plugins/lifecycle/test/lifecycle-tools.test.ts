@@ -95,6 +95,7 @@ async function thread(cwd: string, calls: Call[], role: "lead" | "none" = "lead"
     },
     modelRegistry: {
       find: () => ({ id: "gate" }),
+      hasConfiguredAuth: () => true,
       complete: async () => ({ content: [{ type: "text", text: '{"pass":true,"failures":[]}' }] }),
     },
     ui: { setStatus: () => {}, confirm: async () => true },

@@ -19,6 +19,7 @@ import {
   oneLine,
   questionTitle,
 } from "../src/ask.ts";
+import { missingSignIn, storedBilling } from "../src/billing.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { finishBacklogTask, hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { mergeLine } from "../src/merge-notice.ts";
@@ -939,6 +940,12 @@ function lifecycle(
   /** The effort the user picked for the thread, when it is one pi knows. */
   const knownEffort = (effort: string | undefined) => EFFORTS.find((known) => known === effort);
 
+  /** Why a role's model could not be set, in the thread's billing type. */
+  const unavailable = (ctx: ExtensionContext, m: { provider: string; modelId: string }) =>
+    ctx.modelRegistry.find(m.provider, m.modelId)
+      ? missingSignIn(m.provider, storedBilling(ctx.sessionManager.getEntries()))
+      : `The model ${m.provider}/${m.modelId} is not known.`;
+
   /** Sets the table's lead model and effort, except for what the user picked. */
   async function applyLeadModel(ctx: ExtensionContext): Promise<void> {
     const target = resolveRole("lead", roleTable);
@@ -951,7 +958,7 @@ function lifecycle(
         const current = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "the thread's model";
         pi.sendMessage({
           customType: "lifecycle-model-fallback",
-          content: `The lead runs on ${current} because ${primary} is not available (no sign-in or unknown model). To use ${primary}, sign in with /login ${target.provider} and start a new thread.`,
+          content: `The lead runs on ${current} because ${primary} is not available. ${unavailable(ctx, target)} Then start a new thread to use it.`,
           display: true,
         });
       }
@@ -1002,13 +1009,13 @@ function lifecycle(
         if (!fb || !(await trySet(fb))) {
           remember({
             kind: "blocked",
-            error: `Model ${primary}${fallback ? ` and its fallback ${fallback}` : ""} for role ${brief.role} ${fallback ? "are" : "is"} not available.`,
+            error: `Model ${primary}${fallback ? ` and its fallback ${fallback}` : ""} for role ${brief.role} ${fallback ? "are" : "is"} not available. ${unavailable(ctx, target)}`,
           });
           return;
         }
         pi.sendMessage({
           customType: "lifecycle-model-fallback",
-          content: `The ${brief.role} role runs on ${fallback} because ${primary} is not available (no sign-in or unknown model). To use ${primary}, sign in with /login ${target.provider} and start the role again.`,
+          content: `The ${brief.role} role runs on ${fallback} because ${primary} is not available. ${unavailable(ctx, target)}`,
           display: true,
         });
       }
@@ -1616,7 +1623,9 @@ function lifecycle(
       files,
       async (question, callSignal) => {
         const model = ctx.modelRegistry.find(target.provider, target.modelId);
-        if (!model) throw new Error(`model ${target.provider}/${target.modelId} is not available`);
+        if (!model || !ctx.modelRegistry.hasConfiguredAuth(model)) {
+          throw new Error(unavailable(ctx, target));
+        }
         const response = await ctx.modelRegistry.complete(
           model,
           {
@@ -2089,7 +2098,7 @@ function lifecycle(
         model: {
           type: "string",
           description:
-            "The model to switch to, as provider/model-id, for example claude-bridge/claude-opus-5-5.",
+            "The model to switch to, as provider/model-id, for example anthropic/claude-opus-5-5.",
         },
         reason: { type: "string", description: "Why the worker should switch, shown to the user." },
         lead_decisions: leadDecisionsSchema(["worker_model"]),

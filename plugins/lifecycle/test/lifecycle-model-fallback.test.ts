@@ -7,9 +7,12 @@ import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 
 const PRIMARY = "openai-codex/gpt-6.2-sol";
-const OPUS = "claude-bridge/claude-opus-5-6";
+const OPUS = "anthropic/claude-opus-5-6";
 
-async function start(brief: string, opts: { unknown?: string[]; refused?: string[] }) {
+async function start(
+  brief: string,
+  opts: { unknown?: string[]; refused?: string[]; billing?: string },
+) {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-fb-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git(main, "init", "-q", "-b", "main");
@@ -28,6 +31,10 @@ async function start(brief: string, opts: { unknown?: string[]; refused?: string
   const saved: { customType?: string; data?: unknown }[] = [];
   const messages: { customType?: string; content?: unknown; display?: boolean }[] = [];
   const entries: unknown[] = [{ type: "message", message: { role: "user", content: brief } }];
+  if (opts.billing) {
+    const data = { provider: "anthropic", billing: opts.billing };
+    entries.push({ type: "custom", customType: "pi-gui-billing", data });
+  }
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<unknown>) =>
       handlers.set(event, handler),
@@ -108,10 +115,46 @@ test("a reviewer is blocked when neither its model nor its fallback can be set",
 });
 
 test("an implementer whose model cannot be set is blocked and tries no fallback", async () => {
-  const sonnet = "claude-bridge/claude-sonnet-5-6";
+  const sonnet = "anthropic/claude-sonnet-5-6";
   const r = await start("Role: implementer | Effort: low | Task: Ship it\n\nGo.", {
     refused: [sonnet],
   });
   assert.deepEqual(r.models, [sonnet]);
   assert.equal((r.saved.at(-1)?.data as { kind?: string }).kind, "blocked");
+});
+
+test("each role names what is missing for its billing type", async () => {
+  const sonnet = "anthropic/claude-sonnet-5-6";
+  const lead = await start("Fix the sidebar", { refused: [OPUS], billing: "api" });
+  assert.equal((lead.saved.at(-1)?.data as { role?: string }).role, "lead");
+  const leadText = String(lead.messages.at(-1)?.content);
+  assert.ok(leadText.includes(OPUS));
+  assert.ok(
+    leadText.includes(
+      "This thread bills to an API key, but no Anthropic API key is set. Add one under Settings > Providers.",
+    ),
+  );
+
+  const implementer = await start("Role: implementer | Effort: low | Task: x", {
+    refused: [sonnet],
+    billing: "plan",
+  });
+  const blocked = implementer.saved.at(-1)?.data as { kind?: string; error?: string };
+  assert.equal(blocked.kind, "blocked");
+  assert.ok(blocked.error?.includes(sonnet));
+  assert.ok(
+    blocked.error?.includes(
+      "This thread bills to your Claude Pro/Max plan, but you are not signed in to it. Sign in under Settings > Providers.",
+    ),
+  );
+
+  const r = await start(reviewer, { refused: [PRIMARY], billing: "api" });
+  assert.equal(r.models.at(-1), OPUS);
+  const text = String(r.messages[0]?.content);
+  assert.ok(text.includes(PRIMARY) && text.includes(OPUS));
+  assert.ok(
+    text.includes(
+      "This thread bills to an API key, and openai-codex models cannot bill to an API key.",
+    ),
+  );
 });

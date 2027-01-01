@@ -76,6 +76,8 @@ export interface ModelSelection {
   readonly provider?: string | undefined;
   readonly modelId?: string | undefined;
   readonly billing?: BillingType | undefined;
+  /** A lifecycle role thread: only lines with this billing type are offered. */
+  readonly lockedBilling?: BillingType | undefined;
 }
 
 /** One line of the model pickers: a model and, for Anthropic and OpenAI, how it is billed. */
@@ -242,7 +244,9 @@ export function modelChoices(
       name: otherName(model),
       label: otherName(model),
     }));
-  return [...billedChoices(runtime, current), ...others];
+  const all = [...billedChoices(runtime, current), ...others];
+  const locked = current?.lockedBilling;
+  return locked ? all.filter((choice) => "billing" in choice && choice.billing === locked) : all;
 }
 
 /** The billing type a thread on this provider gets when nobody picks one. */

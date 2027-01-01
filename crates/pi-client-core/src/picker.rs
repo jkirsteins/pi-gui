@@ -1,5 +1,7 @@
 //! What the model and effort pickers show, including their Default lines.
 
+use std::borrow::Cow;
+
 /// The facts the window has about one thread's pickers.
 #[derive(Clone, Copy, Debug, Default)]
 #[allow(
@@ -7,6 +9,8 @@
     reason = "independent facts the window sends; no two exclude each other"
 )]
 pub struct Facts<'a> {
+    /// How the model in use is billed, when that can be said.
+    pub billing_label: Option<&'a str>,
     /// The name of the model in use, when there is one.
     pub model_label: Option<&'a str>,
     /// The thread's effort; none for a model without thinking levels.
@@ -39,7 +43,7 @@ pub struct Facts<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picker<'a> {
     /// The button text.
-    pub badge: &'a str,
+    pub badge: Cow<'a, str>,
     /// The Default line is the active one.
     pub is_default: bool,
     /// The second text of the Default line.
@@ -76,9 +80,13 @@ pub fn view<'a>(facts: &Facts<'a>) -> View<'a> {
         };
         Picker {
             badge: if model_is_default {
-                DEFAULT
+                facts
+                    .billing_label
+                    .map_or(Cow::Borrowed(DEFAULT), |billing| {
+                        Cow::Owned(format!("{DEFAULT} - {billing}"))
+                    })
             } else {
-                facts.model_label.unwrap_or(fallback)
+                Cow::Borrowed(facts.model_label.unwrap_or(fallback))
             },
             is_default: model_is_default,
             default_value: facts
@@ -89,9 +97,11 @@ pub fn view<'a>(facts: &Facts<'a>) -> View<'a> {
     let level = facts.thinking_level.filter(|level| !level.is_empty());
     // New thread keeps the picker without a level, so that an effort can still be picked there.
     let thinking = (level.is_some() || !facts.show_default_value).then(|| Picker {
-        badge: level
-            .filter(|_| !facts.thinking_is_default)
-            .unwrap_or(DEFAULT),
+        badge: Cow::Borrowed(
+            level
+                .filter(|_| !facts.thinking_is_default)
+                .unwrap_or(DEFAULT),
+        ),
         is_default: facts.thinking_is_default,
         default_value: level.filter(|_| facts.thinking_is_default && facts.show_default_value),
     });
@@ -141,9 +151,22 @@ mod tests {
             (thread, Some("GPT-5"), Some("medium")),
         ] {
             let pickers = [shown.model, shown.thinking].map(Option::unwrap);
-            assert_eq!(pickers.each_ref().map(|picker| picker.badge), [DEFAULT; 2]);
+            assert_eq!(
+                pickers.each_ref().map(|picker| picker.badge.as_ref()),
+                [DEFAULT; 2]
+            );
             assert_eq!(pickers.map(|picker| picker.default_value), [model, effort]);
         }
+    }
+
+    #[test]
+    fn a_model_on_default_names_its_billing() {
+        let shown = view(&Facts {
+            billing_label: Some("API key"),
+            model_is_default: true,
+            ..facts()
+        });
+        assert_eq!(shown.model.unwrap().badge, "Default - API key");
     }
 
     #[test]
