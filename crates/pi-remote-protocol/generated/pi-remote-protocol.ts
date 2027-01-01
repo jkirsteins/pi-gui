@@ -522,6 +522,8 @@ export interface QueuedMessage {
 	can_steer?: boolean;
 	/** Whether the phone can edit the message's text. */
 	can_edit?: boolean;
+	/** Whether the message steers the running turn. */
+	steering?: boolean;
 }
 
 /** What a quiet mark says about a thread. */
@@ -1287,7 +1289,10 @@ export type ThreadAction =
 }}
 	/** Stop the running thread. */
 	| { type: "stop", content?: undefined }
-	/** Answer an open card with an option, a text, or both. */
+	/**
+	 * Answer an open card with an option, a text, or both. From protocol version 20 the command
+	 * id is the id of the answer.
+	 */
 	| { type: "answer", content: {
 	/** The request id of the card. */
 	card: string;

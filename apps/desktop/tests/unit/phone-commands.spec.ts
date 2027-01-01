@@ -3,7 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import type {
+  Message,
+  ThreadAction,
+} from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
 import { CardClaims } from "../../electron/conversation/card-claims";
 import { messageBytes } from "../../electron/remote/phone-projection";
@@ -901,7 +904,7 @@ function phoneAnswer(
   made: ReturnType<typeof cardConversation>,
   id: string,
   thread: string,
-  content: { card: string; option?: number; text?: string },
+  content: Extract<ThreadAction, { type: "answer" }>["content"],
 ) {
   return handlePhoneCommand(command(id, thread, { type: "answer", content }), made.phone);
 }

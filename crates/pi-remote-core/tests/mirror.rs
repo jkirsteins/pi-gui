@@ -916,6 +916,7 @@ fn stale_case_snapshot(status: ThreadStatus, queued: bool, card: bool, read_only
             attachments: 0,
             can_steer: false,
             can_edit: false,
+            steering: false,
         }];
     }
     if card {

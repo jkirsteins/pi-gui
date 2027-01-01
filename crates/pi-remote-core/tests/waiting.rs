@@ -217,6 +217,7 @@ fn with_message_id(id: &str, in_queue: bool) -> Message {
             attachments: 0,
             can_steer: false,
             can_edit: false,
+            steering: false,
         }];
     }
     Message::StateSnapshot(snapshot)

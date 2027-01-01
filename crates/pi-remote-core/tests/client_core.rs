@@ -575,6 +575,7 @@ impl Surface for Phone {
                     attachments: 0,
                     can_steer: false,
                     can_edit: false,
+                    steering: false,
                 }]
             } else {
                 Vec::new()

@@ -15,7 +15,7 @@
 
 ## 2. The protocol
 
-- [ ] 2.1 Version 20 with `ANSWER_ID_SINCE_VERSION`, the optional `steering` of `QueuedMessage`, the README and the generated types. `projectQueue` fills `steering`.
+- [x] 2.1 Version 20 with `ANSWER_ID_SINCE_VERSION`, the optional `steering` of `QueuedMessage`, the README and the generated types. `projectQueue` fills `steering`.
 
 ## 3. The shared core
 

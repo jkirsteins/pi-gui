@@ -284,6 +284,9 @@ pub struct QueuedMessage {
     /// Whether the phone can edit the message's text.
     #[serde(default, skip_serializing_if = "is_false")]
     pub can_edit: bool,
+    /// Whether the message steers the running turn.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub steering: bool,
 }
 
 /// A base folder the New project form suggests. Needs protocol version 11.
@@ -1031,7 +1034,8 @@ pub enum ThreadAction {
     },
     /// Stop the running thread.
     Stop,
-    /// Answer an open card with an option, a text, or both.
+    /// Answer an open card with an option, a text, or both. From protocol version 20 the command
+    /// id is the id of the answer.
     Answer {
         /// The request id of the card.
         card: String,
