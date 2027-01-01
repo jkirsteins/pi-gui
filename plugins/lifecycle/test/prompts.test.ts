@@ -1346,6 +1346,57 @@ test("the cost code and the designer prompt name no project, platform or suite",
     );
 });
 
+function hasParts(text: string, parts: string[]) {
+  for (const part of parts) assert.ok(text.includes(part), `missing: ${part}`);
+}
+
+test("the lead's try-first rules", () => {
+  hasParts(section(read("lead.md"), "Try first"), [
+    "The first line of its prompt must be exactly `Prototype: <short name>`, with no `Role:` header.",
+    "a new branch `proto/<short-name>`",
+    "in discuss `origin/<base>`",
+    "in design the same plus the draft design",
+    "from build onwards the task's latest pushed commit",
+    '"Try a prototype first (recommended)" and "Build it without a prototype"',
+    '"Keep it", "Change it" and "Drop it"',
+    "`ask_reason`",
+    "`gh pr ready --undo`",
+    '`set_stage` with `stage: "review"`',
+    "Never merge the prototype branch.",
+    "or the same as in design while the task has no pushed commit",
+    "do not have the change archived or the pull request marked ready, and do not call `set_stage` for the next stage",
+    "This also holds when Merge is yours to decide.",
+    "before you start the prototype: when the task is in the merge queue",
+  ]);
+  hasParts(section(read("lead.md"), "Review"), [
+    "When no blocking finding is open and no prototype waits for the user's decision (see Try first), tell the implementer to archive",
+  ]);
+});
+
+test("the helper's prototype rules", () => {
+  hasParts(section(read("helper.md"), "Prototype"), [
+    "Work in a clone of the repository in a new sub-folder of the scratch folder",
+    "Do not use `git worktree add`",
+    "Push only the prototype branch",
+    "Never open a pull request",
+    "Write no spec and no new tests.",
+    "Report how to get the build",
+    "where it differs from what the prompt asked, the shortcuts you took",
+    "When nothing differs from the prompt, or you took no shortcut, say that too.",
+  ]);
+});
+
+test("the shared rules name the prototype exception", () => {
+  const rule = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("1. "));
+  assert.ok(rule, "rule 1");
+  hasParts(rule, [
+    "The one exception is a prototype",
+    "It lives on its own branch and is never merged.",
+  ]);
+});
+
 test("the lead's instructions cover helper settings", () => {
   const lines = read("lead.md").split("\n");
   const helper = lines.find((line) =>
@@ -1358,7 +1409,7 @@ test("the lead's instructions cover helper settings", () => {
 
 test("one-off work is a task and not a scenario in the prompts", () => {
   hasLines(read("always.md"), [
-    "1. The contract is an OpenSpec change in `openspec/changes/<name>/`, and its scenarios are the acceptance criteria. Nothing is built that is not in an approved change. One-off work is done once and changes no product behaviour, for example a release or a documentation edit. It is a task in the change's `tasks.md`, never a requirement or a scenario.",
+    "1. The contract is an OpenSpec change in `openspec/changes/<name>/`, and its scenarios are the acceptance criteria. Nothing is built that is not in an approved change. The one exception is a prototype: something the user tries before they decide. It lives on its own branch and is never merged. One-off work is done once and changes no product behaviour, for example a release or a documentation edit. It is a task in the change's `tasks.md`, never a requirement or a scenario.",
   ]);
   hasLines(read("designer.md"), [
     "- One-off work becomes a task in `tasks.md` too. Name the command that proves it, when one exists. Every change to product behaviour still needs a scenario, also when it is small or a side effect of one-off work.",
