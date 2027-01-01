@@ -9,7 +9,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { marked } from "marked";
@@ -752,10 +751,26 @@ test("the implementer follows the designer's review fix plan", () => {
   ]);
 });
 
+test("the designer writes specs as concise behavioural contracts", () => {
+  hasLines(read("designer.md"), [
+    "- Write OpenSpec specifications as durable, concise behavioural contracts, not as descriptions of automated tests:",
+    "  - Each requirement should describe one observable behaviour.",
+    "  - Each scenario should cover one coherent behavioural case, not one sentence of a prompt. Merge scenarios that check the same behaviour.",
+    "  - Use AND only to extend the preceding condition, action or outcome, not to append unrelated test cases.",
+    "  - Avoid arbitrary test fixture values, exhaustive input permutations, internal call assertions and test execution commands.",
+    "  - Include exact numerical limits only when they represent meaningful product or protocol constraints.",
+    "  - Define shared constraints centrally rather than repeating them across scenarios.",
+    "  - Preserve important edge cases without reproducing the mechanics of their automated tests.",
+    "  - Prefer the smallest specification that unambiguously captures the intended behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for.",
+    "  - When fixing a bug, amend the underlying behavioural contract rather than mechanically appending a regression test description.",
+  ]);
+});
+
 test("the designer writes a minimum viable contract in simplified technical English", () => {
   const text = read("designer.md");
   hasLines(text, [
-    "- Write the minimum viable contract. Use the fewest requirements and scenarios that cover the change: one scenario per behaviour, not one per sentence of a prompt. Merge scenarios that check the same behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for. Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
+    "- Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
+    "  - Prefer the smallest specification that unambiguously captures the intended behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for.",
     "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
   ]);
   assert.doesNotMatch(text, /\u2014/);
@@ -1287,15 +1302,14 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
       'has a check command on its "Check:" line that could actually fail if the behaviour were wrong.',
     ),
   );
-  const root = new URL("../", import.meta.url);
-  const walk = (folder: URL): string[] =>
-    readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory()
-        ? walk(new URL(`${entry.name}/`, folder))
-        : [fileURLToPath(new URL(entry.name, folder))],
+  const prompts = new URL("../prompts/", import.meta.url);
+  for (const file of readdirSync(prompts))
+    assert.ok(
+      !readFileSync(new URL(file, prompts), "utf8").includes("Verified by"),
+      `${file} mentions Verified by`,
     );
-  for (const file of [...walk(new URL("prompts/", root)), ...walk(new URL("src/", root))])
-    assert.ok(!readFileSync(file, "utf8").includes("Verified by"), `${file} mentions Verified by`);
+  for (const kind of ["design", "scope", "amendment"] as const)
+    assert.ok(!buildGatePrompt(kind, []).includes("Verified by"), `${kind} mentions Verified by`);
 });
 
 test("the implementer takes screenshots of visible work and reports them", () => {

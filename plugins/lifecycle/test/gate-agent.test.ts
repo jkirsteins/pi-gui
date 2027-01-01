@@ -123,3 +123,23 @@ test("an independent check that times out or is stopped fails", async () => {
   assert.match(JSON.stringify(stopped.failures), /stopped/);
   assert.equal(seen[1].aborted, true);
 });
+
+test("both checklists reject scenarios that read as tests", () => {
+  for (const [kind, scenarios] of [
+    ["design", "the scenarios that new-scenarios.md lists"],
+    ["amendment", "the added or changed scenarios"],
+  ] as const) {
+    const prompt = buildGatePrompt(kind, files);
+    const items = prompt
+      .slice(prompt.indexOf("Checklist:\n"), prompt.indexOf("\nReply with one JSON object"))
+      .split("\n")
+      .filter((l) => /^\d+\. /.test(l))
+      .map((l) => l.replace(/^\d+\. /, ""));
+    for (const item of [
+      `None of ${scenarios} reads as a test description instead of one behavioural case. A scenario fails this item when it sets up arbitrary fixture values, lists input variants one by one, asserts internal calls or code structure, or uses AND to add an unrelated case. An exact value that is itself a product or protocol rule passes, and so does an important edge case. Name the scenario in the reason.`,
+      `None of ${scenarios} is a regression test added for a bug fix in place of an amended rule. It fails this item when it replays how a bug happened and no requirement text states the corrected rule. Name the scenario in the reason.`,
+    ]) {
+      assert.ok(items.includes(item), `missing checklist item in ${kind}: ${item.slice(0, 80)}`);
+    }
+  }
+});

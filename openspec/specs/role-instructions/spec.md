@@ -270,15 +270,13 @@ The implementer's instructions SHALL tell it to make review fixes by the designe
 
 ### Requirement: The designer writes a minimum contract in simplified technical English
 
-The designer's instructions SHALL tell it to write the minimum viable contract: the fewest requirements and scenarios that cover the change, and one test per behaviour. They SHALL tell it to write everything it produces in simplified technical English. This covers the proposal, the design, the tasks, and the specs and their scenarios.
+The designer's instructions SHALL tell it to add no scenario for behaviour that is already covered or for a guard nobody asked for, and to give each behaviour one test. They SHALL tell it to write everything it produces in simplified technical English. This covers the proposal, the design, the tasks, and the specs and their scenarios.
 
 #### Scenario: The writing rules in the designer's instructions
 
-- **WHEN** `plugins/lifecycle/prompts/designer.md` is read
-- **THEN** one line says to write the minimum viable contract with the fewest requirements and scenarios, one scenario per behaviour and not one per sentence of a prompt
-- **AND** the same line says to merge scenarios that check the same behaviour, to add no scenario for behaviour that is already covered or for a guard nobody asked for, and to give each behaviour one test, not a unit test plus a thread-level test of the same rule
-- **AND** another line says to write everything in simplified technical English, names the proposal, the design, the tasks, the specs and the scenarios, and asks for short sentences, common words, one idea per sentence and the active voice
-- **AND** that line says never to use em dashes and to use only characters you can type on a standard keyboard, and the file contains no em dash character
+- **WHEN** a designer gets its instructions
+- **THEN** they limit it to scenarios and tests that the change needs
+- **AND** they ask for simplified technical English in everything it writes
 
 ### Requirement: The designer cuts scope to the MVP and reports every cut
 
@@ -565,15 +563,15 @@ The lead's instructions SHALL tell the lead to start a designer at `medium` by d
 
 ### Requirement: The prompts and checklists put scenario checks in tasks.md
 
-Rule 2 of the shared rules (`plugins/lifecycle/prompts/always.md`) SHALL say that specs carry no check commands, and that the change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section. The implementer and babysitter instructions and the design and amendment checklists SHALL name that section. No prompt or checklist SHALL mention `Verified by` lines.
+Rule 2 of the shared rules (`plugins/lifecycle/prompts/always.md`) SHALL say that specs carry no check commands, and that the change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section. The implementer and babysitter instructions and the design checklist SHALL name that section. The amendment checklist SHALL ask about the "Check:" line of each scenario. No prompt or checklist SHALL mention `Verified by` lines.
 
 #### Scenario: Rule 2, the role lines and the checklists name the mapping
 
-- **WHEN** `plugins/lifecycle/prompts/always.md` and every file under `plugins/lifecycle/prompts` and `plugins/lifecycle/src` are read
-- **THEN** rule 2 of `always.md` says that specs carry no check commands, and that `tasks.md` maps each scenario in a `## Scenario checks` section under a `###` capability heading and a `####` requirement heading, one line per scenario
-- **AND** `implementer.md` and `babysitter.md` each have a line that names the `## Scenario checks` section of the change's `tasks.md`
-- **AND** the prompt that `buildGatePrompt` builds for the design check names the `## Scenario checks` section of tasks.md, and the one it builds for the amendment check names each scenario's "Check:" line
-- **AND** no file under `plugins/lifecycle/prompts` or `plugins/lifecycle/src` contains the text "Verified by"
+- **WHEN** an agent gets the shared rules, the implementer or babysitter instructions, or the design checklist
+- **THEN** they point it to the `## Scenario checks` section of the change's `tasks.md` for the check of each scenario
+- **AND** the shared rules say that specs carry no check commands
+- **AND** the amendment checklist asks about the "Check:" line of each scenario
+- **AND** no prompt or checklist mentions `Verified by` lines
 
 ### Requirement: The lead keeps a merge approval until the pull request is merged
 
@@ -810,6 +808,18 @@ The lead's instructions SHALL give a rule for an implementer's effort: `low` by 
 
 - **WHEN** the lead's instructions are read
 - **THEN** they no longer say "Choose the effort from the difficulty of the work"
+
+### Requirement: The designer writes specs as concise behavioural contracts
+
+The designer's instructions SHALL tell it to write specs as durable, concise behavioural contracts, not as descriptions of automated tests.
+
+#### Scenario: The writing rules in the designer's instructions
+
+- **WHEN** a designer gets its instructions
+- **THEN** they ask for one observable behaviour per requirement, one coherent case per scenario, and AND only to extend the line before it
+- **AND** they tell it to avoid arbitrary fixture values, exhaustive input permutations, internal call assertions and test commands, and to give exact limits only for real product or protocol constraints
+- **AND** they tell it to define shared constraints once, to keep important edge cases without their test mechanics, and to prefer the smallest unambiguous specification
+- **AND** they tell it to amend the underlying contract when it fixes a bug, not to append a regression test description
 
 ### Requirement: The designer prefers cheap checks and states their cost
 
