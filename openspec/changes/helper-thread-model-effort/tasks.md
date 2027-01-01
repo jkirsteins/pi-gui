@@ -14,9 +14,9 @@ Write each test first and see it fail. Commit and push after each scenario that 
 
 ## 3. Lifecycle plugin
 
-- [ ] 3.1 Write `plugins/lifecycle/test/lifecycle-helper-settings.test.ts`. Use `lifecycle-worker-model.test.ts` as the pattern.
-- [ ] 3.2 Add the gate to the `tool_call` hook, in the order of design decision 1. Share the model checks with `switchWorkerModel` in one function.
-- [ ] 3.3 Post the lead's decision in `tool_result` and drop it in `tool_execution_end` (design decision 5).
+- [x] 3.1 Write `plugins/lifecycle/test/lifecycle-helper-settings.test.ts`. Use `lifecycle-worker-model.test.ts` as the pattern.
+- [x] 3.2 Add the gate to the `tool_call` hook, in the order of design decision 1. Share the model checks with `switchWorkerModel` in one function.
+- [x] 3.3 Post the lead's decision in `tool_result` and drop it in `tool_execution_end` (design decision 5).
 - [ ] 3.4 In `prompts/lead.md`, add the helper settings line and add `create_child_thread` to the "You decide" line. Add the test to `plugins/lifecycle/test/prompts.test.ts`.
 
 ## 4. Real app
