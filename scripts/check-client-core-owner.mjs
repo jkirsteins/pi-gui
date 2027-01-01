@@ -292,7 +292,7 @@ const THREAD_LIST_FUNCTIONS = {
   "archive-family": ["descendantThreads", "workflowTreeOf", "archiveOrderUnder"],
   "lead-decisions": ["resolveDecisions", "resolvedValues"],
   workflows: ["blockingDependencies"],
-  "stage-title": ["isFinishedStage"],
+  "stage-title": ["isFinishedStage", "shownStage"],
   "thread-list-facts": ["isTaskWorkspace"],
 };
 const THREAD_LIST_FACTS = `${CONTRACTS}/thread-list-facts.ts`;

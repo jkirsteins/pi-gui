@@ -21,6 +21,8 @@ import {
   seedNamedTextSessionFixture,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
+import type { WorkflowRecord } from "../../contracts/workflows";
+import { writeWorkflowsFile } from "../../electron/workflows/workflow-store";
 import { makeLifecycleTaskWorktree } from "../helpers/stop-work-rig";
 
 const DISCUSS_TITLE = "[Discuss] Shape the intake";
@@ -513,3 +515,71 @@ async function sampleBadge(
     return { text: hex(text), background: hex(background) };
   }, selector);
 }
+
+test("a workflow row shows no working stage", async () => {
+  const userDataDir = await makeUserDataDir("pi-stage-workflow-");
+  const agentDir = join(userDataDir, "agent");
+  const workspacePath = await makeWorkspace("stage-workflow");
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  const seed = (title: string) =>
+    seedNamedTextSessionFixture(agentDir, workspacePath, {
+      title,
+      userText: `Synthetic ${title}`,
+      assistantText: "Reply",
+    });
+  const running = await seed("[Discuss] Running epic");
+  const ended = await seed("[Done] Ended epic");
+  await seed("[Discuss] Plain lead");
+  const workflow = (
+    id: string,
+    sessionId: string,
+    status: "waiting" | "merged",
+  ): WorkflowRecord => ({
+    id,
+    workspaceId: workspacePath,
+    sessionId,
+    projectWorkspaceId: workspacePath,
+    parentTask: "TASK-1",
+    parentTitle: "Epic",
+    concurrency: 1,
+    nodes: [
+      { taskId: "TASK-1.1", title: "First", ordinal: 1, waitsOn: [], status: "failed", error: "x" },
+      { taskId: "TASK-1.2", title: "Second", ordinal: 2, waitsOn: ["TASK-1.1"], status },
+    ],
+  });
+  await writeWorkflowsFile(join(userDataDir, "workflows.json"), [
+    workflow("wf-1", running.sessionId, "waiting"),
+    workflow("wf-2", ended.sessionId, "merged"),
+  ]);
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+    scrubProviderEnv: true,
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await showAllThreads(window);
+    const row = (title: string) => window.locator(".session-row", { hasText: title });
+    const badges = async (title: string) => ({
+      workflow: await row(title).locator(".session-row__workflow").allTextContents(),
+      stage: await row(title).locator(".session-row__stage").allTextContents(),
+      title: await row(title).locator(".session-row__title").textContent(),
+    });
+    await expect(row("Plain lead").locator(".session-row__stage")).toHaveText("Discuss");
+    await expect(row("Running epic").locator(".session-row__workflow")).toHaveText("Workflow");
+    expect(await badges("Running epic")).toEqual({
+      workflow: ["Workflow"],
+      stage: [],
+      title: "Running epic",
+    });
+    expect(await badges("Ended epic")).toEqual({
+      workflow: ["Workflow"],
+      stage: ["Done"],
+      title: "Ended epic",
+    });
+  } finally {
+    await harness.close();
+  }
+});
