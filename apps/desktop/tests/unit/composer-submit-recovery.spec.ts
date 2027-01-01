@@ -350,7 +350,7 @@ test("a failed edit or command loses no text and no image", async () => {
   });
   const all = [image("queued-image"), image("draft-image"), image("added-image")];
   expect(edit.held()).toEqual({ draft: "edited\n\ndraft", attachments: all, saved: all });
-  expect(editState).toMatchObject({ messageId: "queued", restoreDraft: "draft" });
+  expect(editState).toBeUndefined();
 
   const command = composerHost("idle", "/deploy", "sent-image");
   command.host.conversationState.sessionCommandsBySession.set(key, [

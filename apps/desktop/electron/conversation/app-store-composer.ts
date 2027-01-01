@@ -1105,7 +1105,7 @@ async function sendComposerSubmit(
       attachments: attachmentsWith(edit.restoreAttachments, held),
     };
   };
-  /** Hands a failed edit or command back to the composer. */
+  /** Hands a failed edit or command back to the composer; a refused edit ends there. */
   const putBack = async (
     edit: QueuedComposerEditState | undefined,
     publishDraft = false,
@@ -1113,6 +1113,9 @@ async function sendComposerSubmit(
     const back = joinReturnedInput({ text: textInput, attachments }, composerNow(edit));
     holdComposerInput(store, key, back);
     if (publishDraft) store.setComposerDraftForSession(sessionRef, back.text, "command");
+    if (edit && store.getQueuedComposerEditState(sessionRef)?.messageId === edit.messageId) {
+      store.setQueuedComposerEditState(sessionRef, undefined);
+    }
     await store.persistComposerAttachments(key, back.attachments);
   };
   /** Keeps the message with its reason, and takes what it was sent from out of the composer. */
@@ -1506,9 +1509,6 @@ async function sendComposerSubmit(
     if (!keepsComposer) {
       // An extension command cleared the shown draft before sending, so the text goes there too.
       await putBack(editingState, resolvedRuntimeSlashCommand?.source === "extension");
-    }
-    if (editingState) {
-      store.setQueuedComposerEditState(sessionRef, editingState);
     }
     if (cardText) throw error;
     if (!taken) attempt.failed(describeStoreError(error));
