@@ -130,7 +130,7 @@ This section is one-off work with no scenario.
 
 Both findings are accepted. No scenario and no check command changes. Write each test first and see it fail. All paths are under `plugins/lifecycle/`.
 
-- [ ] R1.1 The copy of a change lacks the project's own OpenSpec schemas. Accepted under rule 1: the run reproduces it. `amend_contract` runs `openspec validate` in the copy that `snapshotChange` makes. OpenSpec ignores `skip_specs` there when `.openspec.yaml` names a schema from the project's `openspec/schemas/`, because the copy does not hold that folder. A change with specs is not affected: with such a schema it validates in the copy with and without `.openspec.yaml`.
+- [x] R1.1 The copy of a change lacks the project's own OpenSpec schemas. Accepted under rule 1: the run reproduces it. `amend_contract` runs `openspec validate` in the copy that `snapshotChange` makes. OpenSpec ignores `skip_specs` there when `.openspec.yaml` names a schema from the project's `openspec/schemas/`, because the copy does not hold that folder. A change with specs is not affected: with such a schema it validates in the copy with and without `.openspec.yaml`.
   - Test, in `test/design-changes.test.ts`. Add `readFileSync` and `rmSync` to the `node:fs` import, and `snapshotChange` to the import from `../src/design-changes.ts`. Add this test at the end. Before the fix it fails with `ENOENT` for `schema.yaml`.
 
     ```ts
@@ -171,7 +171,7 @@ Both findings are accepted. No scenario and no check command changes. Write each
      */
     ```
 
-- [ ] R1.2 A `## No specs` section that holds only a horizontal rule counts as a reason. Accepted under rule 1: the run reproduces it, and it breaks the scenario "A change without specs that does not say why".
+- [x] R1.2 A `## No specs` section that holds only a horizontal rule counts as a reason. Accepted under rule 1: the run reproduces it, and it breaks the scenario "A change without specs that does not say why".
   - Test, in `test/gates.test.ts`: replace the body of "design fails for a change marked as having no specs that does not say why" with the code below. Before the fix it fails for the second proposal, because the gate passes.
 
     ```ts
@@ -193,4 +193,4 @@ Both findings are accepted. No scenario and no check command changes. Write each
     }
     ```
 
-- [ ] R1.3 Run `pnpm test` in `plugins/lifecycle` and `pnpm check` at the repository root. Commit this section of `tasks.md` with the first fix, and push. Do not run the eval again: the checklist text does not change.
+- [x] R1.3 Run `pnpm test` in `plugins/lifecycle` and `pnpm check` at the repository root. Commit this section of `tasks.md` with the first fix, and push. Do not run the eval again: the checklist text does not change.
