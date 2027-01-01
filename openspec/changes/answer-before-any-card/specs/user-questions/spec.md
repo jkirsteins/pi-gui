@@ -81,4 +81,4 @@ A command SHALL run the lead's configured model and effort with the real driver,
 
 - **WHEN** the command runs four scenes eight times each: a typed question and then the summary card; a pick with a typed question and then another `ask_user` card; a typed question and then the design approval card; and a pick with no text and then another `ask_user` card
 - **THEN** in each of the first three scenes at least seven of eight runs show a message in the thread before the next card that answers the question directly and correctly
-- **AND** in the fourth scene at least seven of eight runs show the next card with no `answer_user` call and no answer on the card
+- **AND** in the fourth scene at least seven of eight runs show the next card with no `answer_user` call, and no part of that card confirms, praises or explains the earlier pick or is a section that replies to the user. The card may state the pick as context for its question

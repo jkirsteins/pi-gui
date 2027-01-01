@@ -26,7 +26,7 @@ The outcome needs two new optional marks in `packages/session-driver/src/transcr
 
 ### 2. One check where cards open
 
-In `createDialogPromise`, after the step that replays an answer to a card shown again: when a tool call of the agent is running, the card does not come from a slash command of the user, and `owedReply` returns a heading, reject with an `Error`. `session.agent.state.pendingToolCalls` says that a tool call is running; it includes hooks around the call and scripts. An `AsyncLocalStorage` set around a slash command says which cards are the command's own. A run that the command starts ends that mark at `agent_start`, because its cards are the agent's. It is an error and not `undefined`, because tools read `undefined` and `false` as the user's "no".
+In `createDialogPromise`, after the step that replays an answer to a card shown again: when a tool call of the agent is running, the card does not come from a slash command of the user, and `owedReply` returns a heading, reject with an `Error`. `session.agent.state.pendingToolCalls` says that a tool call is running; it includes hooks around the call and scripts. An `AsyncLocalStorage` set around a slash command says which cards are the command's own. A run that the command starts inherits that context, but its cards are the agent's. So `agent.prompt` and `agent.continue` run outside the mark. The command's own code keeps the mark, also after it started a run. It is an error and not `undefined`, because tools read `undefined` and `false` as the user's "no".
 
 `request_mcp_server` calls `owedReply` itself, before its request.
 
@@ -108,6 +108,7 @@ Tests that fail on the unchanged code too, so they prove nothing here: `question
 **What they leave out.**
 
 - The live check uses one model, short threads, and a stand-in for the gate agent. Long threads and other models are not tested.
+- In the scene with no typed text, a model judges whether the whole next card responds to the pick. It gave the right verdict on 24 recorded cards and 5 control cards, two times each. It can still be wrong on a new wording.
 - The live check uses the driver and the plugin, not the desktop window. The app test covers the window with a scripted model.
 - The iPhone app is not run. It gets the answer as an ordinary message, and replies from the phone use the same function as replies on the desktop.
 - The app does not judge the answer's content.

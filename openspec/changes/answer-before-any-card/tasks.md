@@ -64,6 +64,18 @@ Tasks:
 - [x] 6.9 (finding 10) In `answer-reply.live.mjs`, fail a run in Q1 to Q3 when the next card is the wrong one, and fail P1 when its card has an "Answer to your ..." heading. Check it with the reviewer's `eval-mock`: the command must exit 1. Do not run the live check again for this: all 32 recorded runs of the final code also pass the stricter rule.
 - [x] 6.10 Run `pnpm check`, the plugin tests, the driver tests and the scenario checks except the live one. Commit and push.
 
+## Review fix round 2
+
+Findings of the review at `65432f0d2`. Both are accepted. The fixes were built and run in a clone at that commit. Apply `fix-round-2.patch` from the task's scratch folder with `git apply`. It holds all of 7.1 to 7.3.
+
+- [ ] 7.1 (slash command, rule 1) In `session-supervisor.ts`, make `userCommand` an `AsyncLocalStorage<boolean>`. Remove `startedRun` and its lines in `agent_start`. Add `leaveCommandInRuns(session)`, called after `installMessageId(session)`. It wraps `agent.prompt` and `agent.continue` once per agent, so that they run with the mark `false`. `createDialogPromise` checks when a tool call is pending and `userCommand.getStore()` is not true (Decision 2).
+- [ ] 7.2 Tests in `reply-owed.test.mts`. Let the command `hold` start or queue a message, and remove the command `begin`.
+  - New, under "What needs no answer": "a slash command's own card while a tool of the run it started runs". It fails before 7.1: the command's card never shows.
+  - Extended, under "Every kind of card is refused after every kind of typed reply": "in a run that a slash command started". It covers the run, a message queued at the end of the run, and a later run while the command is open. It fails when the wrap of `agent.continue`, or the whole wrap, is removed.
+  - New, in the same group: "after a message that a slash command queued into the run". It passes before 7.1 too and guards that direction.
+- [ ] 7.3 (live check, rule 3) In `answer-reply.live.mjs`, replace the heading pattern of P1 with a judge that reads the whole card and its options (`cardJudgePrompt`). P1 passes only when the judge says "no". Use one `ask` function for both judges. Write the whole card to the output file. Check it without a model: with `--only P1 --trials 1 --parallel 1`, the command must exit 1 with `--root` at `review-346-pass2/eval-inline` and at `review-346-pass2/eval-heading`, and exit 0 with `--root` at `eval-no`, where the stub judge says "no". All three are in the scratch folder. Do not run the live check again for this.
+- [ ] 7.4 Run `pnpm check` and `reply-owed.test.mts`. Commit the code with the edits of `design.md`, the spec and this file. Push.
+
 ## Scenario checks
 
 ### user-questions
