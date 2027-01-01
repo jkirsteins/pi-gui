@@ -8,7 +8,7 @@
 
 ## 2. The eval
 
-- [ ] 2.1 Copy `eval/live/try-first.live.mjs` and `eval/live/try-first/tools.ts` from the task's scratch folder to `plugins/lifecycle/test/live/`. Format them as the repository does.
+- [x] 2.1 Copy `eval/live/try-first.live.mjs` and `eval/live/try-first/tools.ts` from the task's scratch folder to `plugins/lifecycle/test/live/`. Format them as the repository does.
 - [ ] 2.2 Run `node plugins/lifecycle/test/live/try-first.live.mjs` once in full and put the numbers in the pull request description. When a scene fails, report the failing runs to the lead before you change any wording.
 
 ## 3. Finish
