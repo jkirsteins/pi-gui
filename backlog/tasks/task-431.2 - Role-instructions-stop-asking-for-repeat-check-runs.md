@@ -1,10 +1,10 @@
 ---
 id: TASK-431.2
 title: Role instructions stop asking for repeat check runs
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T07:55:16Z'
-updated_date: '2027-01-01T09:45:11Z'
+updated_date: '2027-01-01T09:45:31Z'
 labels:
   - lifecycle
 dependencies:
@@ -52,3 +52,9 @@ This waits on TASK-431.1, because the instructions should tell workers to run ch
 
 2026-12-31: OpenSpec change: fewer-repeat-check-runs. Understanding confirmed. Decision (workflow thread, counts as the user's): the quarantine goes into a separate change, so the pr gate's scope check stays as it is; that part of the last criterion is dropped. The babysitter criterion no longer refers to recorded results, because no recording of worker runs exists: TASK-431.1 was closed unmerged and TASK-431.6 replaces it. The new instructions must stay compatible with TASK-431.6 ending the implementer's pass with check_gate stage pr.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #334: https://github.com/jkirsteins/pi-gui/pull/334
+<!-- SECTION:FINAL_SUMMARY:END -->
