@@ -5,6 +5,7 @@ import { section } from "../diagnostics/lag-probe-active";
 import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type {
+  SessionModelSelection,
   CreateSessionOptions,
   ExtensionFlagValues,
   SessionConfig,
@@ -13,6 +14,7 @@ import type {
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type {
+  WorkspaceRecord,
   CreateProjectInput,
   CreateSessionInput,
   DesktopAppState,
@@ -63,6 +65,7 @@ export interface WorkspaceOwnerHost {
   readonly worktreeRoot: string;
   readonly isAppWorktreePath: (path: string) => Promise<boolean>;
   initialize(): Promise<void>;
+  whileRemovingWorkspace<T>(workspaceId: string, remove: () => Promise<T>): Promise<T>;
   workspaceState(): WorkspaceStateView;
   setActiveSession(sessionRef: SessionRef): void;
   /** Sets the draft of a thread no window has opened yet. */
@@ -108,6 +111,15 @@ export interface WorkspaceOwnerHost {
   endArchiving(sessionRef: SessionRef): void;
   /** Called after a thread's archive write: removes the worktree it owns, if any. */
   retireOwnedWorktree(sessionRef: SessionRef): void;
+  /** Whether archiving the thread removes folders of its own: a worktree and its scratch folder. */
+  ownsTaskFolders(sessionRef: SessionRef): boolean;
+  /**
+   * Closes the task of a thread that owns task folders: one turn to clean up, which ends by itself
+   * or when its time is up, then the task's report. Does nothing for any other thread.
+   */
+  closeTask(sessionRef: SessionRef): Promise<void>;
+  /** Starts that turn behind the caller. True while it is going; false when there is none to wait for. */
+  beginClosingTurn(sessionRef: SessionRef): boolean;
   withError(error: unknown): Promise<DesktopAppState>;
   withErrorHandling(fn: () => Promise<DesktopAppState>): Promise<DesktopAppState>;
   selectSessionFast(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
@@ -138,7 +150,15 @@ export interface WorkspaceOwnerHost {
   settleQuickAnswer(sessionRef: SessionRef): void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   noteSessionCreated(sessionRef: SessionRef): void;
-  buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
+  buildCreateSessionOptions(
+    workspaceId: string,
+    folder?: string,
+  ): Promise<CreateSessionOptions | undefined>;
+  /** The model a new lifecycle role thread of the project starts on, if it has one. */
+  roleStartModel(
+    workspaceId: string,
+    workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform">,
+  ): Promise<SessionModelSelection | undefined>;
   /** Check a new thread's flag choices against the flags this workspace's extensions registered. */
   resolveExtensionFlags(
     workspaceId: string,
@@ -189,8 +209,12 @@ export interface WorkspaceOwner {
   archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   /** Archives every thread `lead` started, children first, leaving `lead` and the selection alone. */
   archiveDescendants(lead: WorkspaceSessionTarget): Promise<void>;
-  /** Archives a finished lead's workers, then the lead only if it is idle. Never stops a run; throws on failure. */
-  archiveFinishedLead(lead: SessionRef): Promise<void>;
+  /**
+   * Archives a finished lead's workers, then the lead only if it is idle. Never stops a run; throws
+   * on failure. False when the lead's closing turn was started instead: ask again once it is idle.
+   * With `wait` it waits for that turn and always archives.
+   */
+  archiveFinishedLead(lead: SessionRef, options?: { readonly wait?: boolean }): Promise<boolean>;
   /** Archives only if the driver confirms nothing is in flight; throws instead of reporting. */
   archiveIdleSession(sessionRef: SessionRef): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
@@ -234,9 +258,12 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     renameSession: (target, title) => renameSession(store, target, title),
     archiveSession: (target) => archiveSession(store, target),
     archiveDescendants: (lead) => archiveDescendants(store, lead),
-    archiveFinishedLead: async (lead) => {
+    archiveFinishedLead: async (lead, options) => {
+      // The workflow loop must not wait for a turn: a later pass archives the lead.
+      if (!options?.wait && store.beginClosingTurn(lead)) return false;
       await archiveDescendants(store, lead);
       await archiveIdleSession(store, lead);
+      return true;
     },
     archiveIdleSession: (sessionRef) => archiveIdleSession(store, sessionRef),
     unarchiveSession: (target) => unarchiveSession(store, target),
@@ -338,12 +365,14 @@ async function removeWorkspace(
 ): Promise<DesktopAppState> {
   await store.initialize();
 
-  return store.withErrorHandling(async () => {
-    await store.driver.removeWorkspace(workspaceId);
-    return store.refreshState(
-      fallbackSelectionAfterWorkspaceRemoval(store.workspaceState(), workspaceId),
-    );
-  });
+  return store.withErrorHandling(() =>
+    store.whileRemovingWorkspace(workspaceId, async () => {
+      await store.driver.removeWorkspace(workspaceId);
+      return store.refreshState(
+        fallbackSelectionAfterWorkspaceRemoval(store.workspaceState(), workspaceId),
+      );
+    }),
+  );
 }
 
 async function changeWorkspaceIcon(
@@ -483,6 +512,26 @@ async function archiveSession(
   });
 }
 
+/**
+ * The closing step of every archive. A thread that owns task folders gets one turn to stop what
+ * its task started, while the folders still exist. Every run of the family stops first, so that
+ * nothing starts again behind the closing turn.
+ */
+async function closeTasks(
+  store: WorkspaceOwnerHost,
+  threads: readonly WorkspaceSessionTarget[],
+  notified?: WorkspaceSessionTarget,
+): Promise<void> {
+  const owners = threads.map(toSessionRef).filter((ref) => store.ownsTaskFolders(ref));
+  if (owners.length === 0) return;
+  for (const thread of threads) {
+    const sessionRef = toSessionRef(thread);
+    await store.stopThreadRunIfBusy(sessionRef, { dropNotice: thread !== notified });
+    await store.cancelPendingDialogsForSession(sessionRef, { questions: true });
+  }
+  for (const owner of owners) await store.closeTask(owner);
+}
+
 // Nothing in an archived thread keeps going: its run stops, its queue is dropped and its
 // scheduled tasks are deleted. A thread other than `notified` is owed no notice that its run was stopped.
 async function archiveThreads(
@@ -491,6 +540,7 @@ async function archiveThreads(
   notified?: WorkspaceSessionTarget,
   archived: SessionRef[] = [],
 ): Promise<void> {
+  await closeTasks(store, threads, notified);
   try {
     for (const thread of threads) {
       const sessionRef = toSessionRef(thread);
@@ -526,6 +576,8 @@ async function archiveIdleSession(
   sessionRef: SessionRef,
 ): Promise<DesktopAppState> {
   await store.initialize();
+  // A busy thread gets no closing turn here: the guarded write below refuses its archive.
+  await store.closeTask(sessionRef);
   // The guarded write comes first: a refused archive leaves pins and titles alone.
   // An agent asked for this, so the user's selection stays where it is.
   await store.driver.archiveSessionIfIdle(sessionRef);

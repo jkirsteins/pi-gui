@@ -16,6 +16,19 @@ export interface ThreadDefault {
   readonly thinkingLevel?: string;
 }
 
+type ThreadFacts = Parameters<typeof threadDefault>[0];
+type RoleFacts = Omit<ThreadFacts, "runsWorkflow">;
+
+/** The model a thread with a lifecycle role starts on; none without a role or a usable role model. */
+export function roleStartModel(facts: RoleFacts): SessionModelSelection | undefined {
+  return roleOf(facts)?.models.find((model) =>
+    facts.runtime?.models.some(
+      (entry) =>
+        entry.available && entry.providerId === model.provider && entry.modelId === model.modelId,
+    ),
+  );
+}
+
 export function threadDefault(facts: {
   readonly workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform"> | undefined;
   readonly lifecycleEnabled: boolean;
@@ -24,31 +37,49 @@ export function threadDefault(facts: {
   readonly runsWorkflow: boolean;
   readonly runtime: RuntimeSnapshot | undefined;
 }): ThreadDefault {
-  const { runtime, childGoal } = facts;
-  const billed = ({ provider, modelId }: { provider: string; modelId: string }) => {
-    const billing = defaultBillingOf(runtime, provider);
-    return { provider, modelId, ...(billing ? { billing } : {}) };
-  };
-
-  if (facts.lifecycleEnabled && facts.workspace && isTaskWorkspace(facts.workspace)) {
-    const role = childGoal === undefined ? "lead" : workerRoleOfBrief(childGoal);
-    if (role) {
-      const brief = childGoal === undefined ? undefined : parseBrief(childGoal);
-      const entry = resolveRole(
-        role,
-        roles as RoleTable,
-        brief && !("error" in brief) ? brief.effort : undefined,
-      );
-      return {
-        models: [entry, ...(entry.fallback ? [entry.fallback] : [])].map(billed),
-        thinkingLevel: role === "lead" && facts.runsWorkflow ? "high" : entry.effort,
-      };
-    }
+  const role = roleOf(facts);
+  if (role) {
+    return {
+      models: role.models,
+      thinkingLevel: role.role === "lead" && facts.runsWorkflow ? "high" : role.effort,
+    };
   }
 
-  const { provider, modelId, thinkingLevel } = newThreadDefaults(runtime);
+  const { runtime } = facts;
+  const { provider, modelId, billing, thinkingLevel } = newThreadDefaults(runtime);
   return {
-    models: provider && modelId ? [billed({ provider, modelId })] : [],
+    models:
+      provider && modelId
+        ? [billing ? { provider, modelId, billing } : billed(runtime, { provider, modelId })]
+        : [],
     ...(thinkingLevel ? { thinkingLevel } : {}),
+  };
+}
+
+function billed(
+  runtime: RuntimeSnapshot | undefined,
+  { provider, modelId }: { provider: string; modelId: string },
+): SessionModelSelection {
+  const billing = defaultBillingOf(runtime, provider);
+  return { provider, modelId, ...(billing ? { billing } : {}) };
+}
+
+/** The thread's lifecycle role with its role table models and effort. */
+export function roleOf({ workspace, lifecycleEnabled, childGoal, runtime }: RoleFacts) {
+  if (!lifecycleEnabled || !workspace || !isTaskWorkspace(workspace)) return undefined;
+  const role = childGoal === undefined ? "lead" : workerRoleOfBrief(childGoal);
+  if (!role) return undefined;
+  const brief = childGoal === undefined ? undefined : parseBrief(childGoal);
+  const entry = resolveRole(
+    role,
+    roles as RoleTable,
+    brief && !("error" in brief) ? brief.effort : undefined,
+  );
+  return {
+    role,
+    effort: entry.effort,
+    models: [entry, ...(entry.fallback ? [entry.fallback] : [])].map((model) =>
+      billed(runtime, model),
+    ),
   };
 }

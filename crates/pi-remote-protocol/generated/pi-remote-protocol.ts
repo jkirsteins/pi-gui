@@ -4,6 +4,26 @@
  */
 export type RedirectUrl = string;
 
+/** One archived task or thread of the archive list. Needs protocol version 20. */
+export interface ArchivedTask {
+	/** The thread id. */
+	thread: string;
+	/** The thread's title. */
+	title: string;
+	/** The name of the project the thread belongs to. */
+	project: string;
+	/** The epic the task was a subtask of, when it was one. */
+	epic?: string;
+	/** When the thread was archived, as an ISO 8601 time. */
+	archived_at: string;
+	/** The task's length and disk space in a few words, for its row, when it has a report. */
+	summary?: string;
+	/** The lines of the task's closing report, its length first. Empty for a thread without one. */
+	report?: string[];
+	/** The thread's own account of what it cleaned up, word for word, when it gave one. */
+	cleanup?: string;
+}
+
 /** A comment on a task. Needs protocol version 10. */
 export interface BacklogComment {
 	/** The comment's markdown. */
@@ -711,6 +731,11 @@ export interface ThreadSummary {
 	workflow_progress?: string;
 	/** The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14. */
 	merge_status?: string;
+	/**
+	 * The disk space of the thread's task, as the desktop shows it, for example "38 GB". Set only
+	 * for a task that takes a lot of space. Optional in every protocol version.
+	 */
+	disk_size?: string;
 	/** The thread's pause. Left out when there is none. */
 	pause?: ThreadPause;
 	/** The pause action the desktop's thread menu offers. Left out when there is none. */
@@ -1081,6 +1106,13 @@ export type Message =
 	id: string;
 	/** The lane id, `<repository>:<base>`. */
 	lane: string;
+}}
+	/** Asks for the archived tasks and threads. Needs protocol version 20. */
+	| { type: "archive_request", content?: undefined }
+	/** The archived tasks and threads the user started, newest first. Needs protocol version 20. */
+	| { type: "archive_list", content: {
+	/** The tasks; the desktop sends the newest 100 at most. */
+	tasks?: ArchivedTask[];
 }}
 	/** Asks for a thread's decision settings. Needs protocol version 13. */
 	| { type: "thread_decisions_request", content: {

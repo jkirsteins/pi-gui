@@ -64,7 +64,9 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await openSettings(window);
     await openSettingsSection(window, "Models");
     await expect(settingsWorkspacePicker(window)).toHaveCount(0);
-    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue("openai:gpt-5");
+    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue(
+      "openai:gpt-5:api",
+    );
 
     await openSettingsSection(window, "General");
     await window.getByRole("button", { name: "Per repo" }).click();
@@ -77,17 +79,23 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await expect(settingsWorkspacePicker(window).locator("option")).toHaveCount(2);
     await settingsWorkspacePicker(window).selectOption({ label: rootWorkspaceA.name });
     await expect(settingsWorkspacePicker(window)).toHaveValue(rootWorkspaceA.id);
-    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue("openai:gpt-5");
+    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue(
+      "openai:gpt-5:api",
+    );
     await setEnabledModels(
       window,
       ["GPT-4o (OpenAI - API key)", "GPT-4.1 (OpenAI - API key)"],
       ["GPT-5 (OpenAI - API key)"],
     );
-    await window.getByLabel("Default model", { exact: true }).selectOption("openai:gpt-4o");
-    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue("openai:gpt-4o");
+    await window.getByLabel("Default model", { exact: true }).selectOption("openai:gpt-4o:api");
+    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue(
+      "openai:gpt-4o:api",
+    );
 
     await settingsWorkspacePicker(window).selectOption({ label: rootWorkspaceB.name });
-    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue("openai:gpt-5");
+    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue(
+      "openai:gpt-5:api",
+    );
 
     await window.getByRole("button", { name: "Back to app", exact: true }).click();
     await selectSession(window, "Repo B global session");
@@ -160,8 +168,10 @@ test("switches between app-global and per-repo model scope while worktrees inher
       ["GPT-5 (OpenAI - API key)", "GPT-4.1 (OpenAI - API key)"],
       ["GPT-4o (OpenAI - API key)"],
     );
-    await window.getByLabel("Default model", { exact: true }).selectOption("openai:gpt-5");
-    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue("openai:gpt-5");
+    await window.getByLabel("Default model", { exact: true }).selectOption("openai:gpt-5:api");
+    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue(
+      "openai:gpt-5:api",
+    );
 
     await window.getByRole("button", { name: "Back to app", exact: true }).click();
     await expect(

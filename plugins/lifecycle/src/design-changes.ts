@@ -1,4 +1,5 @@
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,13 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import {
-  designSummary,
-  specOutline,
-  type BadgeTone,
-  type DesignOutline,
-  type DesignTab,
-} from "./ask.ts";
+import { specOutline, type BadgeTone, type DesignOutline, type DesignTab } from "./ask.ts";
+import type { GateFile } from "./gate-agent.ts";
 import { changeDir } from "./gates.ts";
 import { checksSection, reviewBar, specFiles } from "./spec.ts";
 import { taskDir } from "./state.ts";
@@ -105,8 +101,9 @@ function copyFolders(root: string) {
 }
 
 /**
- * Copies every `.md` file of the change, read through any link, into a temp folder laid out like a
- * checkout, so the design check, the card and the saved copy all read one version of it.
+ * Copies every `.md` file of the change, its `.openspec.yaml` and the project's OpenSpec schemas,
+ * read through any link, into a temp folder laid out like a checkout, so the design check, the card
+ * and the saved copy all read one version of it.
  */
 export function snapshotChange(root: string, change: string): string {
   const snapshot = mkdtempSync(join(tmpdir(), "pi-lifecycle-shown-"));
@@ -117,7 +114,7 @@ export function snapshotChange(root: string, change: string): string {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith(".md")) {
+      else if (entry.name.endsWith(".md") || entry.name === ".openspec.yaml") {
         const out = join(into, relative(source, path));
         mkdirSync(dirname(out), { recursive: true });
         writeFileSync(out, readFileSync(path, "utf8"));
@@ -126,6 +123,10 @@ export function snapshotChange(root: string, change: string): string {
   };
   walk(source);
   mkdirSync(into, { recursive: true });
+  // OpenSpec ignores `skip_specs` when it cannot find the schema that `.openspec.yaml` names.
+  const schemas = join(root, "openspec/schemas");
+  if (existsSync(schemas))
+    cpSync(schemas, join(snapshot, "openspec/schemas"), { recursive: true, dereference: true });
   return snapshot;
 }
 
@@ -136,6 +137,43 @@ const checkLines = (text: string) => text.split("\n").filter((line) => CHECK_LIN
 /** Like same, but check lines must match exactly: whitespace inside a command can change its result. */
 const sameText = (a: string, b: string) =>
   same(a, b) && checkLines(a).join("\n") === checkLines(b).join("\n");
+
+/** The check line that scenarios held before checks moved to tasks.md. Main specs can still have it. */
+const OLD_CHECK_LINE = /^\s*- \*\*Verified by:\*\* `.+`\s*$/;
+const scenarioKey = (title: string, lines: string[]) =>
+  squash([title, ...lines.filter((line) => !OLD_CHECK_LINE.test(line))].join("\n"));
+
+/** The design check judges only these; a MODIFIED requirement also repeats its old scenarios. */
+export function newScenariosFile(root: string, changeFolder: string): GateFile {
+  const known = new Set(
+    specOutline(join(root, "openspec")).groups.flatMap((group) =>
+      group.items.flatMap((item) =>
+        item.details.map((detail) => scenarioKey(detail.title, detail.markdown.split("\n"))),
+      ),
+    ),
+  );
+  const listed = specOutline(changeFolder).groups.flatMap((group) =>
+    group.items
+      .filter((item) => item.badge !== "Removed")
+      .flatMap((item) =>
+        item.details
+          .filter((detail) => {
+            const lines = detail.markdown.split("\n");
+            // specOutline ends a scenario with the check from tasks.md; that line is not spec text.
+            if (CHECK_LINE.test(lines[lines.length - 1]!)) lines.pop();
+            return !known.has(scenarioKey(detail.title, lines));
+          })
+          .map(
+            (detail) =>
+              `- specs/${group.title}/spec.md, requirement "${item.title}", scenario "${detail.title}"`,
+          ),
+      ),
+  );
+  return {
+    path: "new-scenarios.md",
+    content: `The scenarios that are new or reworded in this change. Every other scenario is old text that the change carries along.\n\n${listed.join("\n") || "(none)"}`,
+  };
+}
 
 function diffBlock(oldText: string, newText: string, indent = ""): string {
   const a = oldText.split("\n");
@@ -367,6 +405,7 @@ export function designChanges(
   change: string,
   reason: string | undefined,
   current: string = changeDir(root, change),
+  summary = "",
 ): { message: string; tab: DesignTab } | undefined {
   const approved = approvedCopyDir(root, change);
   if (!existsSync(join(approved, "specs"))) return undefined;
@@ -399,7 +438,7 @@ export function designChanges(
       : []),
   ];
   return {
-    message: `${head}\n\n${designSummary(current, change)}`,
+    message: summary ? `${head}\n\n${summary}` : head,
     tab: {
       label: "Changes",
       markdown: head,

@@ -13,6 +13,8 @@ export interface ScriptedChatRequest {
   readonly toolParameters: Readonly<Record<string, unknown>>;
   /** The session the request belongs to, as pi sends it (header or prompt cache key). */
   readonly sessionId?: string;
+  readonly model?: string;
+  readonly reasoningEffort?: string;
 }
 
 /**
@@ -87,6 +89,8 @@ export async function startScriptedOpenAiServer(
         messages?: { role: string; content: unknown }[];
         tools?: { function?: { name?: string; parameters?: unknown } }[];
         prompt_cache_key?: string;
+        model?: string;
+        reasoning_effort?: string;
       };
       const header = (name: string) => {
         const value = request.headers[name];
@@ -111,6 +115,8 @@ export async function startScriptedOpenAiServer(
           ),
         ),
         ...(sessionId ? { sessionId } : {}),
+        ...(payload.model ? { model: payload.model } : {}),
+        ...(payload.reasoning_effort ? { reasoningEffort: payload.reasoning_effort } : {}),
       };
       requests.push(scripted);
       const next = await reply(scripted);

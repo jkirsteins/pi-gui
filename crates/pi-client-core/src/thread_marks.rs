@@ -9,6 +9,8 @@ pub enum Mark {
     Pausing,
     /// The user paused the thread.
     UserPaused,
+    /// The task has written nothing for a long time.
+    Stalled,
     /// The thread, or one under it, runs.
     Running,
     /// A start waits for a free slot.
@@ -31,10 +33,11 @@ pub enum Mark {
 
 impl Mark {
     /// Every mark, at the number the window knows it by.
-    pub const ALL: [Mark; 12] = [
+    pub const ALL: [Mark; 13] = [
         Mark::Waiting,
         Mark::Pausing,
         Mark::UserPaused,
+        Mark::Stalled,
         Mark::Running,
         Mark::Slot,
         Mark::Paused,
@@ -56,8 +59,8 @@ impl Mark {
 /// Facts about a thread itself, or about the threads under it, as bits.
 ///
 /// The nested facts use only [`QUESTION`](Self::QUESTION), [`RUNNING`](Self::RUNNING),
-/// [`PAUSED_WAIT`](Self::PAUSED_WAIT), [`SLOT_WAIT`](Self::SLOT_WAIT), [`CI`](Self::CI) and
-/// [`SLEEPING`](Self::SLEEPING).
+/// [`PAUSED_WAIT`](Self::PAUSED_WAIT), [`SLOT_WAIT`](Self::SLOT_WAIT), [`CI`](Self::CI),
+/// [`SLEEPING`](Self::SLEEPING) and [`STALLED`](Self::STALLED).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Facts(pub u32);
 
@@ -94,6 +97,9 @@ impl Facts {
     /// A task member whose lead waits on CI checks.
     pub const TASK_CI: u32 = 1 << 14;
 
+    /// The task is stalled.
+    pub const STALLED: u32 = 1 << 15;
+
     /// The facts with [`CI`](Self::CI) set for a sleeping task member whose lead waits on CI.
     /// Apply it to each thread before joining the facts of several threads.
     #[must_use]
@@ -127,7 +133,7 @@ pub struct RowMark {
 }
 
 /// The one mark of a row. First match wins: own question, nested question (not for a finished
-/// row), the thread's own pause, own run, a start waiting at the turn gate, ready (not while in
+/// row), the thread's own pause, own stall, nested stall (neither for a finished row), own run, a start waiting at the turn gate, ready (not while in
 /// the merge queue), nested run, nested turn-gate wait, own CI wait, own sleep, nested CI wait,
 /// nested sleep, own failure, own unseen update.
 #[must_use]
@@ -157,6 +163,14 @@ pub fn thread_mark(own: Facts, nested: Facts) -> RowMark {
         } else {
             Mark::UserPaused
         });
+    }
+    if !own.has(Facts::FINISHED) {
+        if own.has(Facts::STALLED) {
+            return mine(Mark::Stalled);
+        }
+        if nested.has(Facts::STALLED) {
+            return below(Mark::Stalled);
+        }
     }
     if own.has(Facts::RUNNING) {
         return mine(Mark::Running);
@@ -208,6 +222,24 @@ pub fn is_finished_stage(stage: &str) -> bool {
     matches!(stage, "Done" | "Merged" | "Closed")
 }
 
+/// The stage a thread's row shows. A merged pull request shows "Merged"; a task in the merge queue
+/// shows "Queued", because "Ready" would say that it waits for the user. A workflow row shows only
+/// a finished stage: each subtask has its own stage.
+#[must_use]
+pub fn shown_stage(stage: &str, merged: bool, queued: bool, workflow: bool) -> Option<&str> {
+    if is_finished_stage(stage) {
+        Some(stage)
+    } else if workflow {
+        None
+    } else if merged {
+        Some("Merged")
+    } else if queued {
+        Some("Queued")
+    } else {
+        Some(stage)
+    }
+}
+
 /// Whether a thread has a row of its own at the top of a list: it is no task member and is not
 /// nested under another row.
 #[must_use]
@@ -233,7 +265,7 @@ pub fn folder_activity(marks: impl IntoIterator<Item = Mark>) -> Activity {
     for mark in marks {
         match mark {
             Mark::Waiting => activity.waiting = true,
-            Mark::Running => activity.running = true,
+            Mark::Running | Mark::Stalled => activity.running = true,
             _ => continue,
         }
         activity.count += 1;

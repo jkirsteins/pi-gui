@@ -548,3 +548,26 @@ The system SHALL greet.
   assert.equal(details[0]!.markdown.split("\n").at(-1), "- **Check:** `node --test hello`");
   assert.equal(details[1]!.markdown.split("\n").at(-1), "- **Check:** `node --test bye`");
 });
+
+test("the approval summary shows the checks total and no expensive section when no check is expensive", () => {
+  const scenario = (name: string, command: string, takes: string) =>
+    `#### Scenario: ${name}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`${command}\`\n- **Takes:** ${takes}\n`;
+  const spec = `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${scenario("one", "node a.mjs", "about 20 s")}\n${scenario("two", "node a.mjs", "about 80 s")}\n${scenario("three", "xcodebuild test -scheme App", "about 2 min")}\n${scenario("four", "node b.mjs", "about 1 h")}`;
+  const summary = designSummary(change({ "specs/a/spec.md": spec }), "c1");
+  assert.ok(summary.includes("**Checks:** 3 checks, about 63 minutes for one pass."));
+  assert.ok(!summary.includes("Expensive checks"));
+});
+
+test("the approval summary says that a change has no specs and why", () => {
+  const dir = change({
+    ".openspec.yaml": "schema: spec-driven\nskip_specs: true\n",
+    "proposal.md": "## What Changes\n\n- README\n\n## No specs\n\nOnly the README changes.\n",
+  });
+  const summary = designSummary(dir, "readme");
+  assert.ok(
+    summary.startsWith(
+      "**Checks:** none. This change has no specs.\n\n**No specs**\n\nOnly the README changes.",
+    ),
+  );
+  assert.doesNotMatch(summary, /Acceptance criteria/);
+});

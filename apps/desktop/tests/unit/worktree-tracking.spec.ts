@@ -30,3 +30,38 @@ test("a retirement that cannot be saved removes nothing", async () => {
   expect(removed).toEqual([]);
   expect(tracker.retiredWorktrees().size).toBe(0);
 });
+
+test("a record keeps whether its folders keep a running total, and live lists the worktrees not retired", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "worktree-tracking-"));
+  const make = () =>
+    new WorktreeTracker(
+      dir,
+      async () => undefined,
+      () => undefined,
+    );
+  const tracker = make();
+  const first = { workspaceId: "a", sessionId: "one" };
+  const second = { workspaceId: "b", sessionId: "two" };
+  await tracker.record({
+    path: join(dir, "a"),
+    branchName: "pi/a",
+    projectPath: join(dir, "project"),
+    owner: first,
+    totalsKept: true,
+  });
+  await tracker.record({
+    path: join(dir, "b"),
+    branchName: "pi/b",
+    projectPath: join(dir, "project"),
+    owner: second,
+  });
+  const again = make();
+  await again.load();
+  expect(again.live().map((entry) => [entry.path, entry.totalsKept])).toEqual([
+    [join(dir, "a"), true],
+    [join(dir, "b"), undefined],
+  ]);
+  again.retire(first);
+  await again.idle();
+  expect(again.live().map((entry) => entry.path)).toEqual([join(dir, "b")]);
+});

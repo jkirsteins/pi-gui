@@ -40,6 +40,8 @@ enum Theme {
         static let accent = Color(light: 0x526795, dark: 0x9aaed8)
         static let error = Color(light: 0xc45666, dark: 0xe05467)
         static let success = Color(light: 0x2ea043, dark: 0x40c977)
+        static let warningInk = Color(light: 0x9a5200, dark: 0xe8a04c)
+        static let errorInk = Color(light: 0xb23b4d, dark: 0xf0808f)
         static let warning = Color(light: 0xd97706, dark: 0xd97706)
         static let merged = Color(light: 0x8250df, dark: 0xa371f7)
         static let doneInk = Color(light: 0x2a5831, dark: 0xa8dfbc)

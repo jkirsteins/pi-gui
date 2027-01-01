@@ -151,6 +151,7 @@ type ConversationOwner = Pick<
   | "addComposerAttachments"
   | "removeComposerAttachment"
   | "editQueuedComposerMessage"
+  | "editFailedMessage"
   | "cancelQueuedComposerEdit"
   | "removeQueuedComposerMessage"
   | "steerQueuedComposerMessage"
@@ -200,6 +201,7 @@ type SettingsOwner = Pick<
   | "loadWorkspaceRuntime"
   | "setModelSettingsScopeMode"
   | "setDefaultModel"
+  | "finishModelSetup"
   | "setDefaultThinkingLevel"
   | "loginProvider"
   | "logoutProvider"
@@ -673,14 +675,24 @@ export function registerDesktopIpc({
   );
   ipcMain.handle(
     desktopIpc.setDefaultModel,
-    (event, rawWorkspaceId: unknown, rawProvider: unknown, rawModel: unknown) =>
+    (
+      event,
+      rawWorkspaceId: unknown,
+      rawProvider: unknown,
+      rawModel: unknown,
+      rawBilling: unknown,
+    ) =>
       run(event, () =>
         owners.settings.setDefaultModel(
           expectNonEmptyString(rawWorkspaceId, "workspaceId"),
           expectNonEmptyString(rawProvider, "provider"),
           expectNonEmptyString(rawModel, "modelId"),
+          expectOptionalBilling(rawBilling, "billing"),
         ),
       ),
+  );
+  ipcMain.handle(desktopIpc.finishModelSetup, (event) =>
+    run(event, () => owners.settings.finishModelSetup()),
   );
   ipcMain.handle(
     desktopIpc.setDefaultThinkingLevel,
@@ -1377,6 +1389,19 @@ export function registerDesktopIpc({
         ? run
         : immediate;
       return dispatch(event, () => owners.conversation.submitComposer(target, text, options));
+    },
+  );
+  ipcMain.handle(
+    desktopIpc.editFailedMessage,
+    (event, rawMessageId: unknown, rawDraft: unknown) => {
+      const target = windows.targetForSender(event.sender);
+      return run(event, () =>
+        owners.conversation.editFailedMessage(
+          target,
+          expectNonEmptyString(rawMessageId, "messageId"),
+          expectString(rawDraft, "draft"),
+        ),
+      );
     },
   );
   // Card buttons carry extension-authored data, so only the app's own frame may send them.

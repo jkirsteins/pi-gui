@@ -1,3 +1,4 @@
+import type { DesktopSubmitOptions } from "../../contracts/ipc";
 import type { BillingType } from "@pi-gui/session-driver/billing";
 import { isAbsolute } from "node:path";
 import { isMessageId } from "../../contracts/message-id";
@@ -657,13 +658,7 @@ export function expectComposerAttachments(
   return assertComposerAttachmentsAccepted([], attachments);
 }
 
-export function expectOptionalDeliverOptions(value: unknown):
-  | {
-      readonly deliverAs?: "steer" | "followUp";
-      readonly messageId?: string;
-      readonly editedMessageId?: string;
-    }
-  | undefined {
+export function expectOptionalDeliverOptions(value: unknown): DesktopSubmitOptions | undefined {
   if (value === undefined) {
     return undefined;
   }
@@ -683,6 +678,10 @@ export function expectOptionalDeliverOptions(value: unknown):
     ...(deliverAs ? { deliverAs } : {}),
     ...(messageId ? { messageId } : {}),
     ...(editedMessageId ? { editedMessageId } : {}),
+    ...(record.retry === true ? { retry: true } : {}),
+    ...(record.attachmentIds === undefined
+      ? {}
+      : { attachmentIds: expectStringArray(record.attachmentIds, "options.attachmentIds") }),
   };
 }
 

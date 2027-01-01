@@ -239,6 +239,10 @@ pub struct ThreadSummary {
     /// The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_status: Option<String>,
+    /// The disk space of the thread's task, as the desktop shows it, for example "38 GB". Set only
+    /// for a task that takes a lot of space. Optional in every protocol version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_size: Option<String>,
     /// The thread's pause. Left out when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause: Option<ThreadPause>,
@@ -474,6 +478,32 @@ pub struct DecisionEntry {
     pub cost: String,
     /// What it changes.
     pub impact: String,
+}
+
+/// One archived task or thread of the archive list. Needs protocol version 20.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedTask {
+    /// The thread id.
+    pub thread: String,
+    /// The thread's title.
+    pub title: String,
+    /// The name of the project the thread belongs to.
+    pub project: String,
+    /// The epic the task was a subtask of, when it was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic: Option<String>,
+    /// When the thread was archived, as an ISO 8601 time.
+    pub archived_at: String,
+    /// The task's length and disk space in a few words, for its row, when it has a report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// The lines of the task's closing report, its length first. Empty for a thread without one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub report: Vec<String>,
+    /// The thread's own account of what it cleaned up, word for word, when it gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleanup: Option<String>,
 }
 
 /// One decision type of a thread or a project with its setting. Needs protocol version 13.
@@ -1554,6 +1584,14 @@ pub enum Message {
         id: String,
         /// The lane id, `<repository>:<base>`.
         lane: String,
+    },
+    /// Asks for the archived tasks and threads. Needs protocol version 20.
+    ArchiveRequest,
+    /// The archived tasks and threads the user started, newest first. Needs protocol version 20.
+    ArchiveList {
+        /// The tasks; the desktop sends the newest 100 at most.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tasks: Vec<ArchivedTask>,
     },
     /// Asks for a thread's decision settings. Needs protocol version 13.
     ThreadDecisionsRequest {

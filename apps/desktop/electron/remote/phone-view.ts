@@ -6,6 +6,7 @@ import type {
   TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/desktop-state";
+import type { TaskReport } from "../../contracts/task-report";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import type { IntentOfThread } from "../../contracts/thread-intent";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
@@ -30,11 +31,13 @@ import {
   projectMergeQueue,
   type PhoneMergeHost,
 } from "./phone-merge-queue";
+import { archiveListMessage } from "./phone-archive";
 import { projectDecisionsMessage, threadDecisionsMessage } from "./phone-decisions";
 import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import {
   handlePhoneStart,
   newThreadOptionsMessage,
+  recordSentOptions,
   threadModelOptionsMessage,
   type PhoneStartHost,
   handlePhoneCreateProject,
@@ -67,19 +70,26 @@ import {
 
 export type { PhoneChange, PhoneProjection };
 
+const NEW_THREAD_OPTIONS_SINCE_VERSION = 6;
+
 export interface PhoneViewHost {
   snapshot(): DesktopAppState;
   subscribe(listener: (state: DesktopAppState) => void): () => void;
   subscribeToExtensionUi(listener: (update: SessionExtensionUiUpdate) => void): () => void;
   getThreadTranscript(sessionRef: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
   threadIntent(sessionRef: SessionRef): Promise<IntentOfThread>;
+  /** Loads a workspace's models into the state. */
+  loadModels(workspaceId: string): Promise<void>;
   send(message: Message): void;
   readonly uploads: {
     readonly root: string;
     readonly measure: (bytes: Buffer) => ImageSize | undefined;
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments" | "dropAttachments">;
-  readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
+  readonly start: Omit<
+    PhoneStartHost,
+    "takeAttachments" | "dropAttachments" | "sendOptions" | "showsOptions"
+  >;
   readonly create: PhoneCreateHost;
   readonly mergeQueue: PhoneMergeHost;
   /** The protocol version of the phone's session; the newest when it is not known. */
@@ -87,6 +97,8 @@ export interface PhoneViewHost {
   readonly projects: PhoneProjectHost;
   readonly runs: PhoneRunHost;
   readonly backlog: PhoneBacklogHost;
+  /** The reports of the tasks that closed, oldest first. */
+  taskReports(): readonly TaskReport[];
   readProjectIcon(
     workspaceId: string,
   ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>;
@@ -195,6 +207,8 @@ export class PhoneView {
   private openKey: string | undefined;
   private lastProjection: PhoneProjection | undefined;
   private refreshId = 0;
+  /** Settles when the newest projection is with the scheduler. */
+  private refreshing: Promise<unknown> = Promise.resolve();
   private readonly uploads: PhoneUploads;
   private readonly runWatch: PhoneRunWatch;
   private readonly backlog: PhoneBacklog;
@@ -328,8 +342,12 @@ export class PhoneView {
           dropAttachments: (command) => this.uploads.drop(command),
         });
         if (result instanceof Promise) {
+          const { type } = (message.content as { action?: { type?: unknown } }).action ?? {};
+          const isMessage = type === "send" || type === "steer" || type === "queue";
           result
-            .then((answer) => {
+            .then(async (answer) => {
+              // The phone drops its sending row at the answer, so the message goes out first.
+              if (isMessage) await this.pushDueUpdate();
               if (!this.disposed) this.host.send(answer);
             })
             .catch((error: unknown) => console.error("[phone] command result failed", error));
@@ -339,13 +357,19 @@ export class PhoneView {
         return;
       }
       case "new_thread_options_request": {
-        const answer = newThreadOptionsMessage(message.content, this.host.snapshot());
-        if (answer) this.host.send(answer);
+        const content = message.content;
+        this.answerModelOptions(
+          () => newThreadOptionsMessage(content, this.host.snapshot()),
+          () => content.project,
+        );
         return;
       }
       case "thread_model_options_request": {
-        const answer = threadModelOptionsMessage(message.content, this.host.snapshot());
-        if (answer) this.host.send(answer);
+        const content = message.content;
+        this.answerModelOptions(
+          () => threadModelOptionsMessage(content, this.host.snapshot()),
+          () => findSessionByKey(this.host.snapshot(), content.thread)?.ref.workspaceId,
+        );
         return;
       }
       case "new_project_options_request":
@@ -360,6 +384,12 @@ export class PhoneView {
           takeAttachments: (command, project, ids) =>
             this.uploads.takeForStart(command, project, ids),
           dropAttachments: (command) => this.uploads.drop(command),
+          showsOptions: (this.host.phoneVersion ?? 0) >= NEW_THREAD_OPTIONS_SINCE_VERSION,
+          sendOptions: (project) =>
+            this.answerModelOptions(
+              () => newThreadOptionsMessage({ project }, this.host.snapshot()),
+              () => project,
+            ),
         });
         if (result instanceof Promise) {
           result
@@ -396,6 +426,9 @@ export class PhoneView {
           .task(message.content)
           .catch((error: unknown) => console.error("[phone] backlog failed", error));
         return;
+      case "archive_request":
+        this.host.send(archiveListMessage(this.host.snapshot(), this.host.taskReports()));
+        return;
       case "thread_decisions_request": {
         const answer = threadDecisionsMessage(this.host.snapshot(), message.content);
         if (answer) this.host.send(answer);
@@ -414,16 +447,41 @@ export class PhoneView {
     }
   }
 
-  private answer(result: Message | Promise<Message> | undefined): void {
+  /** Loads the workspace's models first when the desktop has not loaded them yet. */
+  private answerModelOptions(
+    build: () => Message | undefined,
+    workspaceOf: () => string | undefined,
+  ): void {
+    const known = build();
+    if (!known) return;
+    const workspaceId = workspaceOf();
+    if (!workspaceId || this.host.snapshot().runtimeByWorkspace[workspaceId]) {
+      this.deliver(known);
+      return;
+    }
+    this.answer(
+      this.host
+        .loadModels(workspaceId)
+        .catch((error: unknown) => console.error("[phone] model load failed", error))
+        .then(build),
+    );
+  }
+
+  private answer(result: Message | Promise<Message | undefined> | undefined): void {
     if (result instanceof Promise) {
       result
         .then((answer) => {
-          if (!this.disposed) this.host.send(answer);
+          if (answer && !this.disposed) this.deliver(answer);
         })
         .catch((error: unknown) => console.error("[phone] project answer failed", error));
     } else if (result) {
-      this.host.send(result);
+      this.deliver(result);
     }
+  }
+
+  private deliver(message: Message): void {
+    this.host.send(message);
+    recordSentOptions(message);
   }
 
   dispose(): void {
@@ -437,6 +495,16 @@ export class PhoneView {
     this.uploads
       .dispose()
       .catch((error: unknown) => console.error("[phone] uploads dispose failed", error));
+  }
+
+  private async pushDueUpdate(): Promise<void> {
+    this.refresh();
+    let awaited: Promise<unknown>;
+    do {
+      awaited = this.refreshing;
+      await awaited;
+    } while (awaited !== this.refreshing);
+    if (!this.disposed) this.scheduler.flushNow();
   }
 
   private push(projection: PhoneProjection): void {
@@ -516,7 +584,7 @@ export class PhoneView {
         return undefined;
       },
     );
-    Promise.all([this.host.getThreadTranscript(open), intent])
+    this.refreshing = Promise.all([this.host.getThreadTranscript(open), intent])
       .then(([transcript, projectedIntent]) => {
         if (id !== this.refreshId || this.disposed) return;
         this.push({

@@ -659,6 +659,7 @@ impl Model {
                 }
                 cmds.extend(self.rewatch_run());
                 cmds.extend(self.rewatch_backlog());
+                cmds.extend(self.reask_archive());
                 if self.starting.is_some() {
                     let creating = matches!(
                         self.starting.as_ref().map(|s| &s.message),

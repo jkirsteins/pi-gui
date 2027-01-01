@@ -273,6 +273,8 @@ final class DesktopE2ETests: XCTestCase {
         let namesRestoreTime = detail.label.hasPrefix("Back at") || detail.label.hasPrefix("Back on")
         XCTAssertTrue(namesRestoreTime, "the detail names the restore time: \(detail.label)")
 
+        assertListHeaderDoesNotOverlap(app, status: banner, detail: detail)
+
         alphaRow(app).tap()
         waitForLabel(banner, equals: "Anthropic plan limit reached", timeout: 30)
         send(app, "limit seen on phone")
@@ -289,6 +291,16 @@ final class DesktopE2ETests: XCTestCase {
 }
 
 extension DesktopE2ETests {
+    fileprivate func assertListHeaderDoesNotOverlap(_ app: XCUIApplication, status: XCUIElement, detail: XCUIElement) {
+        // The system wraps the status in a second element labelled "Threads", so the title is the first match.
+        let stacked = [
+            app.navigationBars["Threads"].staticTexts["Threads"].firstMatch, status, detail, alphaRow(app),
+        ]
+        for (above, below) in zip(stacked, stacked.dropFirst()) {
+            XCTAssertLessThanOrEqual(above.frame.maxY, below.frame.minY + 3, "\(above.label) is above \(below.label)")
+        }
+    }
+
     fileprivate func dragDuringStream(_ app: XCUIApplication) {
         let transcript = app.scrollViews["transcript"]
         let jump = app.buttons["jump-to-latest"]

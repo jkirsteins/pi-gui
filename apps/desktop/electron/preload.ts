@@ -1,3 +1,4 @@
+import type { DesktopSubmitOptions } from "../contracts/ipc";
 import type { BillingType } from "@pi-gui/session-driver/billing";
 import type { PickerKind } from "../contracts/extension-flags";
 import type {
@@ -431,12 +432,18 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.loadWorkspaceRuntime, workspaceId) as Promise<void>,
   setModelSettingsScopeMode: (mode: "app-global" | "per-repo") =>
     ipcRenderer.invoke(desktopIpc.setModelSettingsScopeMode, mode) as Promise<DesktopAppState>,
-  setDefaultModel: (workspaceId: string, provider: string, modelId: string) =>
+  setDefaultModel: (
+    workspaceId: string,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ) =>
     ipcRenderer.invoke(
       desktopIpc.setDefaultModel,
       workspaceId,
       provider,
       modelId,
+      billing,
     ) as Promise<DesktopAppState>,
   setDefaultThinkingLevel: (
     workspaceId: string,
@@ -833,14 +840,9 @@ contextBridge.exposeInMainWorld("piApp", {
       pendingDraftFlushHandlers.delete(handler);
     };
   },
-  submitComposer: (
-    text: string,
-    options?: {
-      readonly deliverAs?: "steer" | "followUp";
-      readonly messageId?: string;
-      readonly editedMessageId?: string;
-    },
-  ) =>
+  editFailedMessage: (messageId: string, draft: string) =>
+    ipcRenderer.invoke(desktopIpc.editFailedMessage, messageId, draft) as Promise<DesktopAppState>,
+  submitComposer: (text: string, options?: DesktopSubmitOptions) =>
     ipcRenderer.invoke(
       desktopIpc.submitComposer,
       text,
@@ -893,6 +895,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.getThemeMode) as Promise<"system" | "light" | "dark">,
   getResolvedTheme: () =>
     ipcRenderer.invoke(desktopIpc.getResolvedTheme) as Promise<"light" | "dark">,
+  finishModelSetup: () =>
+    ipcRenderer.invoke(desktopIpc.finishModelSetup) as Promise<DesktopAppState>,
   setThemeMode: (mode: "system" | "light" | "dark") =>
     ipcRenderer.invoke(desktopIpc.setThemeMode, mode) as Promise<DesktopAppState>,
   onWindowFocused: (listener: () => void) => subscribeIpc(desktopIpc.windowFocused, listener),

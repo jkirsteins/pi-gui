@@ -4,7 +4,7 @@ title: Lifecycle runs each long check as few times as possible
 status: To Do
 assignee: []
 created_date: '2026-12-16T17:20:26Z'
-updated_date: '2026-12-17T11:15:55Z'
+updated_date: '2027-01-01T10:27:46Z'
 labels:
   - lifecycle
   - gates
@@ -53,9 +53,8 @@ Related tasks: TASK-305.1 (added the check ledger), TASK-206 (prove a check in C
 <!-- AC:BEGIN -->
 - [ ] #1 A check, scenario check or whole-repo suite, that passed on some code is never run again on the same code (ignoring openspec/), whichever role or gate ran it first
 - [ ] #2 No role or gate runs a check after a change that touched only files under openspec/
-- [ ] #3 After a code change, a gate runs again only the checks whose inputs changed, and runs a check whenever its inputs cannot be determined
-- [ ] #4 A before-and-after measurement over the same task flow (build, base merge, one review fix round, merge) reports the number of check runs and total check time
-- [ ] #5 A design's scenario checks state their cost, and expensive checks run only with the user's explicit yes on the design approval card
+- [ ] #3 A before-and-after measurement over the same task flow (build, base merge, one review fix round, merge) reports the number of check runs and total check time
+- [ ] #4 A design's scenario checks state their cost, and expensive checks run only with the user's explicit yes on the design approval card
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -68,4 +67,8 @@ Related tasks: TASK-305.1 (added the check ledger), TASK-206 (prove a check in C
 - One command hung for 60 minutes (3590 s) until the bash timeout. apps/ios/scripts/ios.mjs already notes that xcodebuild sometimes hangs after the test summary. Worker runs have no time limit; gates do (CHECK_TIMEOUT_MS).
 - The design itself picked expensive checks: a 4-configuration layout matrix (small and large iPhone, light and dark, large text), value-by-value theme and type-scale checks, and colour pixel checks. The user had to step in ('you have been testing for a straight year'). The lead reworked the design to 4 scenarios: checks 1 to 3 share one simulator run on the default device, plus one existing Rust test.
 - iOS checks are not in CI (TASK-367), so every iOS run is local.
+
+2027-01-01: criterion 'After a code change, a gate runs again only the checks whose inputs changed' removed by the user's decision. TASK-431.3 measured it on 161 real tasks (15 Dec to 1 Jan): folder rules would save about 8% of re-run time (about 30 s per task), folder plus test-file rules about 16%, with a risk of silently skipping checks. The user chose not to build it. Revisit if a project often gets fixes in one language while its slow checks are in another.
+
+2027-01-01 status: TASK-431.5 (PR #184), TASK-431.2 (PR #334) and TASK-431.6 (PR #336) merged. TASK-431.3 measured and closed without code. TASK-431.1 replaced by 431.6. TASK-431.4 in discuss, eval first. Bugs filed on the way: TASK-561, TASK-567, TASK-568.
 <!-- SECTION:NOTES:END -->

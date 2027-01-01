@@ -1,5 +1,15 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdtemp, mkdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  mkdir,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -179,6 +189,66 @@ test("removeWorktree deletes the merged pi/* branch but keeps unmerged work", as
     expect(await pathExists(unmerged.path)).toBe(false);
     // Safe delete must refuse the unmerged branch: leaked branch beats lost commits.
     expect(await branchExists(repo, "pi/unmerged-1")).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a new app worktree and its scratch folder keep a running total from the start", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-totals-"));
+  try {
+    const repo = await makeRepo(root);
+    const workspace: WorkspaceRef = { workspaceId: "ws", path: repo, displayName: "repo" };
+    const kept: { path: string; entries: number }[] = [];
+    let works = true;
+    const manager = new GitWorktreeManager({
+      catalogStorage: new FakeCatalog() as unknown as CatalogStorage,
+      isAppWorktreePath: appWorktreeRootMatcher(join(root, "worktrees")),
+      keepFolderTotal: async (path) => {
+        kept.push({ path, entries: (await readdir(path)).length });
+        return works;
+      },
+    });
+    const created = await manager.createWorktree(workspace, {
+      path: join(root, "worktrees", "repo", "sized-1"),
+      branchName: "pi/sized-1",
+      startPoint: "HEAD",
+    });
+    // Each folder is marked while it is empty: the worktree before git fills it.
+    expect(kept).toEqual([
+      { path: join(root, "worktrees", "repo", "sized-1"), entries: 0 },
+      { path: join(root, "scratch", "repo", "sized-1"), entries: 0 },
+    ]);
+    expect(await pathExists(join(root, "scratch", "repo", "sized-1"))).toBe(true);
+    expect(manager.keepsTotals(created.path)).toBe(true);
+
+    // A folder that cannot keep a total is still made, and is not counted as kept.
+    works = false;
+    const plain = await manager.createWorktree(workspace, {
+      path: join(root, "worktrees", "repo", "sized-2"),
+      branchName: "pi/sized-2",
+      startPoint: "HEAD",
+    });
+    expect(manager.keepsTotals(plain.path)).toBe(false);
+
+    // A manager that cannot tell which folders are the app's marks none.
+    kept.length = 0;
+    works = true;
+    const unguarded = new GitWorktreeManager({
+      catalogStorage: new FakeCatalog() as unknown as CatalogStorage,
+      keepFolderTotal: async (path) => {
+        kept.push({ path, entries: 0 });
+        return true;
+      },
+    });
+    const other = await unguarded.createWorktree(workspace, {
+      path: join(root, "worktrees", "repo", "sized-3"),
+      branchName: "pi/sized-3",
+      startPoint: "HEAD",
+    });
+    expect(kept).toEqual([]);
+    expect(unguarded.keepsTotals(other.path)).toBe(false);
+    expect(await pathExists(join(root, "scratch", "repo", "sized-3"))).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

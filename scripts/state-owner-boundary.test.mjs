@@ -66,6 +66,7 @@ const durableStateOwners = [
       "apps/desktop/electron/scheduled-tasks/scheduled-task-store.ts",
       "apps/desktop/electron/workflows/workflow-store.ts",
       "apps/desktop/electron/merge-queue/merge-queue-store.ts",
+      "apps/desktop/electron/orchestration/silence-watch-store.ts",
       reviewedStore,
       checkpointStore,
       workspaceIconStore,
@@ -73,6 +74,7 @@ const durableStateOwners = [
       scriptRunStore,
       threadPauseStore,
       "apps/desktop/electron/platform/worktrees/worktree-tracking.ts",
+      "apps/desktop/electron/platform/worktrees/task-reports.ts",
     ],
   },
 ];

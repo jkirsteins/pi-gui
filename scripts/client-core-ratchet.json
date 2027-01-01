@@ -16,7 +16,7 @@
       "compares": 1
     },
     "apps/desktop/contracts/stage-title.ts": {
-      "decisions": 21,
+      "decisions": 18,
       "state": 0,
       "compares": 0
     },
@@ -31,7 +31,7 @@
       "compares": 0
     },
     "apps/desktop/contracts/thread-groups.ts": {
-      "decisions": 127,
+      "decisions": 126,
       "state": 0,
       "compares": 2
     },
@@ -61,7 +61,7 @@
       "compares": 1
     },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 208,
+      "decisions": 207,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -141,7 +141,7 @@
       "state": 3
     },
     "apps/desktop/src/app/secondary-surfaces.tsx": {
-      "decisions": 60,
+      "decisions": 54,
       "state": 2
     },
     "apps/desktop/src/app/topbar.tsx": {
@@ -305,7 +305,7 @@
       "state": 1
     },
     "apps/desktop/src/features/conversation/hooks/use-session-composer.tsx": {
-      "decisions": 111,
+      "decisions": 110,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
@@ -576,6 +576,10 @@
       "decisions": 12,
       "state": 4
     },
+    "apps/desktop/src/features/settings/default-model-rows.tsx": {
+      "decisions": 6,
+      "state": 0
+    },
     "apps/desktop/src/features/settings/load-mark.ts": {
       "decisions": 1,
       "state": 0
@@ -595,6 +599,10 @@
     "apps/desktop/src/features/settings/phone-pairing-code.tsx": {
       "decisions": 3,
       "state": 1
+    },
+    "apps/desktop/src/features/settings/provider-api-key-dialog.tsx": {
+      "decisions": 19,
+      "state": 2
     },
     "apps/desktop/src/features/settings/settings-appearance-section.tsx": {
       "decisions": 1,
@@ -625,7 +633,7 @@
       "state": 11
     },
     "apps/desktop/src/features/settings/settings-models-section.tsx": {
-      "decisions": 26,
+      "decisions": 17,
       "state": 2
     },
     "apps/desktop/src/features/settings/settings-notifications-section.tsx": {
@@ -637,8 +645,8 @@
       "state": 4
     },
     "apps/desktop/src/features/settings/settings-providers-section.tsx": {
-      "decisions": 39,
-      "state": 4
+      "decisions": 20,
+      "state": 2
     },
     "apps/desktop/src/features/settings/settings-sections.tsx": {
       "decisions": 1,
@@ -658,6 +666,10 @@
     },
     "apps/desktop/src/features/settings/settings-view.tsx": {
       "decisions": 16,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/use-model-settings-actions.ts": {
+      "decisions": 6,
       "state": 0
     },
     "apps/desktop/src/features/skills/pup-skills.tsx": {
@@ -697,7 +709,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx": {
-      "decisions": 67,
+      "decisions": 65,
       "state": 14
     },
     "apps/desktop/src/features/threads/hooks/use-open-in-editor.ts": {
@@ -736,6 +748,10 @@
       "decisions": 2,
       "state": 0
     },
+    "apps/desktop/src/features/threads/model-setup-panel.tsx": {
+      "decisions": 3,
+      "state": 0
+    },
     "apps/desktop/src/features/threads/new-thread-view.tsx": {
       "decisions": 23,
       "state": 1
@@ -765,7 +781,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/sidebar.tsx": {
-      "decisions": 303,
+      "decisions": 301,
       "state": 18
     },
     "apps/desktop/src/features/threads/thread-actions.tsx": {

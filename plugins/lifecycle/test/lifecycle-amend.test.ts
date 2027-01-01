@@ -214,6 +214,20 @@ test("a failed amendment check shows no card and gives the lead its findings", a
   );
   assert.ok(!existsSync(join(h.root, "ran.txt")));
   assert.deepEqual(h.state(), before);
+});
+
+test("the amendment check sees the approved contract and asks about scope, weaker checks and test descriptions", async () => {
+  const h = await approved([scenario("Hello on arrival", "a guest arrives", "true")], {
+    amendment: FAIL_AMENDMENT,
+  });
+  writeSpec(
+    h,
+    spec(
+      scenario("Hello on arrival", "a guest arrives", "true"),
+      scenario("Wave on return", "a guest returns", "touch ran.txt"),
+    ),
+  );
+  await h.call("amend_contract", { reason: "Add waving" });
   const prompt = h.prompts.at(-1)!;
   assert.ok(prompt.includes("Greet people."));
   assert.ok(prompt.includes("Hello on arrival"));
@@ -222,6 +236,7 @@ test("a failed amendment check shows no card and gives the lead its findings", a
   assert.ok(prompt.includes("Wave on return"));
   assert.ok(prompt.includes("serves something proposal.md says will change"));
   assert.ok(prompt.includes("with a weaker check"));
+  assert.ok(prompt.includes("None of the added or changed scenarios reads as a test description"));
 });
 
 test("an amendment is refused for another role, another stage, or a missing or edited approved copy", async () => {
@@ -285,4 +300,49 @@ test("an amendment that changes only the review bar shows its diff and records i
   assert.equal(h.state()!.approvedSpec, specFingerprint(h.root, "greeting"));
   assert.equal(copyFp(h.root), h.state()!.approvedSpec);
   assert.equal(h.state()!.stage, "review");
+});
+
+test("an amendment does not need durations on its checks", async () => {
+  const bare = (name: string, when: string, check: string) =>
+    `${scenario(name, when, check)}- **Takes:** none\n`;
+  const h = await approved([scenario("Hello on arrival", "a guest arrives", "true")], {
+    answers: [true],
+  });
+  writeSpec(
+    h,
+    spec(
+      scenario("Hello on arrival", "a guest arrives", "true"),
+      bare("Wave on return", "a guest returns", "test -f added"),
+    ),
+  );
+  h.write("added", "");
+  git(h.root, "add", "-A");
+  git(h.root, "commit", "-q", "-m", "amend");
+  const askedBefore = h.asked.length;
+  const result = await h.call("amend_contract", { reason: "A guest can return" });
+  assert.doesNotMatch(result, /does not say how long/);
+  assert.match(result, /The user approved the contract change/);
+  assert.equal(h.asked.length, askedBefore + 1);
+  assert.ok(readLedger(h.root).some((r) => r.command === "test -f added" && r.exitCode === 0));
+});
+
+test("a change without specs is approved with its reason and can amend its review bar", async () => {
+  const h = harness({
+    state: { stage: "design", taskName: "Greeting", change: "greeting" },
+    files: {
+      "openspec/changes/greeting/.openspec.yaml": "schema: spec-driven\nskip_specs: true\n",
+      "openspec/changes/greeting/proposal.md": `${PROPOSAL}\n## No specs\n\nOnly the README changes.\n`,
+      "openspec/changes/greeting/design.md": "## Review bar\n\nLogic only.\n",
+    },
+    confirm: () => true,
+    gate: () => PASS,
+  });
+  assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
+  assert.match(h.asked.at(-1)!.message, /Only the README changes\./);
+  writeState(h.root, { ...h.state()!, stage: "review" });
+  h.write("openspec/changes/greeting/design.md", "## Review bar\n\nNo scenario checks.\n");
+  const reply = await h.call("amend_contract", { reason: "The bar changed" });
+  assert.match(reply, /The user approved the contract change/);
+  assert.match(h.asked.at(-1)!.message, /\+.*No scenario checks\./);
+  assert.equal(h.state()!.approvedSpec, specFingerprint(h.root, "greeting"));
 });

@@ -1,66 +1,34 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   desktopShortcut,
-  getDesktopState,
   openNewThread,
   startThreadFromSurface,
   expectDefaultLine,
 } from "../helpers/electron-app";
 import {
-  EXTRA_USAGE_HEADERS,
-  PLAN_TOKEN,
-  setupFakeAnthropic,
-  streamedReply,
-  type Recorded,
-} from "../helpers/fake-anthropic";
+  PLAN,
+  API,
+  planRequest,
+  apiRequest,
+  setupBillingApp,
+  openSettings,
+  backToApp,
+  saveKey,
+  removeKey,
+  selectedSession,
+  expectRunEnded,
+  send,
+  expectRequests,
+} from "../helpers/anthropic-billing";
+import { EXTRA_USAGE_HEADERS, setupFakeAnthropic, streamedReply } from "../helpers/fake-anthropic";
 
-const KEY = "sk-ant-api03-TESTKEY1111";
-const PLAN = "Anthropic - Haiku 4.5 (latest) - Plan";
-const API = "Anthropic - Haiku 4.5 (latest) - API key";
 const EXTRA = "Anthropic - Haiku 4.5 (latest) - Extra usage";
 
-async function openSettings(window: Page, section: "Providers" | "Models"): Promise<void> {
-  await window.keyboard.press(desktopShortcut(","));
-  await expect(window.getByTestId("settings-surface")).toBeVisible();
-  await window.getByRole("button", { name: section, exact: true }).click();
-  await expect(window.locator(".view-header__title")).toHaveText(section);
-}
-
-async function backToApp(window: Page): Promise<void> {
-  await window.getByRole("button", { name: "Back to app", exact: true }).click();
-  await expect(window.getByTestId("settings-surface")).toHaveCount(0);
-}
-
-function anthropicRow(window: Page): Locator {
-  return window.getByTestId("settings-surface").locator(".settings-row", {
-    has: window.locator(".settings-row__title", { hasText: /^Anthropic/ }),
-  });
-}
-
-async function openKeyDialog(window: Page): Promise<Locator> {
-  await anthropicRow(window)
-    .getByRole("button", { name: /^(Set API key|Manage)$/ })
-    .click();
-  const dialog = window.getByTestId("provider-api-key-dialog");
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
-
-async function saveKey(window: Page): Promise<void> {
-  await openSettings(window, "Providers");
-  const dialog = await openKeyDialog(window);
-  await dialog.locator("input").fill(KEY);
-  await dialog.getByRole("button", { name: /^(Set API key|Save key)$/ }).click();
-  await expect(dialog).toHaveCount(0);
-  await backToApp(window);
-}
-
-async function removeKey(window: Page): Promise<void> {
-  await openSettings(window, "Providers");
-  const dialog = await openKeyDialog(window);
-  await dialog.getByRole("button", { name: "Remove saved key" }).click();
-  await expect(dialog).toHaveCount(0);
-  await backToApp(window);
+async function expectRunCompleted(window: Page): Promise<void> {
+  await expect
+    .poll(async () => (await selectedSession(window))?.status, { timeout: 30_000 })
+    .toBe("idle");
+  await expect(window.getByTestId("transcript")).toContainText("done");
 }
 
 /** The model button of the composer on screen; the thinking button is the second badge. */
@@ -88,42 +56,9 @@ async function pickModel(window: Page, group: string): Promise<void> {
     .click();
 }
 
-async function selectedSession(window: Page) {
-  const state = await getDesktopState(window);
-  const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
-  return workspace?.sessions.find((entry) => entry.id === state.selectedSessionId);
-}
-
-/** The fake server's 500 ends each run as failed. */
-async function expectRunEnded(window: Page): Promise<void> {
-  await expect
-    .poll(async () => (await selectedSession(window))?.status, { timeout: 30_000 })
-    .toBe("failed");
-}
-
-async function expectRunCompleted(window: Page): Promise<void> {
-  await expect
-    .poll(async () => (await selectedSession(window))?.status, { timeout: 30_000 })
-    .toBe("idle");
-  await expect(window.getByTestId("transcript")).toContainText("done");
-}
-
-async function send(window: Page, text: string): Promise<void> {
-  const composer = window.getByTestId("composer");
-  await composer.fill(text);
-  await composer.press("Enter");
-}
-
-async function expectRequests(requests: Recorded[], count: number): Promise<void> {
-  await expect.poll(() => requests.length, { timeout: 30_000 }).toBe(count);
-}
-
-const planRequest = { xApiKey: undefined, authorization: `Bearer ${PLAN_TOKEN}` };
-const apiRequest = { xApiKey: KEY, authorization: undefined };
-
 test("a thread started on the API key bills to the API key from its first request", async () => {
   test.setTimeout(120_000);
-  const app = await setupFakeAnthropic("billing-start", ["anthropic/claude-haiku-4-5"]);
+  const app = await setupBillingApp("billing-start", ["anthropic/claude-haiku-4-5"]);
   try {
     const { window } = await app.launch();
     await saveKey(window);
@@ -142,7 +77,7 @@ test("a thread started on the API key bills to the API key from its first reques
 
 test("a thread switched to the API key stays on it after a restart", async () => {
   test.setTimeout(150_000);
-  const app = await setupFakeAnthropic("billing-switch", ["anthropic/claude-haiku-4-5"]);
+  const app = await setupBillingApp("billing-switch", ["anthropic/claude-haiku-4-5"]);
   try {
     let { window } = await app.launch();
     await saveKey(window);
@@ -174,7 +109,7 @@ test("a thread switched to the API key stays on it after a restart", async () =>
 
 test("removing the API key leaves an API key thread on its choice with a notice", async () => {
   test.setTimeout(120_000);
-  const app = await setupFakeAnthropic("billing-removed", ["anthropic/claude-haiku-4-5"]);
+  const app = await setupBillingApp("billing-removed", ["anthropic/claude-haiku-4-5"]);
   try {
     const { window } = await app.launch();
     await saveKey(window);
@@ -204,7 +139,7 @@ test("removing the API key leaves an API key thread on its choice with a notice"
 
 test("the same model name shows on every desktop surface", async () => {
   test.setTimeout(150_000);
-  const app = await setupFakeAnthropic("billing-names", [
+  const app = await setupBillingApp("billing-names", [
     "anthropic/claude-haiku-4-5",
     "anthropic/claude-sonnet-4-6",
   ]);

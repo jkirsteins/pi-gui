@@ -344,9 +344,7 @@ export default function App() {
     running: selectedSessionRunning,
     workbench,
   });
-  const selectedExtensionUi = selectedSession
-    ? snapshot?.sessionExtensionUiBySession[selectedSessionKey]
-    : undefined;
+  const selectedExtensionUi = snapshot?.sessionExtensionUiBySession[selectedSessionKey];
   const timelineRows = useTimelineRows({
     transcript: pins.timeline,
     running: selectedSessionRunning,
@@ -659,6 +657,7 @@ export default function App() {
     handleComposerDrop,
     handlePastedClipboardImage,
     handleComposerKeyDown,
+    messageActions,
   } = useSessionComposer({
     api,
     desktop,
@@ -1179,6 +1178,7 @@ export default function App() {
                     onOpenTurnChange={turnChanges.openTurnChange}
                     onOpenWorkspaceFileLine={handleOpenWorkspaceFileLine}
                     onExtensionAction={runExtensionCardAction}
+                    messageActions={messageActions}
                     onMcpCardAction={runMcpCardAction}
                     extensionToolLabels={extensionToolLabels}
                     workspacePath={selectedWorkspace.path}

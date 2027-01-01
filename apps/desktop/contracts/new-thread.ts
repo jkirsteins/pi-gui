@@ -2,6 +2,7 @@ import type { BillingType } from "@pi-gui/session-driver/billing";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ComposerAttachment, NewThreadEnvironment, StartThreadInput } from "./desktop-state";
+import { missingBilling, type ModelSelection } from "./model-options";
 import { EFFORT_PICKED_FLAG, MODEL_PICKED_FLAG, STARTED_BY_FLAG } from "./extension-flags";
 
 export type ThreadProcess = "lifecycle" | "freeform";
@@ -62,25 +63,53 @@ export function processChoice(
   };
 }
 
+/** Whether a new thread could send on the default, so the setup may close as done. */
+export function defaultModelReady(runtime: RuntimeSnapshot | undefined): boolean {
+  const { provider, modelId, billing } = newThreadDefaults(runtime);
+  return Boolean(runtime && modelId && !missingBilling(runtime, { provider, modelId, billing }));
+}
+
 /** The workspace's default model when it is enabled, and its default thinking level. */
 export function newThreadDefaults(runtime: RuntimeSnapshot | undefined): {
   readonly provider?: string;
   readonly modelId?: string;
+  /** The saved billing type of the default model. */
+  readonly billing?: BillingType;
   readonly thinkingLevel?: string;
 } {
   const settings = runtime?.settings;
-  const defaultEnabled = (runtime?.models ?? []).some(
+  const record = runtime?.models.find(
     (model) =>
-      model.available &&
-      model.scope !== "off" &&
-      model.providerId === settings?.defaultProvider &&
-      model.modelId === settings?.defaultModelId,
+      model.providerId === settings?.defaultProvider && model.modelId === settings?.defaultModelId,
   );
+  // A default without its credential is kept, so it can be named. Pi reads every unavailable
+  // model as off, so only an available one can be switched off.
+  const defaultEnabled = record?.available
+    ? record.scope !== "off"
+    : Boolean(
+        runtime &&
+        settings?.defaultModelId &&
+        missingBilling(runtime, {
+          provider: settings.defaultProvider,
+          modelId: settings.defaultModelId,
+          billing: settings.defaultBilling,
+        }),
+      );
   return {
     ...(defaultEnabled && settings?.defaultProvider ? { provider: settings.defaultProvider } : {}),
     ...(defaultEnabled && settings?.defaultModelId ? { modelId: settings.defaultModelId } : {}),
+    ...(defaultEnabled && settings?.defaultBilling ? { billing: settings.defaultBilling } : {}),
     ...(settings?.defaultThinkingLevel ? { thinkingLevel: settings.defaultThinkingLevel } : {}),
   };
+}
+
+/** The model New thread starts on: the pick, else the default with its saved billing type. */
+export function newThreadModel(
+  picked: ModelSelection,
+  defaults: ReturnType<typeof newThreadDefaults>,
+): ModelSelection {
+  if (picked.modelId !== undefined) return picked;
+  return { provider: defaults.provider, modelId: defaults.modelId, billing: defaults.billing };
 }
 
 /** The input the New thread screen starts a thread with. */

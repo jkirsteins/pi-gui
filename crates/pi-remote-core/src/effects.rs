@@ -591,6 +591,10 @@ pub enum Event {
     },
     /// The user closed the Decisions sheet.
     CloseDecisions,
+    /// The user opened the Archive tab, or pulled it to refresh.
+    OpenArchive,
+    /// The user left the Archive tab.
+    CloseArchive,
     /// The user picked a setting in the open thread's Decisions sheet.
     SetDecision {
         /// The id of the decision type.
@@ -856,6 +860,16 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     HoldDue(u32),
+    /// Sends a failed message again.
+    RetryFailed {
+        /// The message id.
+        id: String,
+    },
+    /// Moves a failed message into the composer.
+    EditFailed {
+        /// The message id.
+        id: String,
+    },
     /// Drops a waiting message that never left the phone.
     CancelWaiting {
         /// The message id.
