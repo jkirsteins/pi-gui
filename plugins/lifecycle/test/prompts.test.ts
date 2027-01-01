@@ -238,6 +238,10 @@ test("the lead merges only at the head of the merge queue", () => {
   );
   assert.match(monitor, /do not ask the user to approve again/);
   assert.match(monitor, /puts the task back at the end of the queue by itself/);
+  assert.match(
+    monitor,
+    /puts the task back at the head as soon as a new commit is pushed\. So have one worker make the complete fix for every failed check and push it in one push\./,
+  );
   assert.match(monitor, /After a `merge-queue-left` message, do not merge/);
   assert.match(monitor, /"Leave queue"/);
   const workflow = read("workflow-lead.md");
@@ -262,6 +266,9 @@ test("the babysitter recovers from a check that needs only a new run", () => {
     "mergeApproval",
     "treat it as a cause in the code",
     "at most 3 attempts per distinct failure",
+    "never push a partial fix",
+    "push all the fixes in one push",
+    "push nothing and report every cause to the lead",
   ])
     assert.ok(ci.includes(words), words);
   const from = text.indexOf("A check that needs only a new run:");
