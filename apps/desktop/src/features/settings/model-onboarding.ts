@@ -59,6 +59,24 @@ export function deriveModelOnboardingState(
   const hasCurrentSelection = Boolean(currentSelection.provider && currentSelection.modelId);
   const currentSelectionUsable = offersSelection(runtime, currentSelection);
 
+  const missing = missingBilling(runtime, currentSelection);
+  if (missing) {
+    return {
+      waitingForPi: false,
+      hasSelectableModels,
+      requiresModelSelection: false,
+      unselectedModelLabel: "Pick a model",
+      emptyModelTitle: "No models available",
+      emptyModelDescription: "Pick a model.",
+      notice: {
+        title: "Billing not available",
+        description: missing,
+        actionLabel: "Open Settings > Providers",
+        actionSection: "providers",
+      },
+    };
+  }
+
   if (!hasSelectableModels) {
     return {
       waitingForPi: false,
@@ -86,24 +104,6 @@ export function deriveModelOnboardingState(
               actionLabel: "Open Settings > Providers",
               actionSection: "providers",
             },
-    };
-  }
-
-  const missing = missingBilling(runtime, currentSelection);
-  if (missing) {
-    return {
-      waitingForPi: false,
-      hasSelectableModels: true,
-      requiresModelSelection: false,
-      unselectedModelLabel: "Pick a model",
-      emptyModelTitle: "No models available",
-      emptyModelDescription: "Pick a model.",
-      notice: {
-        title: "Billing not available",
-        description: missing,
-        actionLabel: "Open Settings > Providers",
-        actionSection: "providers",
-      },
     };
   }
 

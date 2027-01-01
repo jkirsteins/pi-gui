@@ -5,6 +5,7 @@ import { section } from "../diagnostics/lag-probe-active";
 import type { RuntimeDriver } from "../runtime/runtime-driver";
 import type { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type {
+  SessionModelSelection,
   CreateSessionOptions,
   ExtensionFlagValues,
   SessionConfig,
@@ -13,6 +14,7 @@ import type {
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type {
+  WorkspaceRecord,
   CreateProjectInput,
   CreateSessionInput,
   DesktopAppState,
@@ -148,7 +150,15 @@ export interface WorkspaceOwnerHost {
   settleQuickAnswer(sessionRef: SessionRef): void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   noteSessionCreated(sessionRef: SessionRef): void;
-  buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
+  buildCreateSessionOptions(
+    workspaceId: string,
+    folder?: string,
+  ): Promise<CreateSessionOptions | undefined>;
+  /** The model a new lifecycle role thread of the project starts on, if it has one. */
+  roleStartModel(
+    workspaceId: string,
+    workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform">,
+  ): Promise<SessionModelSelection | undefined>;
   /** Check a new thread's flag choices against the flags this workspace's extensions registered. */
   resolveExtensionFlags(
     workspaceId: string,

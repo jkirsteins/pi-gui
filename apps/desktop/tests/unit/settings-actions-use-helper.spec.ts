@@ -7,6 +7,8 @@ import { desktopIpc } from "../../contracts/ipc";
 const FILES = [
   "src/app/secondary-surfaces.tsx",
   "src/app/phone-confirm-dialog.tsx",
+  "src/features/threads/model-setup-panel.tsx",
+  "src/features/settings/use-model-settings-actions.ts",
   "src/features/settings/settings-mcp-section.tsx",
   "src/features/settings/settings-custom-endpoints-section.tsx",
   "src/features/mcp/use-mcp-status.ts",
@@ -61,6 +63,7 @@ const IN_SCOPE = [
   "revokePhone",
   "refreshMcpStatus",
   "checkClaudeCode",
+  "finishModelSetup",
 ];
 const HELPERS = new Set(["runStateAction", "runAction"]);
 const AUTOMATIC_MODES = new Set(["unless-recent", "folder-shown"]);

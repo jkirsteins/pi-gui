@@ -39,6 +39,45 @@ export interface PhoneStartHost {
   startThread(input: StartThreadInput): Promise<SessionRef>;
   takeAttachments(command: string, project: string, ids: readonly string[]): Promise<TakeResult>;
   dropAttachments(command: string): void;
+  /** Sends the project's New thread options again, after a start that was checked against old ones. */
+  sendOptions(project: string): void;
+  /** Whether the phone shows New thread options; older ones never ask for them. */
+  readonly showsOptions?: boolean;
+}
+
+type PhoneModel = NonNullable<ReturnType<typeof expectPhoneStartThread>["model"]>;
+
+// What each project's last sent list showed. The phone's form outlives a connection, so this does too.
+const sentOptions = new Map<string, ReturnType<typeof optionsOf>>();
+// A built list counts only once it is sent: one built before its models loaded never leaves.
+const builtOptions = new WeakMap<Message, [string, ReturnType<typeof optionsOf>]>();
+
+export function recordSentOptions(message: Message): void {
+  const list = builtOptions.get(message);
+  if (list) sentOptions.set(...list);
+}
+
+function optionsOf(runtime: Parameters<typeof newThreadDefaults>[0]) {
+  const saved = newThreadDefaults(runtime);
+  const models = pickerModels(runtime, saved);
+  // With no saved billing type, the default bills to the one its label shows.
+  const billing =
+    saved.billing ??
+    models.find((model) => model.providerId === saved.provider && model.modelId === saved.modelId)
+      ?.billing;
+  return { defaults: { ...saved, ...(billing ? { billing } : {}) }, models };
+}
+
+/** The provider, model and billing type a start uses, with a pick or without one. */
+function startsOn(
+  { defaults, models }: ReturnType<typeof optionsOf>,
+  picked: PhoneModel | undefined,
+): string {
+  if (!picked) return [defaults.provider, defaults.modelId, defaults.billing].join("/");
+  const model = models.find(
+    (entry) => entry.providerId === picked.provider && entry.modelId === picked.model,
+  );
+  return [model?.providerId, model?.modelId, model?.billing].join("/");
 }
 
 /** A project's New thread options as the desktop New thread picker lists them. */
@@ -48,8 +87,9 @@ export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): M
   const folder = buildThreadSidebarModel(state).folders.find((entry) => entry.id === project);
   if (!folder) return undefined;
   const runtime = getEffectiveModelRuntime(state, folder);
-  const defaults = newThreadDefaults(runtime);
-  const models = pickerModels(runtime, defaults).map((model) => ({
+  const options = optionsOf(runtime);
+  const { defaults } = options;
+  const models = options.models.map((model) => ({
     provider: model.providerId,
     model: model.modelId,
     label: cutChars(model.label, MODEL_LABEL_MAX_CHARS),
@@ -67,7 +107,9 @@ export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): M
     },
   });
   while (messageBytes(message()) > MAX_PLAINTEXT_BYTES && models.length > 0) models.pop();
-  return message();
+  const built = message();
+  builtOptions.set(built, [project, options]);
+  return built;
 }
 
 /** A thread's model options as the desktop composer picker lists them. */
@@ -143,19 +185,31 @@ export function handlePhoneStart(
     );
   }
   const picked = start.model;
-  if (
+  const current = optionsOf(runtime);
+  // The entry the phone's list showed, whose billing type the thread must use.
+  const offered =
     picked &&
-    !pickerModels(runtime, newThreadDefaults(runtime)).some(
+    current.models.find(
       (model) => model.providerId === picked.provider && model.modelId === picked.model,
-    )
-  ) {
+    );
+  if (picked && !offered) {
     return refuse("This model is not enabled on the desktop.");
+  }
+  const shown = sentOptions.get(folder.id);
+  // With none sent since the app started, the phone may still show those of the last run.
+  if (shown ? startsOn(shown, picked) !== startsOn(current, picked) : picked || host.showsOptions) {
+    const refusal = refuse(
+      "The model or its billing changed on the desktop. Check it and start again.",
+    );
+    if (retry) remember(id, Promise.resolve(refusal));
+    host.sendOptions(folder.id);
+    return refusal;
   }
   const thinkingLevel = start.thinking_level;
   if (thinkingLevel !== undefined && !THINKING_OPTIONS.some((o) => o.value === thinkingLevel)) {
     return refuse("Unknown thinking level.");
   }
-  const defaults = newThreadDefaults(runtime);
+  const { defaults } = current;
   const launch = async (): Promise<Message> => {
     let attachments: readonly ComposerAttachment[] = [];
     if (attachmentIds.length > 0) {
@@ -170,6 +224,7 @@ export function handlePhoneStart(
       attachments,
       provider: picked?.provider ?? defaults.provider,
       modelId: picked?.model ?? defaults.modelId,
+      billing: offered ? offered.billing : defaults.billing,
       thinkingLevel: thinkingLevel ?? defaults.thinkingLevel,
       flags: {
         ...(state.extensionFlagsByWorkspace[folder.id] ?? {}),
@@ -189,12 +244,15 @@ export function handlePhoneStart(
     );
   };
   const answer = launch();
-  if (!retry) return answer;
+  if (retry) remember(id, answer);
+  return answer;
+}
+
+function remember(id: string, answer: Promise<Message>): void {
   answers.set(id, answer);
   while (answers.size > MAX_REMEMBERED_STARTS) {
     answers.delete(answers.keys().next().value as string);
   }
-  return answer;
 }
 
 /** The New project form's suggested base folders: the desktop form's default first, then the other parent folders of projects. */

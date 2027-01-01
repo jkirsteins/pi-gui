@@ -152,7 +152,11 @@ interface OrchestrationOwnerHost {
     listener: (event: SessionDriverEvent, state: DesktopAppState) => void | Promise<void>,
   ): () => void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
-  buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
+  buildCreateSessionOptions(
+    workspaceId: string,
+    folder?: string,
+    childGoal?: string,
+  ): Promise<CreateSessionOptions | undefined>;
   recordPick(sessionRef: SessionRef, picker: PickerKind, value: boolean | string): void;
   /** Starts an unselected thread of the project, in a new worktree or in its folder. */
   startThread(input: {
@@ -374,7 +378,16 @@ async function createChildThreadRecord(
     pendingCreateChildThreadToolCalls.add(pendingKey);
   }
   try {
-    const createOptions = await store.buildCreateSessionOptions(input.parentWorkspaceId);
+    const createOptions = await store.buildCreateSessionOptions(
+      input.parentWorkspaceId,
+      undefined,
+      prompt,
+    );
+    // A saved billing type belongs to its model; another named model takes the normal billing rule.
+    const named = input.settings?.model;
+    const saved = createOptions?.initialModel;
+    const keepsBilling =
+      !named || (named.provider === saved?.provider && named.modelId === saved?.modelId);
     const parentFlags = parentFlag(input.parentSessionId, (name) =>
       store.isBuiltinExtensionEnabled(name),
     );
@@ -382,6 +395,7 @@ async function createChildThreadRecord(
       workspace,
       {
         ...createOptions,
+        ...(keepsBilling ? {} : { billing: undefined }),
         ...(input.settings?.model ? { initialModel: input.settings.model } : {}),
         ...(input.settings?.effort ? { initialThinkingLevel: input.settings.effort } : {}),
         ...(parentFlags ? { extensionFlagValues: parentFlags } : {}),

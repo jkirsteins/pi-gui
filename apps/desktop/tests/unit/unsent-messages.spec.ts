@@ -205,6 +205,7 @@ test("a save just after a send took the draft has its text in no draft", async (
     extensionFlagsByWorkspace: new Map(),
     disabledBuiltinExtensions: new Set(),
     bundledMcpServerSwitches: new Map(),
+    defaultModelBilling: {},
   });
   expect(JSON.stringify(store.uiStatePayload())).not.toContain("sent text");
   drafts.set(key, "newer text");

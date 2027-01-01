@@ -1,6 +1,7 @@
 import type { SessionModelSelection } from "@pi-gui/session-driver";
 import { markFreeform } from "../../../../plugins/lifecycle/src/freeform";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -26,7 +27,7 @@ import {
 } from "./app-store-workspace";
 import { runWithoutLease } from "../application/action-queue-lease";
 import { withoutWorkflowLeadFlag } from "../orchestration/child-parent-flag";
-import { withoutPicks } from "../../contracts/extension-flags";
+import { MODEL_PICKED_FLAG, withoutPicks } from "../../contracts/extension-flags";
 import {
   NEW_THREAD_PLACEHOLDER_TITLE,
   PLACEHOLDER_TITLES,
@@ -180,27 +181,48 @@ async function createThreadSession(
   }
 
   let session: Awaited<ReturnType<typeof store.driver.createSession>>;
-  let initialModel: SessionModelSelection | undefined;
+  let titleModel: SessionModelSelection | undefined;
   let initialThinkingLevel: string | undefined;
   await step("session", async () => {
     try {
-      const createOptions =
-        (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
-      initialModel =
+      const { billing: defaultBilling, ...createOptions } =
+        // The root folder: a new worktree is not in state yet, so it has no settings owner.
+        (await store.buildCreateSessionOptions(input.rootWorkspaceId, targetWorkspace.path)) ?? {};
+      // New thread sends the default as a model too, so only the flag tells a user's pick.
+      const role = extensionFlags.applied[MODEL_PICKED_FLAG]
+        ? undefined
+        : await store.roleStartModel(
+            input.rootWorkspaceId,
+            // A new worktree is not in state yet.
+            store
+              .workspaceState()
+              .workspaces.find((entry) => entry.id === targetWorkspace.workspaceId) ?? {
+              kind: "worktree" as const,
+              usesOpenSpec: existsSync(join(targetWorkspace.path, "openspec", "config.yaml")),
+              ...(input.freeform ? { freeform: true as const } : {}),
+            },
+          );
+      const asked =
         input.provider && input.modelId
           ? {
               provider: input.provider,
               modelId: input.modelId,
               ...(input.billing ? { billing: input.billing } : {}),
             }
-          : createOptions.initialModel;
+          : undefined;
+      const named = role ?? asked;
+      // A named model never takes the default's billing type.
+      const billing = named ? named.billing : defaultBilling;
+      const initialModel = named ?? createOptions.initialModel;
+      // The title session cannot run every role model, so the title keeps the start's own model.
+      titleModel = asked ?? (role ? undefined : createOptions.initialModel);
       initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
       session = await store.driver.createSession(targetWorkspace, {
         ...createOptions,
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         title: input.sessionTitle ?? NEW_THREAD_PLACEHOLDER_TITLE,
         ...(initialModel ? { initialModel } : {}),
-        ...(input.provider && input.modelId && input.billing ? { billing: input.billing } : {}),
+        ...(billing ? { billing } : {}),
         ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
         extensionFlagValues: { ...withoutPicks(extensionFlags.applied), ...input.appFlags },
       });
@@ -228,7 +250,7 @@ async function createThreadSession(
         : { workspaceId: input.rootWorkspaceId, chosen: extensionFlags.chosen },
     );
   });
-  return { session: session!, targetWorkspace, initialModel, initialThinkingLevel };
+  return { session: session!, targetWorkspace, titleModel, initialThinkingLevel };
 }
 
 /** Starts a thread in a new worktree branched from `startPoint` (HEAD by default), or locally, without selecting it. */
@@ -432,7 +454,7 @@ export async function beginThreadStart(
     afterPublish: async ({
       session,
       targetWorkspace,
-      initialModel,
+      titleModel,
       initialThinkingLevel,
       pendingAutoTitle,
       autoTitleAbortController,
@@ -476,7 +498,7 @@ export async function beginThreadStart(
           prompt,
           requestToken: pendingAutoTitle.requestToken,
           signal: autoTitleAbortController.signal,
-          ...(initialModel ? { model: initialModel } : {}),
+          ...(titleModel ? { model: titleModel } : {}),
           ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
         }).catch((error: unknown) => {
           console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);

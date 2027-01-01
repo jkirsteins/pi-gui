@@ -358,9 +358,9 @@ test("every other setting shows its new value at once and goes back on failure",
       defaultModel,
       window.locator(".settings-row", { has: defaultModel }),
       {
-        from: "openai:gpt-5",
-        to: "openai:gpt-4o",
-        act: () => defaultModel.selectOption("openai:gpt-4o"),
+        from: "openai:gpt-5:api",
+        to: "openai:gpt-4o:api",
+        act: () => defaultModel.selectOption("openai:gpt-4o:api"),
       },
     );
     const reasoning = window.getByRole("combobox", { name: "Reasoning" });
