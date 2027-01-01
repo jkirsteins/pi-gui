@@ -1618,7 +1618,13 @@ async function answerCardFromPhone(
       return { ok: false, error: "This is not a card." };
     }
     let outcome: CardOutcome;
-    if ("dismiss" in answer) {
+    // Option 1 of a confirmation is the phone's Decline button, which is Cancel.
+    const declines =
+      !("dismiss" in answer) &&
+      dialog.kind === "confirm" &&
+      answer.option === 1 &&
+      answer.text === undefined;
+    if ("dismiss" in answer || declines) {
       outcome = await closeCardAs(
         store,
         sessionRef,

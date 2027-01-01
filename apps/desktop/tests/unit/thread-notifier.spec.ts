@@ -220,11 +220,9 @@ function stateWithDialogs(
   base: DesktopAppState,
   owner: SessionRef,
   dialogs: readonly HostUiRequest[],
-  quickAnswers: boolean,
 ): DesktopAppState {
   return {
     ...base,
-    quickAnswers,
     sessionExtensionUiBySession: {
       [`${owner.workspaceId}:${owner.sessionId}`]: {
         instanceId: "i",
@@ -237,36 +235,41 @@ function stateWithDialogs(
   };
 }
 
-test("the phone push carries the quick answer exactly when the sidebar rule gives the card", async () => {
+test("the phone push carries the answers of each simple card", async () => {
   const phone: PhonePush[] = [];
   const { emit, desktop, stop } = recordingNotifier((push) => phone.push(push));
   const base = workflowState();
 
-  const r1 = selectCard("r1", MERGE_OPTIONS, true);
-  const event1 = hostUi(A, r1);
-  const state1 = stateWithDialogs(base, A, [r1], true);
-  emit(event1, state1);
-  emit(event1, stateWithDialogs(base, A, [r1], false));
-  const r2 = selectCard("r2", ["x", "y"], false);
-  emit(hostUi(A, r2), stateWithDialogs(base, A, [r2], true));
-  const r3 = selectCard("r3", ["a", "b", "c", "d"], true);
-  emit(hostUi(A, r3), stateWithDialogs(base, A, [r3], true));
-  const r4 = confirm("r4");
-  const r5 = selectCard("r5", ["x", "y"], true);
-  emit(hostUi(A, r5), stateWithDialogs(base, A, [r4, r5], true));
-  const r6 = selectCard("r6", MERGE_OPTIONS, true);
-  emit(hostUi(L, r6), stateWithDialogs(base, L, [r6], true));
+  const two = selectCard("r1", ["x", "y"], false);
+  const three = selectCard("r2", MERGE_OPTIONS, true);
+  const four = selectCard("r3", ["a", "b", "c", "d"], false);
+  const five = selectCard("r4", ["a", "b", "c", "d", "e"], false);
+  const yesNo = confirm("r5");
+  const text: HostUiRequest = { kind: "input", requestId: "r6", title: "Name it" };
+  const dialogs = [two, three, four, five, yesNo, text];
+  const state1 = stateWithDialogs(base, A, dialogs);
+  for (const dialog of dialogs) emit(hostUi(A, dialog), state1);
+  const r7 = selectCard("r7", MERGE_OPTIONS, true);
+  emit(hostUi(L, r7), stateWithDialogs(base, L, [r7]));
   stop();
 
-  // r6 is a lead's card: it goes to the workflow thread's agent, so it pushes nothing.
-  expect(desktop).toHaveLength(5);
-  expect(phone).toHaveLength(5);
+  // r7 is a lead's card: it goes to the workflow thread's agent, so it pushes nothing.
+  expect(desktop).toHaveLength(6);
+  expect(phone).toHaveLength(6);
   expect(phone.map(({ title, body }) => ({ title, body }))).toEqual(
     desktop.map(({ title, body }) => ({ title, body })),
   );
-  expect(phone[0]?.thread).toBe("w1:a");
-  expect(phone[0]?.quick).toEqual({ thread: "w1:a", card: "r1", options: MERGE_OPTIONS });
-  for (const push of phone.slice(1)) expect("quick" in push).toBe(false);
+  expect(phone.map((push) => push.thread)).toEqual(Array(6).fill("w1:a"));
+  const quick = (card: string, options: string[]) => ({ thread: "w1:a", card, options });
+  expect(phone.map((push) => push.quick)).toEqual([
+    quick("r1", ["x", "y"]),
+    quick("r2", MERGE_OPTIONS),
+    quick("r3", ["a", "b", "c", "d"]),
+    quick("r4", []),
+    quick("r5", ["Confirm", "Decline"]),
+    undefined,
+  ]);
+  expect("quick" in phone[5]!).toBe(false);
 
   const posts: unknown[] = [];
   const owner = new RemoteBridgeOwner({
@@ -289,22 +292,22 @@ test("the phone push carries the quick answer exactly when the sidebar rule give
   owner.sync();
   await expect.poll(() => posts.length).toBe(1);
   const running = recordingNotifier(phonePushSink(() => owner));
-  running.emit(event1, state1);
+  running.emit(hostUi(A, three), state1);
+  running.emit(hostUi(A, five), state1);
   running.stop();
-  expect(posts.slice(1)).toEqual([
-    {
-      type: "input",
-      input: {
-        type: "push",
-        content: {
-          thread: "w1:a",
-          title: running.desktop[0]?.title,
-          body: MERGE_TITLE,
-          quick: { thread: "w1:a", card: "r1", options: MERGE_OPTIONS },
-        },
+  const pushed = (index: number, card: string, options: string[]) => ({
+    type: "input",
+    input: {
+      type: "push",
+      content: {
+        thread: "w1:a",
+        title: running.desktop[index]?.title,
+        body: MERGE_TITLE,
+        quick: { thread: "w1:a", card, options },
       },
     },
-  ]);
+  });
+  expect(posts.slice(1)).toEqual([pushed(0, "r2", MERGE_OPTIONS), pushed(1, "r4", [])]);
   owner.dispose();
 });
 

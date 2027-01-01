@@ -524,6 +524,13 @@ test("a card answer from the phone takes the window's path", async () => {
     requestId: onWindow.confirmation(),
     confirmed: false,
   });
+  expect(
+    await send("7", "ws:busy", { type: "answer", content: { option: 1 } }, onPhone.confirmation()),
+  ).toEqual(ok("7"));
+  await onWindow.owner.closeQuestionCard(ref("busy"), {
+    requestId: onWindow.confirmation(),
+    confirmed: false,
+  });
 
   const normalize = (calls: unknown[]) =>
     JSON.parse(JSON.stringify(calls).replace(/(choice|confirm)\d+/g, "$1")) as unknown;
@@ -534,6 +541,7 @@ test("a card answer from the phone takes the window's path", async () => {
   const card = onPhone.choice();
   const closed = onPhone.choice();
   onPhone.dialogs.delete(closed);
+  const asked = onPhone.confirmation();
   const invalid: [string, string, unknown, string][] = [
     ["a", "ws:idle", { type: "answer", content: { text: "   " } }, card],
     ["b", "ws:idle", { type: "answer", content: { option: 2 } }, card],
@@ -545,6 +553,8 @@ test("a card answer from the phone takes the window's path", async () => {
     ["h", "nope:nope", { type: "answer", content: { option: 0 } }, card],
     ["i", "ws:gone", { type: "answer", content: { option: 0 } }, card],
     ["j", "ws:idle", { type: "answer", content: { option: 0 } }, closed],
+    ["k", "ws:busy", { type: "answer", content: { option: 1, text: "why" } }, asked],
+    ["l", "ws:busy", { type: "answer", content: { option: 2 } }, asked],
   ];
   for (const [id, thread, action, cardId] of invalid) {
     const content = { ...(action as { content: object }).content, card: cardId };
@@ -560,6 +570,7 @@ test("a card answer from the phone takes the window's path", async () => {
   }
   expect(onPhone.calls).toHaveLength(callsBefore);
   expect(onPhone.dialogs.has(card)).toBe(true);
+  expect(onPhone.dialogs.has(asked)).toBe(true);
 
   const big = cardConversation();
   const label = "x".repeat(66000);

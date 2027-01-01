@@ -4,7 +4,7 @@ import type { DesktopAppStore } from "../application/app-store";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import type { WatchedWork } from "../orchestration/silence-watch";
 import { limitStatusLines, type ProviderLimitStatus } from "../../contracts/limit-status";
-import { quickAnswerDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
+import { splitQuestionTitle } from "../../contracts/question-dialogs";
 import { workflowLeadOf } from "../../contracts/task-threads";
 import { notificationTarget } from "../../contracts/workflow-cards";
 
@@ -280,13 +280,21 @@ function phoneQuickAnswer(
   owner: SessionRef,
   requestId: string,
 ): PhoneQuickAnswer | undefined {
-  if (!state.quickAnswers) return undefined;
-  const dialog = quickAnswerDialog(
-    state.sessionExtensionUiBySession[sessionKey(owner)]?.pendingDialogs,
+  const dialog = state.sessionExtensionUiBySession[sessionKey(owner)]?.pendingDialogs.find(
+    (entry) => entry.requestId === requestId,
   );
-  return dialog?.requestId === requestId
-    ? { thread: sessionKey(owner), card: dialog.requestId, options: [...dialog.options] }
-    : undefined;
+  const options = dialog && phoneOptions(dialog);
+  return options ? { thread: sessionKey(owner), card: requestId, options } : undefined;
+}
+
+/** An empty list means the card has too many options for buttons; the phone offers to open it. */
+function phoneOptions(dialog: {
+  readonly kind: string;
+  readonly options?: readonly string[];
+}): readonly string[] | undefined {
+  if (dialog.kind === "confirm") return ["Confirm", "Decline"];
+  if (dialog.kind !== "select" || !dialog.options?.length) return undefined;
+  return dialog.options.length <= 4 ? [...dialog.options] : [];
 }
 
 function titleForSession(state: DesktopAppState, sessionRef: SessionRef): string {
