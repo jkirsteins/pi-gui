@@ -1331,3 +1331,23 @@ test("the cost code and the designer prompt name no project, platform or suite",
       /\b(pi-gui|ios|iphone|xcode|xcodebuild|simctl|playwright|electron)\b/i,
     );
 });
+
+test("one-off work is a task and not a scenario in the prompts", () => {
+  hasLines(read("always.md"), [
+    "1. The contract is an OpenSpec change in `openspec/changes/<name>/`, and its scenarios are the acceptance criteria. Nothing is built that is not in an approved change. One-off work is done once and changes no product behaviour, for example a release or a documentation edit. It is a task in the change's `tasks.md`, never a requirement or a scenario.",
+  ]);
+  hasLines(read("designer.md"), [
+    "- One-off work becomes a task in `tasks.md` too. Name the command that proves it, when one exists. Every change to product behaviour still needs a scenario, also when it is small or a side effect of one-off work.",
+    "- When the whole change is one-off work, write no delta specs. Put `skip_specs: true` in the change's `.openspec.yaml`, and say why there are no specs in a `## No specs` section of `proposal.md`. The user sees that reason on the approval card. The review bar then says that the change has no scenario checks.",
+  ]);
+  hasLines(read("implementer.md"), [
+    "- Do the tasks in `tasks.md` that have no scenario too. When a task names a command that proves it, run that command. Report the result of each of these tasks to the lead. When the change has no specs, commit its folder with the first task.",
+  ]);
+  hasLines(section(read("lead.md"), "Design"), [
+    "- When the change has no specs, tell the user so and give the reason before that call.",
+  ]);
+  assert.match(
+    read("reviewer.md"),
+    /the scenarios, the tasks without a scenario and the baseline checks/,
+  );
+});
