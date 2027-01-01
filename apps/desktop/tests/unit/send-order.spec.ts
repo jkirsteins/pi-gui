@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import type { ComposerAttachment, QueuedComposerEditState } from "../../contracts/desktop-state";
+import type { ComposerAttachment } from "../../contracts/desktop-state";
+import type { QueuedComposerEditState } from "../../electron/conversation/session-state-map";
 import { conversation, ref, sent } from "./conversation-fake";
 
 const id = (letter: string) => `m-${letter.repeat(32)}`;
@@ -22,6 +23,8 @@ const compose = (thread: Thread, text: string, ...files: string[]) => {
 };
 const attach = (thread: Thread, name: string) =>
   thread.attachments.set(key, [...(thread.attachments.get(key) ?? []), file(name)]);
+/** For a send the test never waits for: what it did is read from the thread. */
+const leave = (send: Promise<unknown>) => void send.catch(() => undefined);
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 /** "first" with "one" held before pi, then "second" with "two", "third" and "other". */
@@ -51,8 +54,8 @@ const startTurn = async (thread: Thread) => {
 
 test("messages wait their turn and keep their own files", async () => {
   const { thread } = await threeBehindOne();
-  void thread.phone.submit(ref, "third", undefined, [], id("c"));
-  void thread.windowSubmit("other", id("d"), {}, other);
+  leave(thread.phone.submit(ref, "third", undefined, [], id("c")));
+  leave(thread.windowSubmit("other", id("d"), {}, other));
   expect((await sent(thread.sends, 1)).input.text).toBe("other");
   await quiet();
   expect(thread.sends).toHaveLength(1);
@@ -75,8 +78,8 @@ test("messages wait their turn and keep their own files", async () => {
   await expect.poll(() => steered.thread.queue().map(({ mode }) => mode)).toEqual(["steer"]);
 
   const command = conversation();
-  void command.windowSubmit("/handoff", id("a"));
-  void command.windowSubmit("second", id("b"));
+  leave(command.windowSubmit("/handoff", id("a")));
+  leave(command.windowSubmit("second", id("b")));
   await expect.poll(() => command.sends.map((send) => send.input.text)).toContain("second");
 
   const shell = conversation();
@@ -84,7 +87,7 @@ test("messages wait their turn and keep their own files", async () => {
   const running = shell.windowSubmit("!sleep 100", id("a"), { attachmentIds: [] });
   const run = await sent(shell.sends, 1);
   shell.drafts.set(key, "second");
-  void shell.windowSubmit("second", id("b"), { attachmentIds: ["one"] });
+  leave(shell.windowSubmit("second", id("b"), { attachmentIds: ["one"] }));
   await quiet();
   expect(shell.queue()).toEqual([]);
   shell.setStatus("running");
@@ -130,7 +133,8 @@ test("a held send changes neither a later edit nor later text", async () => {
     queuedAttachmentIds: [],
     restoreDraft: "first",
     restoreAttachments: [],
-  } as unknown as QueuedComposerEditState;
+    queuedText: "queued",
+  };
   thread.openEdit(edit);
   await first;
   expect(thread.queue().map(({ text }) => text)).toEqual(["queued", "first"]);

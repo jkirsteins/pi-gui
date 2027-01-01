@@ -6,14 +6,11 @@ import {
   type SessionRef,
 } from "@pi-gui/session-driver";
 import type { DesktopSubmitOptions } from "../../contracts/ipc";
-import type {
-  ComposerAttachment,
-  QueuedComposerEditState,
-  QueuedComposerMessage,
-} from "../../contracts/desktop-state";
+import type { ComposerAttachment, QueuedComposerMessage } from "../../contracts/desktop-state";
 import { withActionErrorScope } from "../../electron/application/action-error-scope";
 import { mergeQueuedComposerMessages } from "../../electron/application/app-store-utils";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
+import type { QueuedComposerEditState } from "../../electron/conversation/session-state-map";
 import type { UnsentMessages } from "../../electron/conversation/unsent-messages";
 import type { PhoneCommandHost } from "../../electron/remote/phone-commands";
 import { session, stateOf } from "./phone-fake-host";

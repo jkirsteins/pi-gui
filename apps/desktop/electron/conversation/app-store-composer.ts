@@ -807,7 +807,11 @@ function submitInOrder(
   const waits = sendLanes.get(store)?.has(key) === true;
   const claimed =
     !waits || options.retry ? options : claimMessage(store, sessionRef, textInput, options);
-  if (waits) void store.saveUnsentBeforeSend(key, true);
+  if (waits) {
+    store
+      .saveUnsentBeforeSend(key, true)
+      .catch((error) => console.error("[composer] saving the waiting message failed", error));
+  }
   return inOrder(store, sessionRef, (release) =>
     dispatch(() => submitComposer(store, sessionRef, textInput, claimed, { edit, release })),
   );
@@ -820,15 +824,16 @@ function inOrder<T>(
   send: (release: () => void) => Promise<T>,
 ): Promise<T> {
   let lanes = sendLanes.get(store);
-  if (!lanes) sendLanes.set(store, (lanes = new Map()));
+  if (!lanes) sendLanes.set(store, (lanes = new Map<string, Promise<void>>()));
   const key = sessionKey(sessionRef);
   const before = lanes.get(key);
   let release!: () => void;
   const lane = new Promise<void>((resolve) => (release = resolve));
   lanes.set(key, lane);
-  void lane.then(() => {
+  const forget = () => {
     if (lanes.get(key) === lane) lanes.delete(key);
-  });
+  };
+  void lane.then(forget, forget);
   const run = () => send(release).finally(release);
   return before ? before.then(run) : run();
 }
