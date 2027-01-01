@@ -99,6 +99,19 @@ export function checksSection(changeDir: string): string | undefined {
   return trimmedText(sectionLines(join(changeDir, "tasks.md"), "scenario checks"));
 }
 
+/** True when `.openspec.yaml` marks the change with OpenSpec's `skip_specs: true`. */
+export function skipsSpecs(changeDir: string): boolean {
+  const path = join(changeDir, ".openspec.yaml");
+  return (
+    existsSync(path) && /^skip_specs:[ \t]+true[ \t]*(#.*)?\r?$/m.test(readFileSync(path, "utf8"))
+  );
+}
+
+/** The text under proposal.md's `## No specs` heading, trimmed like the review bar. */
+export function noSpecsReason(changeDir: string): string | undefined {
+  return trimmedText(sectionLines(join(changeDir, "proposal.md"), "no specs"));
+}
+
 export interface ScenarioCheck {
   capability: string;
   requirement: string;

@@ -813,3 +813,30 @@ test("design fails for each scenario check without a valid duration", async () =
     { ok: true, failures: [] },
   );
 });
+
+const REASON = "## No specs\n\nOnly the README changes.\n";
+
+function noSpecs(proposal = REASON): string {
+  const root = mkdtempSync(join(tmpdir(), "lifecycle-gate-"));
+  const dir = join(root, "openspec/changes/c1");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, ".openspec.yaml"), "schema: spec-driven\nskip_specs: true # one-off\n");
+  writeFileSync(join(dir, "proposal.md"), proposal);
+  writeFileSync(join(dir, "design.md"), "## Review bar\n\nNo scenario checks.\n");
+  return root;
+}
+
+test("design passes for a change marked as having no specs that says why", async () => {
+  assert.deepEqual(await designToBuild(noSpecs(), "c1", fake({})), { ok: true, failures: [] });
+});
+
+test("design fails for a change marked as having no specs that does not say why", async () => {
+  const r = await designToBuild(noSpecs("## Why\n\nDocs.\n"), "c1", fake({}));
+  assert.equal(r.ok, false);
+  assert.equal(r.failures.length, 1);
+  assert.match(r.failures[0]!, /## No specs.*proposal\.md/);
+});
+
+test("build passes for a pushed change marked as having no specs", async () => {
+  assert.deepEqual(await buildToPr(noSpecs(), "c1", fake(pushed)), { ok: true, failures: [] });
+});
