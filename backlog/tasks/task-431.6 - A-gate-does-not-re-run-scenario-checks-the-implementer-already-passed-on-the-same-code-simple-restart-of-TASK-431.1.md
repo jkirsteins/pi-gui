@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T03:59:08Z'
-updated_date: '2026-12-31T04:11:14Z'
+updated_date: '2027-01-01T10:05:47Z'
 labels:
   - lifecycle
   - gates
@@ -35,13 +35,18 @@ Related tasks: TASK-431.1 (first attempt, replaced by this task), TASK-431.3 (wa
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After the implementer's final check pass, the pr gate on the same code (ignoring openspec/) runs none of the checks that passed in it
-- [ ] #2 A check that failed in that pass, or ran on uncommitted changes, still runs at the gate
-- [ ] #3 The implementer's check runs have the same time limit as the gate's checks
+- [x] #1 After the implementer's final check pass, the pr gate on the same code (ignoring openspec/) runs none of the checks that passed in it
+- [x] #2 A check that failed in that pass, or ran on uncommitted changes, still runs at the gate
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-31, finding from TASK-431.2: some designs end tasks.md with a step like "run every scenario check again" (archived change quiet-task-check asks for it twice; a text search finds similar wording in up to 19 of 332 archived changes). The pr gate then repeats those runs. This task should make that final pass the one the gate reuses (for example through check_gate with stage "pr"), and say in the designer's instructions how a design's final check step is written, so it is not a plain re-run.
+
+OpenSpec change gate-reuses-implementer-checks, PR #336. Dropped in the confirmed understanding: criterion #3, "The implementer's check runs have the same time limit as the gate's checks". The logs showed that the longest hand-run commands were mostly large test runs and loops, not single scenario checks. The final pass through check_gate does have the gate's 30-minute limit. Back when a single scenario check hangs in a hand run again.
+
+Also left out: a rule in the designer's instructions for how a final check step is written. In the evals the implementer used check_gate even when tasks.md asked for a final run of every check.
+
+Evidence: with the new line the gate skipped every passed check in 10 of 10 eval runs, against 0 of 10 without. Total check runs were 60 against 59 (first eval, bar missed), then 55 against 60 (second eval, on #334's text, bar met). Criterion #2 is existing gate behaviour, unchanged.
 <!-- SECTION:NOTES:END -->
