@@ -1501,7 +1501,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
 
 ### S3. `silence-watch`
 
-- [ ] S3.1 (G11) Each scenario says which waits hold and that the silent period is long enough.
+- [x] S3.1 (G11) Each scenario says which waits hold and that the silent period is long enough.
 
   In "Work that waits on purpose is not reported", replace:
 

@@ -68,13 +68,13 @@ The app SHALL send nothing about work that waits: a watched thread has an open c
 
 #### Scenario: The work waits
 
-- **WHEN** one of these waits lasts
-- **THEN** nothing is sent, and 45 minutes of silence after it ends one message is sent
+- **WHEN** watched work waits for one or more of these reasons, and then writes nothing for 45 minutes with none of them left
+- **THEN** nothing is sent during the wait, and one message is sent after those 45 minutes
 
 #### Scenario: The merge queue entry is at "fixing"
 
-- **WHEN** the lead's merge queue entry is at the step "fixing"
-- **THEN** 45 minutes of silence send a message
+- **WHEN** the lead's merge queue entry is at the step "fixing", the work has no other reason to wait, and its silent period reaches 45 minutes
+- **THEN** one message is sent
 
 ### Requirement: Two messages, then the user is told once
 
