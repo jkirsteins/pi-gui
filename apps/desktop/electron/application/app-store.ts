@@ -29,7 +29,7 @@ import {
   type LeadDecisionSettings,
 } from "../../contracts/lead-decisions";
 import { pinnedOrder } from "../../contracts/client-core";
-import { SLOW_END_OF_RUN_STEP_MS, sessionKey } from "@pi-gui/session-driver";
+import { SLOW_END_OF_RUN_STEP_MS, isShellMessage, sessionKey } from "@pi-gui/session-driver";
 import type { McpWaitAction } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type {
   ExtensionFlagValues,
@@ -1852,6 +1852,10 @@ export class DesktopAppStore {
           : state.composerDraftSyncNonce,
       composerAttachments: this.resolveComposerAttachments(selectedWorkspaceId, selectedSessionId),
       queuedComposerMessages: this.resolveQueuedComposerMessages(
+        selectedWorkspaceId,
+        selectedSessionId,
+      ),
+      startedQueuedMessages: this.resolveStartedQueuedMessages(
         selectedWorkspaceId,
         selectedSessionId,
       ),
@@ -5495,6 +5499,10 @@ export class DesktopAppStore {
           selection.workspaceId,
           selection.sessionId,
         ),
+        startedQueuedMessages: this.resolveStartedQueuedMessages(
+          selection.workspaceId,
+          selection.sessionId,
+        ),
         failedMessages: this.resolveFailedMessages(selection.workspaceId, selection.sessionId),
         editingQueuedMessageId: this.resolveEditingQueuedMessageId(
           selection.workspaceId,
@@ -6844,6 +6852,7 @@ export class DesktopAppStore {
           undefined;
       switch (event.type) {
         case "queuedMessageStarted":
+          this.noteStartedQueuedMessage(event.sessionRef, event.message);
           this.removeDeliveredQueuedMessage(event.sessionRef, event.message.id);
           void this.conversationOwner
             .overtakeEdit(event.sessionRef, event.message.id)
@@ -6862,6 +6871,7 @@ export class DesktopAppStore {
         case "sessionOpened":
         case "runCompleted":
           if (event.type === "runCompleted") {
+            this.sessionState.startedQueuedMessagesBySession.delete(key);
             this.activityRefs.set(key, event.sessionRef);
             this.threadActivity.runEnded(key);
             this.threadPauses.runEnded(event.sessionRef, {
@@ -6901,6 +6911,7 @@ export class DesktopAppStore {
           this.providerLimits.handle(event);
           break;
         case "runFailed":
+          this.sessionState.startedQueuedMessagesBySession.delete(key);
           this.activityRefs.set(key, event.sessionRef);
           this.threadActivity.runEnded(key);
           this.providerLimits.handle(event);
@@ -6927,6 +6938,7 @@ export class DesktopAppStore {
           this.sessionState.sessionCommandsBySession.delete(key);
           this.sessionState.sessionUsageBySession.delete(key);
           this.sessionState.queuedComposerMessagesBySession.delete(key);
+          this.sessionState.startedQueuedMessagesBySession.delete(key);
           this.sessionState.heldThreadMessagesBySession.delete(key);
           this.sessionState.queuedComposerEditsBySession.delete(key);
           this.sessionState.endedComposerEditsBySession.delete(key);
@@ -7374,6 +7386,10 @@ export class DesktopAppStore {
         this.sessionState.lastInteractedAtBySession.get(key),
       ),
       queuedComposerMessages: this.resolveQueuedComposerMessages(
+        state.selectedWorkspaceId,
+        state.selectedSessionId,
+      ),
+      startedQueuedMessages: this.resolveStartedQueuedMessages(
         state.selectedWorkspaceId,
         state.selectedSessionId,
       ),
@@ -8425,6 +8441,7 @@ export class DesktopAppStore {
     }
     this.sessionState.heldThreadMessagesBySession.delete(key);
     this.sessionState.queuedComposerMessagesBySession.delete(key);
+    this.sessionState.startedQueuedMessagesBySession.delete(key);
     this.sessionState.queuedComposerEditsBySession.delete(key);
     this.sessionState.endedComposerEditsBySession.delete(key);
     const queued = all.filter((message) => !message.threadMessage);
@@ -8919,12 +8936,23 @@ export class DesktopAppStore {
     return (
       this.sessionState.queuedComposerMessagesBySession
         .get(sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }))
-        ?.filter((message) => message.mode === "followUp" && !message.threadMessage)
+        ?.filter((message) => !message.threadMessage)
         .map((message) => ({
           ...message,
           attachments: cloneComposerAttachments(message.attachments),
         })) ?? []
     );
+  }
+
+  private resolveStartedQueuedMessages(
+    selectedWorkspaceId: string,
+    selectedSessionId: string,
+  ): readonly QueuedComposerMessage[] | undefined {
+    const key = sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId });
+    return this.sessionState.startedQueuedMessagesBySession.get(key)?.map((message) => ({
+      ...message,
+      attachments: cloneComposerAttachments(message.attachments),
+    }));
   }
 
   private resolveEditingQueuedMessageId(
@@ -9012,6 +9040,33 @@ export class DesktopAppStore {
     } else {
       this.sessionState.sessionUsageBySession.delete(key);
     }
+  }
+
+  /** Keeps a message in view until a window has the transcript that shows it. */
+  private noteStartedQueuedMessage(sessionRef: SessionRef, message: SessionQueuedMessage): void {
+    // A shell command and a thread message get no user row, so no transcript would end theirs.
+    if (message.threadMessage || isShellMessage(message)) return;
+    const key = sessionKey(sessionRef);
+    const queued = this.getQueuedComposerMessages(sessionRef).find(({ id }) => id === message.id);
+    const started = queued ?? mergeQueuedComposerMessages(undefined, [message])[0]!;
+    this.sessionState.startedQueuedMessagesBySession.set(key, [
+      ...(this.sessionState.startedQueuedMessagesBySession.get(key) ?? []).filter(
+        ({ id }) => id !== message.id,
+      ),
+      started,
+    ]);
+  }
+
+  noteTranscriptSent(record: SelectedTranscriptRecord): void {
+    const key = sessionKey(record);
+    const started = this.sessionState.startedQueuedMessagesBySession.get(key);
+    if (!started) return;
+    const shown = new Set(record.transcript.map((item) => item.id));
+    const next = started.filter(({ id }) => !shown.has(id));
+    if (next.length === started.length) return;
+    if (next.length > 0) this.sessionState.startedQueuedMessagesBySession.set(key, next);
+    else this.sessionState.startedQueuedMessagesBySession.delete(key);
+    this.emit();
   }
 
   /** A delivered message leaves the queue in the step that puts it in the transcript. */

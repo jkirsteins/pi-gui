@@ -63,6 +63,7 @@ export class SessionStateMap {
   readonly composerAttachmentsBySession = new Map<string, ComposerAttachment[]>();
   readonly unsentMessagesBySession: UnsentMessages = new Map();
   readonly queuedComposerMessagesBySession = new Map<string, QueuedComposerMessage[]>();
+  readonly startedQueuedMessagesBySession = new Map<string, QueuedComposerMessage[]>();
   /** Thread messages the driver holds for a thread's next run; never shown. */
   readonly heldThreadMessagesBySession = new Map<string, SessionQueuedMessage[]>();
   readonly queuedComposerEditsBySession = new Map<string, QueuedComposerEditState>();
@@ -125,6 +126,7 @@ export class SessionStateMap {
       this.composerAttachmentsBySession,
       this.unsentMessagesBySession,
       this.queuedComposerMessagesBySession,
+      this.startedQueuedMessagesBySession,
       this.heldThreadMessagesBySession,
       this.queuedComposerEditsBySession,
       this.endedComposerEditsBySession,
@@ -200,6 +202,7 @@ export class SessionStateMap {
     this.composerAttachmentsBySession.delete(key);
     this.unsentMessagesBySession.delete(key);
     this.queuedComposerMessagesBySession.delete(key);
+    this.startedQueuedMessagesBySession.delete(key);
     this.heldThreadMessagesBySession.delete(key);
     this.queuedComposerEditsBySession.delete(key);
     this.endedComposerEditsBySession.delete(key);

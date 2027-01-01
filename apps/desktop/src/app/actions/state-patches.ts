@@ -247,6 +247,7 @@ function clearedThreadFields(state: DesktopAppState): DesktopAppState {
     composerDraftSyncSource: "pending-selection",
     composerAttachments: [],
     queuedComposerMessages: [],
+    startedQueuedMessages: undefined,
     editingQueuedMessageId: undefined,
     overtakenQueuedEdit: undefined,
     lastError: undefined,

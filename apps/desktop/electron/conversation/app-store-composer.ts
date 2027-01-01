@@ -48,7 +48,7 @@ import {
   parseComposerCommand,
   resolveRuntimeSlashCommand,
 } from "../../contracts/composer-commands";
-import { appendQueuedUserMessage, appendUserMessage } from "./app-store-timeline";
+import { appendUserMessage } from "./app-store-timeline";
 import {
   cloneComposerAttachments,
   makeActivityItem,
@@ -720,30 +720,14 @@ async function steerQueuedComposerMessage(
       updatedAt: new Date().toISOString(),
     };
     const next = current.map((message) => (message.id === messageId ? steeredMessage : message));
-    const nextSessionQueuedMessages = toSessionQueuedMessages(next);
-    const optimisticSteerMessage = nextSessionQueuedMessages.find(
-      (message) => message.id === messageId,
-    );
-
-    if (optimisticSteerMessage) {
-      appendQueuedUserMessage(
-        store.conversationState.transcriptCache,
-        sessionRef,
-        optimisticSteerMessage,
-      );
-      store.publishSelectedTranscriptFor(sessionRef);
-    }
 
     try {
-      await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages);
+      await store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next));
       return store.refreshState({
         clearLastError: true,
         markSelectedSessionViewed: false,
       });
     } catch (error) {
-      if (optimisticSteerMessage) {
-        removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
-      }
       return store.withSessionError(sessionRef, error);
     }
   });
@@ -1216,7 +1200,6 @@ async function sendComposerSubmit(
     return handBack(lateAfterWaits);
   }
   const editingState = keepsComposer ? undefined : store.getQueuedComposerEditState(sessionRef);
-  let optimisticSteerMessage: SessionQueuedMessage | undefined;
   let sentAsPrompt = false;
   let taken = false;
   const markTaken = () => {
@@ -1329,21 +1312,6 @@ async function sendComposerSubmit(
           store.setQueuedComposerEditState(sessionRef, undefined);
         }
         const nextSessionQueuedMessages = toSessionQueuedMessages(nextQueuedMessages);
-        optimisticSteerMessage =
-          deliverAs === "steer"
-            ? nextSessionQueuedMessages.find((message) => message.id === nextMessage.id)
-            : undefined;
-        const showSteer = () => {
-          if (!optimisticSteerMessage) return;
-          appendQueuedUserMessage(
-            store.conversationState.transcriptCache,
-            sessionRef,
-            optimisticSteerMessage,
-          );
-          store.publishSelectedTranscriptFor(sessionRef);
-        };
-        // An edit's row may be the delivered one, so it changes only once the driver took the edit.
-        if (!editingState) showSteer();
         store.recordUserMessageRecency(sessionRef);
         store.noteQueuedTurn(
           nextMessage.id,
@@ -1356,7 +1324,6 @@ async function sendComposerSubmit(
           ...(editingState ? { editedMessageId: editingState.messageId } : {}),
         });
         markTaken();
-        if (editingState) showSteer();
       });
       if (closesQuestions) {
         // The reply is queued already, so a failure here must not hand the draft back.
@@ -1445,9 +1412,6 @@ async function sendComposerSubmit(
       return handBack(editingState);
     }
     if (failedId !== undefined && !editingState && !shell && !resolvedRuntimeSlashCommand) {
-      if (optimisticSteerMessage) {
-        removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
-      }
       // A message pi saved is in the transcript; only its run failed.
       return taken ? store.withSessionError(sessionRef, error) : failMessage(failedId, error);
     }
@@ -1475,9 +1439,6 @@ async function sendComposerSubmit(
     }
     if (editingState) {
       store.setQueuedComposerEditState(sessionRef, editingState);
-    }
-    if (optimisticSteerMessage) {
-      removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
     }
     if (cardText) throw error;
     if (!taken) attempt.failed(describeStoreError(error));
@@ -2298,20 +2259,6 @@ function replaceQueuedComposerMessage(
   replacement: QueuedComposerMessage,
 ): QueuedComposerMessage[] {
   return messages.map((message) => (message.id === messageId ? replacement : message));
-}
-
-function removeOptimisticQueuedUserMessage(
-  store: ComposerStore,
-  sessionRef: SessionRef,
-  messageId: string,
-): void {
-  const key = sessionKey(sessionRef);
-  const transcript = store.conversationState.transcriptCache.get(key) ?? [];
-  store.conversationState.transcriptCache.set(
-    key,
-    transcript.filter((message) => message.id !== messageId),
-  );
-  store.publishSelectedTranscriptFor(sessionRef);
 }
 
 /** Eagerly merge config fields so finishSessionChange sees them before the async sessionUpdated event arrives. */

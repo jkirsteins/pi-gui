@@ -80,6 +80,7 @@ async function profile() {
       composerAttachmentsBySession: new Map(),
       composerDraftsBySession: new Map(),
       queuedComposerMessagesBySession: new Map(),
+      startedQueuedMessagesBySession: new Map(),
       heldThreadMessagesBySession: new Map(),
       queuedComposerEditsBySession: new Map(),
       endedComposerEditsBySession: new Map(),

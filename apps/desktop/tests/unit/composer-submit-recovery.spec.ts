@@ -131,7 +131,7 @@ test("a failed queue write on a running thread keeps the reply as failed and rem
     { text: "my reply", reason: "runtime went away" },
   ]);
   expect(host.conversationState.composerDraftsBySession.get(key) ?? "").toBe("");
-  expect(host.conversationState.transcriptCache.get(key)).toEqual([]);
+  expect(host.conversationState.transcriptCache.get(key) ?? []).toEqual([]);
 });
 
 test("a refused message whose save fails is still a failed message with its image", async () => {
