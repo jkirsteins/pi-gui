@@ -333,7 +333,7 @@ await test("a card shown again comes from its record and keeps its mark until it
     done.map((q) => [q.requestId, q.outcome]),
     [
       [oldQuestion.requestId, { type: "closed" }],
-      [database.requestId, { type: "closed" }],
+      [database.requestId, { type: "closed", byUser: true }],
       [design.requestId, { type: "picked", option: "Confirm" }],
     ],
   );
@@ -404,7 +404,7 @@ await test("the same card asked again takes the answer given to the card shown a
     taken.map((q) => q.outcome),
     [
       { type: "picked", option: "Confirm" },
-      { type: "closed" },
+      { type: "closed", byUser: true },
       { type: "picked", option: "Confirm" },
     ],
   );

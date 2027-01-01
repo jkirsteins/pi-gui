@@ -154,6 +154,8 @@ import {
   nowIso,
   persistedToolOutput,
   questionOutcome,
+  userAnswerItem,
+  userAnswerText,
   restorableQuestionIds,
   pendingRestoredAnswers,
   answersFirst,
@@ -177,6 +179,12 @@ import {
   workspaceToRef,
   type RunOutcome,
 } from "./session-supervisor-utils.js";
+import {
+  ANSWER_USER_TOOL,
+  createAnswerUserExtension,
+  owedReply,
+  replyOwedText,
+} from "./reply-owed.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import {
@@ -1039,6 +1047,7 @@ export class SessionSupervisor {
               },
             }),
           },
+          { name: "pi-gui-answer-user", hidden: true, factory: createAnswerUserExtension() },
           ...(this.mcpAttention
             ? [
                 {
@@ -1662,7 +1671,7 @@ export class SessionSupervisor {
     let selectedText: string | undefined;
     if (position === "after") {
       const selectedIndex = branch.findIndex((entry) => entry.id === selectedEntry.id);
-      if (selectedEntry.message.role === "assistant") {
+      if (selectedEntry.message.role !== "user") {
         // Assistant entries can be followed by tool-result entries that belong
         // to the same visible response. Include those, but stop before the next
         // assistant/user message so forking an earlier response does not keep a
@@ -4052,6 +4061,11 @@ export class SessionSupervisor {
       const question = questionOf(request);
       const replayed = question ? this.takeRestoredAnswer(record, requestId, question) : undefined;
       if (replayed !== undefined) return Promise.resolve(parseResponse(replayed));
+      const session = record.session;
+      if (session?.isStreaming && record.extensionCommandsRunning === 0) {
+        const heading = owedReply(session.sessionManager.getBranch());
+        if (heading !== undefined) return Promise.reject(new Error(replyOwedText(heading)));
+      }
       const recorder = question
         ? this.questionRecorder(record, requestId, question, cardOriginOf(request))
         : undefined;
@@ -4929,6 +4943,7 @@ export class SessionSupervisor {
       }
       case "tool_execution_start":
         record.status = "running";
+        if (event.toolName === ANSWER_USER_TOOL) return [];
         return toDriverEvents(
           {
             type: "toolStarted" as const,
@@ -4955,6 +4970,12 @@ export class SessionSupervisor {
         );
       }
       case "tool_execution_end":
+        if (event.toolName === ANSWER_USER_TOOL && !event.isError) {
+          const item = userAnswerItem(event.toolCallId, event.result, timestamp);
+          return item
+            ? [{ type: "transcriptItemAppended" as const, sessionRef: record.ref, timestamp, item }]
+            : [];
+        }
         return toDriverEvents(
           {
             type: "toolFinished" as const,
@@ -5533,6 +5554,9 @@ function findBranchEntryForRenderedMessageIndex(
       if (index < branchStartIndex) {
         return false;
       }
+      const answer = userAnswerText(entry.message);
+      if (answer !== undefined)
+        return renderedMessage.role === "assistant" && answer === renderedMessage.text;
       return (
         entry.message.role === renderedMessage.role &&
         messageText(entry.message as unknown as Record<string, unknown>) === renderedMessage.text

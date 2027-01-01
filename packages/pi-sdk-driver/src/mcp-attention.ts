@@ -4,6 +4,7 @@ import type {
   ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+import { owedReply, replyOwedText } from "./reply-owed.js";
 
 export const REQUEST_MCP_SERVER_TOOL = "request_mcp_server";
 /** The custom message type of the note that tells the agent which MCP servers need the user. */
@@ -76,6 +77,8 @@ export function createMcpAttentionExtension(options: {
         context: ExtensionContext,
       ) {
         const server = String((params as { server?: unknown }).server ?? "");
+        const owed = owedReply(context.sessionManager.getBranch());
+        if (owed !== undefined) throw new Error(replyOwedText(owed));
         const abort = signal ?? new AbortController().signal;
         let text: string;
         try {

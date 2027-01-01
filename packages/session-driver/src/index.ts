@@ -145,3 +145,6 @@ export type {
 export { SLOW_END_OF_RUN_STEP_MS } from "./end-of-run.js";
 export type { SlowEndOfRunStep } from "./end-of-run.js";
 export { QUEUED_MESSAGE_GONE_ERROR } from "./types.js";
+
+/** An extension asks before long work whether the next card would be refused: `{ refusal?: string }`. */
+export const REPLY_OWED_EVENT = "pi-gui:reply-owed";

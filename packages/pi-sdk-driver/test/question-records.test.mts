@@ -363,7 +363,7 @@ await test("each way a question ends has its outcome", async (t) => {
       { type: "picked", option: "B" },
       { type: "picked", option: "Confirm" },
       { type: "picked", option: "Cancel" },
-      { type: "closed" },
+      { type: "closed", byUser: true },
       { type: "replied" },
       { type: "closed" },
       { type: "closed" },

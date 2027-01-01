@@ -34,6 +34,7 @@ import type {
   SessionStatus,
   SessionTranscriptAttachment,
   SessionTranscriptCard,
+  SessionTranscriptMessage,
   SessionTranscriptCustomMessage,
   SessionTranscriptItem,
   SessionTranscriptPin,
@@ -432,15 +433,27 @@ type DisplaySource =
 const agentMark = (value: { readonly byAgent?: unknown }) =>
   value.byAgent === true ? { byAgent: true as const } : {};
 
+const typedMark = (value: { readonly note?: string; readonly replied?: true }) =>
+  value.replied || value.note ? { typed: true as const } : {};
+
 /** How a question ended, from the response the host sent. */
 export function questionOutcome(response: HostUiResponse): QuestionRecordOutcome {
   if ("value" in response) {
-    return { type: "picked", option: response.value, ...agentMark(response) };
+    return {
+      type: "picked",
+      option: response.value,
+      ...agentMark(response),
+      ...typedMark(response),
+    };
   }
   if ("confirmed" in response) {
-    return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
+    return {
+      type: "picked",
+      option: response.confirmed ? "Confirm" : "Cancel",
+      ...typedMark(response),
+    };
   }
-  return response.replied ? { type: "replied" } : { type: "closed" };
+  return response.replied ? { type: "replied" } : { type: "closed", byUser: true };
 }
 
 export function isQuestionRecordEntry(entry: { readonly type: string }): entry is CustomEntry {
@@ -491,10 +504,53 @@ function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | und
   if (!isRecord(value)) return undefined;
   if (value.type === "picked") {
     return typeof value.option === "string"
-      ? { type: "picked", option: value.option, ...agentMark(value) }
+      ? {
+          type: "picked",
+          option: value.option,
+          ...agentMark(value),
+          ...(value.typed === true ? { typed: true as const } : {}),
+        }
       : undefined;
   }
-  return value.type === "closed" || value.type === "replied" ? { type: value.type } : undefined;
+  if (value.type === "closed")
+    return { type: "closed", ...(value.byUser === true ? { byUser: true as const } : {}) };
+  return value.type === "replied" ? { type: "replied" } : undefined;
+}
+
+/** One half of a question's record: the question when it was asked, the outcome when it closed. */
+export function parseQuestionRecord(entry: { readonly type: string }) {
+  if (!isQuestionRecordEntry(entry) || !isRecord(entry.data)) return undefined;
+  const { requestId } = entry.data;
+  if (typeof requestId !== "string") return undefined;
+  return {
+    requestId,
+    question: parseQuestionRecordQuestion(entry.data.question),
+    outcome: parseQuestionRecordOutcome(entry.data.outcome),
+  };
+}
+
+/** The text of a successful `answer_user` result. */
+export function userAnswerText(message: unknown): string | undefined {
+  if (
+    !isRecord(message) ||
+    message.role !== "toolResult" ||
+    message.toolName !== "answer_user" ||
+    message.isError
+  )
+    return undefined;
+  const { details } = message;
+  return isRecord(details) && typeof details.answer === "string" ? details.answer : undefined;
+}
+
+/** The agent's answer to a card reply, drawn as its normal message in place of the tool row. */
+export function userAnswerItem(
+  callId: string,
+  output: unknown,
+  createdAt: string,
+): SessionTranscriptMessage | undefined {
+  const details = isRecord(output) ? output.details : undefined;
+  if (!isRecord(details) || typeof details.answer !== "string") return undefined;
+  return { kind: "message", role: "assistant", id: callId, text: details.answer, createdAt };
 }
 
 export function transcriptFromMessages(
@@ -981,6 +1037,14 @@ function applyToolResult(
   const output = persistedToolOutput(message);
   const index = toolIndexByCallId.get(callId);
   const existing = index !== undefined ? transcript[index] : undefined;
+  const answer =
+    message.toolName === "answer_user" && status === "success"
+      ? userAnswerItem(callId, output, createdAt)
+      : undefined;
+  if (answer && index !== undefined) {
+    transcript[index] = answer;
+    return;
+  }
   if (index !== undefined && existing?.kind === "tool") {
     transcript[index] = { ...existing, status, output };
     return;
