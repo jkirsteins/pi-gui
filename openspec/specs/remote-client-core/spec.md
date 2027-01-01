@@ -430,7 +430,7 @@ Send, steer or queue with attachments, with or without text, SHALL upload them i
 
 ### Requirement: A failed upload sends no message and says why
 
-When the desktop refuses an upload, or a session older than protocol version 16 ends during a send, the core SHALL send nothing more for it. When its thread is open, the composer SHALL show the desktop's error, or "Not sent: the connection was lost.", and get the attachments back in order. When the thread is not open, the attachments SHALL be dropped without an error. When a message with attachments has ended in any way, the core SHALL hold no copy of them outside the composer.
+When the desktop refuses an upload, or a session older than protocol version 16 ends during a send, the core SHALL send nothing more for it. If its thread is open, the composer SHALL show the reason and get the attachments back in order; otherwise they SHALL be dropped without an error. Once a message was delivered, cancelled, moved into the composer or ended with the pairing, the core SHALL hold no copy of its attachments outside the composer. A failed message SHALL keep one copy.
 
 #### Scenario: A refused or interrupted upload sends nothing and gives the attachments back
 
@@ -446,7 +446,8 @@ When the desktop refuses an upload, or a session older than protocol version 16 
 #### Scenario: No copy of an attachment stays after its message ended
 
 - **WHEN**, on a session of the newest version, a message with a file of 5,000,011 bytes ends in these ways: (a) the desktop refuses the upload and the user removes the file from the composer; (b) the desktop refuses it while U is open; (c) the desktop answers `ok` true to the message; (d) the desktop answers `ok` false to it while U is open; and, after a loss during the upload and with U open, (e) the user cancels it, (f) the next snapshot marks T as needing the user, (g) T is not listed for 5 seconds, (h) the user unpairs, (i) the desktop refuses the new upload
-- **THEN** after each end the test process, whose allocator counts live allocations of exactly 5,000,011 bytes, has none; before the end it had one
+- **THEN** the test process, whose allocator counts live allocations of exactly 5,000,011 bytes, had one before each end, and has none after (a), (b), (c), (e) and (h)
+- **AND** after (d), (f), (g) and (i) it has one, which belongs to the failed message, and none once the user edits that message and removes the file from the composer
 
 ### Requirement: The thread list hides workers, helpers and subtask leads, and tells rolled-up running from own running
 
@@ -622,11 +623,11 @@ When the open summary has `workflow_thread`, `pills` SHALL start with an unselec
 
 ### Requirement: "+" opens the New thread sheet with its project chosen
 
-The New thread part SHALL have the project the sheet opens with. `OpenNewThread` with a project the New thread part lists SHALL choose that project. `OpenNewThread` with no project or with a project it does not list, and no `OpenNewThread` yet, SHALL choose the first listed project.
+The New thread part SHALL have the project the sheet opens with. `OpenNewThread` with a project the New thread part lists SHALL choose that project. `OpenNewThread` with no project or with a project it does not list SHALL choose the project with the latest thread activity, or the first listed project when no project has a thread. With no `OpenNewThread` yet, the project SHALL be the first listed project.
 
 #### Scenario: "+" chooses its project for the New thread sheet
 
-- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with the projects P1, P2 and P3
+- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with the projects P1, P2 and P3 and one thread in each, the thread of P1 first
 - **THEN** the New thread part's project is P1
 - **WHEN** the user sends `OpenNewThread` with P2
 - **THEN** the New thread part's project is P2
@@ -1042,13 +1043,13 @@ Opening a task SHALL show the backlog of its project. When a complete list holds
 
 ### Requirement: Rows and pills show the quiet mark after every higher mark
 
-`ThreadIndicatorView` SHALL have `CiWaiting`, `CiWaitingRolledUp`, `Sleeping` and `SleepingRolledUp`. A row's indicator SHALL be, first match wins: `Waiting`, `Running`, `Ready`, `RunningRolledUp`, the quiet mark, `Failed`, `None`. A pill's SHALL be the same without `Ready`. `ThreadRow` and `PillView` SHALL carry `wakes_at` from the quiet mark. The stage badge and the folded project count SHALL not change.
+`ThreadIndicatorView` SHALL have `CiWaiting`, `CiWaitingRolledUp`, `Sleeping` and `SleepingRolledUp`. A row's indicator SHALL be, first match wins: `Waiting`, the pause mark, `Running`, `Ready`, `RunningRolledUp`, the quiet mark, `Failed`, `None`. A pill's SHALL be the same without the pause mark and `Ready`. `ThreadRow` and `PillView` SHALL carry `wakes_at` from the quiet mark. The stage badge and the folded project count SHALL not change.
 
 #### Scenario: Rows get the quiet mark and higher marks win
 
 - **WHEN** the desktop sends a snapshot with the threads: A stage "merge", quiet ci; B no stage, quiet ci rolled up; C stage "merge", quiet ci, `needs_you` true; D stage "merge", status Running, quiet ci; E stage "merge", `rolled_up_running` true, quiet ci rolled up; F stage "merge", no quiet mark; G quiet sleeping waking "2026-12-24T14:30:00.000Z"; H status Failed, quiet sleeping rolled up waking "2026-12-24T14:30:00.000Z"; J stage "ready", quiet sleeping; K `rolled_up_running` true, quiet sleeping
 - **THEN** the row marks are: A `CiWaiting`, B `CiWaitingRolledUp`, C `Waiting`, D `Running`, E `RunningRolledUp`, F `None`, G `Sleeping`, H `SleepingRolledUp`, J `Ready`, K `RunningRolledUp`
-- **AND** the snapshot carries no pause or gate-wait facts: the desktop resolves those marks and leaves `quiet_mark` out (see the desktop-remote-api scenario)
+- **AND** the snapshot carries no gate-wait facts: the desktop resolves that mark, and leaves `quiet_mark` out for a thread with it or with a pause (see the desktop-remote-api scenario)
 - **AND** G's and H's rows have `wakes_at` "2026-12-24T14:30:00.000Z", and A's has none
 - **AND** A's stage badge is "Merge" with the neutral tone
 
@@ -1465,29 +1466,29 @@ When a session of protocol version 16 or later ends before the desktop answered 
 - **WHEN** the user sends "two", and the core reconnects and gets a snapshot that has the message id A, in two runs, (a) in a user entry of T's transcript, (b) in T's queue
 - **THEN** in both T lists "two" but not "one", the desktop gets `send` "one" with the id A again, and after `ok` true `send` "two"
 - **WHEN**, separately, the same loss happens on a version 15 session
-- **THEN** T lists no waiting message, the composer holds "one" with the error "Not confirmed: the connection was lost.", and after a reconnect no command goes out
+- **THEN** T lists no waiting message, the composer is empty with no error, T shows "one" as a failed message with the reason "Not confirmed: the connection was lost.", and after a reconnect no command goes out
 - **WHEN**, separately, in two runs, "one" waits and is saved as never sent, every write then fails, and the core reconnects on (a) a version 15 session, (b) a version 16 session
 - **THEN** in both `send` "one" goes out once
 - **WHEN** a new core starts with the same stores and connects to a desktop of version 15
-- **THEN** in both no command goes out, and T's composer holds "one" with the error "Not confirmed: the connection was lost."
+- **THEN** in both no command goes out, and T shows "one" as a failed message with the reason "Not confirmed: the connection was lost."
 
 ### Requirement: A waiting message never answers a card
 
-A waiting message SHALL fail when its open thread shows a card, its other thread's row needs the user, its thread is not listed 5 seconds after the snapshot, or the desktop refuses it. The core SHALL never send to an unlisted thread. The reason SHALL be as in the scenario, or "Not confirmed: the connection was lost." when the core stops a message the desktop may have. The text of every one SHALL be kept, with no limit on their number.
+A waiting message SHALL fail when its open thread shows a card, its other thread's row needs the user, its thread is not listed 5 seconds after the snapshot, or the desktop refuses it. The core SHALL never send to an unlisted thread. The reason SHALL be as in the scenario, or "Not confirmed: the connection was lost." when the core stops a message the desktop may have. Each SHALL become a failed message of its thread, with no limit on their number.
 
 #### Scenario: A waiting message is kept with its reason when the thread cannot take it
 
 - **WHEN** a paired core has "one" waiting in the open thread T, "two" in U and "three" in V, reconnects, and the snapshot has an open card in T, marks U as needing the user and lists V
-- **THEN** the desktop gets no command for T or U, T's composer holds "one" with the error "Not sent: the thread has an open question.", and the card is still open
+- **THEN** the desktop gets no command for T or U, T shows "one" as a failed message with the reason "Not sent: the thread has an open question.", and the card is still open
 - **WHEN** the desktop answers `ok` false with "This thread is read-only." to "three", and the user opens U and then V
-- **THEN** U's composer holds "two" with the open question error, V's holds "three" with "This thread is read-only.", and no thread lists a waiting message
+- **THEN** U shows "two" as failed with the open question reason, V shows "three" as failed with "This thread is read-only.", both composers are empty, and no thread lists a waiting message
 - **WHEN**, separately, the snapshot does not list T
 - **THEN** when the desktop lists T 2 seconds after the snapshot, `send` "one" goes out then, once
-- **AND** when it lists T only 6 seconds after the snapshot, no command goes out at any time, and T's composer holds "one" with the error "Not sent: the desktop does not list the thread."
+- **AND** when it lists T only 6 seconds after the snapshot, no command goes out at any time, and T shows "one" as failed with the reason "Not sent: the desktop does not list the thread."
 - **WHEN**, separately, "one" in T was sent on a version 16 session and not answered, and the next snapshot has an open card in T
-- **THEN** no command goes out, and T's composer holds "one" with the error "Not confirmed: the connection was lost."
+- **THEN** no command goes out, and T shows "one" as failed with the reason "Not confirmed: the connection was lost."
 - **WHEN**, separately, 51 messages wait in T, the user opens U, and the next snapshot marks T as needing the user
-- **THEN** no command goes out, and opening T and emptying its composer again and again gives back all 51 texts
+- **THEN** no command goes out, and opening T shows all 51 as failed messages
 - **WHEN**, separately, T shows an open card, the socket closes, and the user types "text" and sends
 - **THEN** the composer does not allow send, "text" stays the draft, nothing waits, and no `answer` goes out after the next snapshot
 
@@ -1548,7 +1549,7 @@ A message with attachments that is sent without a connection, or is unanswered w
 - **WHEN**, separately, "a.png" is in T's composer, the socket closes, and the user sends "later"
 - **THEN** "later" waits with "a.png", and both go out after the next snapshot
 - **WHEN**, separately, "look" waits in T with "a.png", U is open, the upload starts after the snapshot, and before its `upload_result` with `ok` true a new snapshot does not list T
-- **THEN** no command goes out, and after T is listed again T's composer holds "look" with the error "Not sent: the desktop does not list the thread."
+- **THEN** no command goes out, and after T is listed again T shows "look" with "a.png" as a failed message with the reason "Not sent: the desktop does not list the thread."
 
 ### Requirement: A pick shows at once and sends a command
 
@@ -1671,6 +1672,46 @@ When the session ends, the core SHALL drop every held stop and SHALL NOT send it
 - **WHEN** the core is online again and the snapshot has T running
 - **THEN** the composer view is running and not stopping, `can_stop` is true, and the desktop reads no second stop
 
+### Requirement: Thread rows show the pause and offer the desktop's pause action
+
+`ThreadIndicatorView` SHALL have `Pausing`, `Paused`, `PausedDisk` and `Resuming`. The order of the marks SHALL be the shared core's: a question is above the pause, and the pause is above the running mark. `ThreadRow` SHALL carry `pause_action`, which is the desktop's while the phone is online, its view is fresh and the session has protocol version 19 or higher, and no pause command of the thread waits; else none.
+
+#### Scenario: Rows get the pause mark and the pause action
+
+- **WHEN** the desktop sends the threads: R running, action `pause`; G running, `pausing`, no action; P `paused`, action `resume`; C `paused`, no action; D `paused_disk`, action `resume_anyway`; Q `paused`, `needs_you` true, action `resume`; and I idle with neither
+- **THEN** the marks are R `Running`, G `Pausing`, P `Paused`, C `Paused`, D `PausedDisk`, Q `Waiting` and I `None`
+- **AND** R offers Pause, P and Q Resume, D Resume anyway, and G, C and I nothing
+- **WHEN** the phone is offline, its view is stale, or the session has version 18
+- **THEN** no row offers a pause action, and a pause or a resume from the shell sends nothing
+
+### Requirement: A pause or resume shows at once and gives way to the desktop's state
+
+When the shell asks to pause or resume a thread that offers it, the core SHALL send one command with no question. From then the row SHALL offer no pause action. It SHALL show `Pausing` for a pause, by the same order of marks, and `Resuming` in place of its paused mark for a resume. This SHALL end when the desktop refuses, when the connection is lost, or when the desktop took the command and then sends another pause action for the thread or a fresh snapshot.
+
+#### Scenario: A tapped pause shows Pausing until the desktop answers with its state
+
+- **WHEN** the shell asks twice to pause R, which runs and offers Pause
+- **THEN** the core sends one `pause` command, no question shows, and R shows `Pausing` and offers nothing
+- **WHEN** the desktop answers ok, and then sends R with `paused` and the action `resume`
+- **THEN** R shows `Pausing` after the answer, and `Paused` with Resume after the change
+- **WHEN** the shell asks to pause R
+- **THEN** the core sends nothing
+- **WHEN** the shell asks to resume R
+- **THEN** the core sends one `resume` command, and R shows `Resuming` and offers nothing until the desktop answers ok and sends R running with the action `pause`
+
+### Requirement: A refused pause or resume shows in the project header
+
+A refusal SHALL show as the error of the thread's project header until the next pause, resume or archive in that project. The core SHALL send nothing for an action that the row does not offer at that moment.
+
+#### Scenario: A refused pause shows why, and a lost connection ends the early mark
+
+- **WHEN** the shell asks to pause R, and the desktop refuses with "This thread cannot be paused now."
+- **THEN** R shows `Running` and offers Pause, and the header of R's project shows that error
+- **WHEN** the shell asks to pause R again
+- **THEN** the error is gone and R shows `Pausing`
+- **WHEN** the connection is lost before the answer, and the phone connects again and gets a snapshot with R running and the action `pause`
+- **THEN** R shows `Running` and offers Pause, no error shows, and the core sent no other pause command
+
 ### Requirement: A tap on a push that names no thread opens the thread list
 
 When the user taps a push whose thread value matches no thread, the core SHALL show the thread list, on a cold launch and while a thread is open.
@@ -1679,3 +1720,31 @@ When the user taps a push whose thread value matches no thread, the core SHALL s
 
 - **WHEN** a paired core gets `NotificationOpened` for `limits` before it starts, then connects and gets a snapshot with two threads; then opens thread `w1:s1`; then gets `NotificationOpened` for `limits` again
 - **THEN** after the snapshot, and again after the second tap, the screen is the thread list and the view has no open thread
+
+### Requirement: The New thread sheet lists recent projects first
+
+`OpenNewThread` SHALL fix the project order until the next one: up to 3 recent projects, by their latest thread in the desktop's order, then the others in the desktop's order. Archiving threads SHALL NOT count, and a project without threads SHALL NOT be recent. The view SHALL say how many are recent, 0 with 3 projects or fewer. Each new project SHALL go last. From `OpenNewThread` on, the core SHALL ask for missing project icons.
+
+#### Scenario: Recent projects come first and stay still while the sheet is open
+
+- **WHEN** the desktop lists the projects P1 to P6, only P6 with an icon, and threads in the order P5, P5, P3, P1, P4, and the user sends `OpenNewThread` with no project
+- **THEN** the New thread part lists P5, P3, P1, P2, P4, P6 with 3 recent, its project is P5, and the core asks for the icon of P6
+- **WHEN** a change adds the project P0 in first place, removes the thread of P1, and puts a new thread of P2 first and the thread of P4 second
+- **THEN** the part still lists P5, P3, P1, P2, P4, P6, then P0, with 3 recent and the project P5
+- **WHEN** the icon of P6 is loaded, and a change adds the project P7 with an icon before P0
+- **THEN** the part lists P7 last, after P0, and the core asks for the icon of P7
+- **WHEN** a change leaves only the projects P1, P2 and P5
+- **THEN** the part lists P5, P1, P2 with 0 recent and the project P5
+- **WHEN** a change lists P0 and P1 to P6 again
+- **AND** the user sends `OpenNewThread` with no project
+- **THEN** the part lists P2, P4, P5, P0, P1, P3, P6 with 3 recent, and its project is P2
+- **WHEN** the user sends `OpenNewThread` with P6
+- **THEN** the order is the same and the project is P6
+- **WHEN** the user sends `OpenNewThread` with the project "nope", which is not listed
+- **THEN** the order is the same and the project is P2
+- **WHEN** the user archives the only thread of P2, and sends `OpenNewThread` with no project before the desktop answers
+- **THEN** the part lists P4, P5, P3, P0, P1, P2, P6 with 3 recent, and its project is P4
+- **WHEN** the desktop lists only P1, P2 and P3 with one thread in P3, and the user sends `OpenNewThread` with no project
+- **THEN** the part lists P3, P1, P2 with 0 recent, and its project is P3
+- **WHEN** the desktop lists P1 to P4 and no thread, and the user sends `OpenNewThread` with no project
+- **THEN** the part lists P1, P2, P3, P4 with 0 recent, and its project is P1

@@ -1568,6 +1568,33 @@ export async function runOrchestrationRuntimeTool(
   }, input);
 }
 
+/**
+ * Runs the silence check once a minute from `from` for `minutes` minutes and returns the last
+ * time given. The first call stops the app's own timed checks.
+ */
+export async function runSilenceChecks(
+  harness: DesktopHarness,
+  from: number,
+  minutes: number,
+): Promise<number> {
+  await harness.firstWindow();
+  return harness.electronApp.evaluate(
+    async (_, { from, minutes }) => {
+      const hooks = (
+        globalThis as typeof globalThis & {
+          __PI_APP_TEST_HOOKS?: { checkSilence?: (at: number) => Promise<void> };
+        }
+      ).__PI_APP_TEST_HOOKS;
+      if (!hooks?.checkSilence) throw new Error("Silence check hook is unavailable");
+      for (let minute = 0; minute <= minutes; minute += 1) {
+        await hooks.checkSilence(from + minute * 60_000);
+      }
+      return from + minutes * 60_000;
+    },
+    { from, minutes },
+  );
+}
+
 export async function runScheduledTaskRuntimeTool(
   harness: DesktopHarness,
   input: OrchestrationRuntimeToolTestInput,
@@ -2968,4 +2995,25 @@ export async function skipModelSetup(window: Page): Promise<void> {
   const panel = window.getByTestId("model-setup-panel");
   await panel.getByRole("button", { name: "Skip", exact: true }).click();
   await expect(panel).toHaveCount(0);
+}
+
+/** pi takes no message until the app quits: every send is refused with this reason. */
+export async function refuseSends(harness: DesktopHarness, reason: string): Promise<void> {
+  await harness.electronApp.evaluate(
+    (_electron, input) => {
+      const { createRequire } = process.getBuiltinModule("module");
+      const { RuntimeClient: Client } = createRequire(input.entry)("@pi-gui/pi-sdk-driver") as {
+        RuntimeClient: {
+          prototype: { request: (method: string, ...rest: unknown[]) => Promise<unknown> };
+        };
+      };
+      const forward = Client.prototype.request;
+      Client.prototype.request = function (this: unknown, method: string, ...rest: unknown[]) {
+        return method === "sendUserMessage"
+          ? Promise.reject(new Error(input.reason))
+          : forward.call(this, method, ...rest);
+      };
+    },
+    { entry: resolve("apps/desktop/out/main/main.js"), reason },
+  );
 }

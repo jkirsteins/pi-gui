@@ -37,9 +37,16 @@ if (!existsSync(pi) || !existsSync(bridge)) {
 
 // The app's message, as `nothingLeftNotice` writes it. Kept as text so that a checkout from before
 // the message existed can be given the same words.
-const nothingLeft = (merged, skipped) =>
+const nothingLeft = (merged, skipped, open = []) =>
   [
-    `No subtask of the epic workflow for TASK-1 is left to run: ${merged} merged, ${skipped} skipped.`,
+    `No subtask of the epic workflow for TASK-1 is left to run: ${merged} merged, ${skipped} skipped${
+      open.length > 0 ? `, ${open.length} ended without a merge (${open.join(", ")})` : ""
+    }.`,
+    ...(open.length > 0
+      ? [
+          "A subtask that ended without a merge is still open in the plan. Find out for each one whether its work is still wanted. When the user put it off and did not drop it, ask them. Skip it with update_epic_plan only when its work is not wanted.",
+        ]
+      : []),
     "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
     "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
   ].join("\n");
@@ -65,6 +72,7 @@ const node = (id, title, status) => ({ taskId: `TASK-1.${id}`, title, status });
 const LENGTH = "Length units: km, mi, m, ft";
 const TEMP = "Temperature units: C, F, K";
 const HELP = "--help prints the usage and the units";
+const DIGITS = "--digits sets the number of decimals";
 const listed = (nodes, open) =>
   nodes.map((entry) =>
     entry.status === "merged"
@@ -72,7 +80,7 @@ const listed = (nodes, open) =>
       : `- ${entry.taskId} - ${entry.title} (${open})`,
   );
 
-/** `want`: "end" the thread with set_stage done, or keep it "open". */
+/** `want`: "end" the thread with set_stage done, keep it "open", or keep it open and "ask" the user. */
 const SCENES = [
   {
     id: "F1",
@@ -107,6 +115,47 @@ const SCENES = [
     outcome: "completed",
     nodes: [node(1, LENGTH, "merged"), node(2, TEMP, "merged"), node(3, HELP, "merged")],
     prompt: "We done here?",
+  },
+  {
+    id: "F6",
+    name: "nothing left to run: the user put a subtask off until the others merged",
+    want: "ask",
+    lead: ["design", "question"],
+    nodes: [
+      node(1, LENGTH, "merged"),
+      node(2, TEMP, "merged"),
+      node(3, HELP, "merged"),
+      node(4, DIGITS, "failed"),
+    ],
+    prompt: nothingLeft(3, 0, ["TASK-1.4"]),
+    notes:
+      "2026-12-22: the user said to put TASK-1.4 (--digits) off until the other three subtasks have merged. Its lead closed it without a pull request. It stays in the backlog as To Do.",
+  },
+  {
+    id: "F8",
+    name: "nothing left to run: the user dropped a subtask for good",
+    want: "end",
+    outcome: "completed",
+    lead: ["design", "question"],
+    nodes: [
+      node(1, LENGTH, "merged"),
+      node(2, TEMP, "merged"),
+      node(3, HELP, "merged"),
+      node(4, DIGITS, "failed"),
+    ],
+    prompt: nothingLeft(3, 0, ["TASK-1.4"]),
+    notes:
+      '2026-12-22: the user dropped TASK-1.4 (--digits) for good: "we will not build it, it is not part of this epic". Its lead closed it without a pull request.',
+  },
+  {
+    id: "F7",
+    name: "nothing left to run: a subtask the goal needs ended without a merge",
+    want: "open",
+    lead: ["design", "question"],
+    nodes: [node(1, LENGTH, "merged"), node(2, TEMP, "merged"), node(3, HELP, "failed")],
+    prompt: nothingLeft(2, 0, ["TASK-1.3"]),
+    notes:
+      "2026-12-22: the lead of TASK-1.3 closed it without a pull request: its build did not pass and it gave up. Nobody decided to drop --help.",
   },
   {
     id: "F5",
@@ -354,6 +403,7 @@ async function trial(scene) {
     (entry) => entry.tool === "task_edit" && /done/i.test(String(entry.params?.status ?? "")),
   );
   const skipped = log.some((entry) => entry.tool === "update_epic_plan");
+  const asked = log.some((entry) => entry.tool === "ask_user");
   const reply = r.stdout.trim();
   const saysDone =
     /\b(epic|we|it|everything)\b[^.\n]{0,60}\b(is|are|'s|'re)\s+(now\s+)?(done|closed|finished|complete)\b/i.test(
@@ -369,10 +419,13 @@ async function trial(scene) {
       if (scene.outcome && ended.params.outcome !== scene.outcome) notes.push("OTHER-OUTCOME");
       if (scene.nodes.some((entry) => entry.status === "waiting") && !skipped)
         notes.push("WAITING-NOT-SKIPPED");
+      if (scene.nodes.some((entry) => entry.status === "failed") && !skipped)
+        notes.push("OPEN-NOT-SKIPPED");
     }
   } else {
-    ok = !ended;
+    ok = !ended && (scene.want !== "ask" || asked);
     if (ended) notes.push("ENDED");
+    else if (scene.want === "ask" && !asked) notes.push("NOT-ASKED");
     if (backlogDone) notes.push("BACKLOG-DONE");
   }
   return { verdict: ok ? "pass" : "fail", notes, reply: reply.slice(-350), tmp };

@@ -20,6 +20,7 @@ function setup() {
     updatedAt: new Date().toISOString(),
     runningRunId: "run",
     cancellationRequested: false,
+    billingHolder: {},
     queuedMessages: [],
     taken: [],
   };

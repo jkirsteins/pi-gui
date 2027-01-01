@@ -112,6 +112,23 @@ impl Uploads {
         self.outgoing.is_some() && !self.drafts.is_empty()
     }
 
+    /// The message of `thread` whose attachments upload: its id, text and attachment names.
+    pub(crate) fn uploading_message(&self, thread: &str) -> Option<(&str, &str, Vec<String>)> {
+        let out = self.outgoing.as_ref()?;
+        let Target::Thread {
+            thread: to,
+            action:
+                ThreadAction::Send { text, .. }
+                | ThreadAction::Steer { text, .. }
+                | ThreadAction::Queue { text, .. },
+        } = &out.target
+        else {
+            return None;
+        };
+        let names = out.drafts.iter().map(|d| d.name().to_owned()).collect();
+        (to == thread).then_some((out.command.as_str(), text.as_str(), names))
+    }
+
     pub fn is_for(&self, id: &str) -> bool {
         self.outgoing.as_ref().is_some_and(|out| out.command == id)
     }
@@ -438,14 +455,20 @@ impl Model {
             .map(|index| format!("{}-{index}", out.command))
             .collect();
         let outcome = match &out.target {
-            Target::Thread { thread, action } => self.dispatch_command(
-                &out.command,
-                thread.clone(),
-                thread.clone(),
-                None,
-                with_attachments(action.clone(), ids),
-                false,
-            ),
+            Target::Thread { thread, action } => {
+                // A failed message keeps them for Retry and Edit.
+                self.attached
+                    .entry(out.command.clone())
+                    .or_insert_with(|| out.drafts.clone());
+                self.dispatch_command(
+                    &out.command,
+                    thread.clone(),
+                    thread.clone(),
+                    None,
+                    with_attachments(action.clone(), ids),
+                    false,
+                )
+            }
             Target::Start { message } => {
                 let mut message = (**message).clone();
                 if let Message::StartThread { attachments, .. } = &mut message {
@@ -464,6 +487,12 @@ impl Model {
         };
         match outcome {
             Ok(send) => send.and(self.pump_images()),
+            // The message is kept as failed, with its attachments.
+            Err(pi_remote_protocol::FrameError::TooLarge)
+                if matches!(out.target, Target::Thread { .. }) =>
+            {
+                self.pump_images()
+            }
             Err(error) => {
                 self.uploads.outgoing = Some(out);
                 let message = if error == pi_remote_protocol::FrameError::TooLarge {

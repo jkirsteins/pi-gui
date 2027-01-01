@@ -87,7 +87,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const runStateAction = useStateActionRunner(desktop);
 
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState("");
-  const [rootWorkspaceId, setRootWorkspaceId] = useState("");
+  const [chosenWorkspaceId, setChosenWorkspaceId] = useState("");
   const [environmentChoice, setEnvironment] = useState<NewThreadEnvironment>("worktree");
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
@@ -112,7 +112,9 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const openedInAppRef = useRef(false);
 
   const workspace =
-    rootWorkspaceOptions.find((entry) => entry.id === rootWorkspaceId) ?? rootWorkspaceOptions[0];
+    rootWorkspaceOptions.find((entry) => entry.id === chosenWorkspaceId) ?? rootWorkspaceOptions[0];
+  // The chosen project can leave the app while this screen is open.
+  const rootWorkspaceId = workspace?.id ?? "";
   const canUseWorktree = workspace?.isGitRepository ?? false;
   const environment: NewThreadEnvironment = canUseWorktree ? environmentChoice : "local";
   const runtime = snapshot ? getEffectiveModelRuntime(snapshot, workspace) : undefined;
@@ -238,7 +240,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         visibleWorkspaces[0]?.id ||
         "";
       if (nextWorkspaceId) {
-        setRootWorkspaceId(nextWorkspaceId);
+        setChosenWorkspaceId(nextWorkspaceId);
       }
       setEnvironment("worktree");
       setPrompt("");
@@ -267,7 +269,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
 
   const selectWorkspace = useCallback((workspaceId: string) => {
     setPendingWorkspaceId("");
-    setRootWorkspaceId(workspaceId);
+    setChosenWorkspaceId(workspaceId);
     setEnvironment("worktree");
     setAttachments([]);
     setPicked({});
@@ -284,13 +286,13 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     selectedModelRuntime: runtime,
     sessionCommands: [],
     commandCompatibility: [],
-    selectedSessionKey: `new-thread:${workspace?.id ?? ""}`,
+    selectedSessionKey: `new-thread:${rootWorkspaceId}`,
     selectedSession: undefined,
     selectedWorkspace: workspace,
     isRunning: false,
     api,
     runStateAction,
-    authActionKey: composerAuthKey(newThreadComposerScope(workspace?.id ?? "")),
+    authActionKey: composerAuthKey(newThreadComposerScope(rootWorkspaceId)),
     focusComposer,
     openSettings,
     allowTreeCommand: false,
@@ -488,12 +490,12 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   useEffect(() => {
     if (rootWorkspaceOptions.length === 0) {
       setPendingWorkspaceId("");
-      setRootWorkspaceId("");
+      setChosenWorkspaceId("");
       setEnvironment("worktree");
       setAttachments([]);
       return;
     }
-    setRootWorkspaceId((current) =>
+    setChosenWorkspaceId((current) =>
       rootWorkspaceOptions.some((w) => w.id === current)
         ? current
         : current || rootWorkspaceOptions[0]?.id || "",
@@ -508,7 +510,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     if (!nextRootWorkspaceId || !rootWorkspaceOptions.some((w) => w.id === nextRootWorkspaceId)) {
       return;
     }
-    setRootWorkspaceId(nextRootWorkspaceId);
+    setChosenWorkspaceId(nextRootWorkspaceId);
     setPendingWorkspaceId("");
   }, [pendingWorkspaceId, rootWorkspaceOptions, snapshot]);
 
@@ -526,7 +528,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         selectedWorkspace?.id,
       );
       if (nextRootWorkspaceId) {
-        setRootWorkspaceId(nextRootWorkspaceId);
+        setChosenWorkspaceId(nextRootWorkspaceId);
       }
     }
     if (snapshot.activeView === "new-thread") openedInAppRef.current = false;

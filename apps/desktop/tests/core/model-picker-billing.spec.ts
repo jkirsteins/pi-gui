@@ -20,6 +20,16 @@ import {
   send,
   expectRequests,
 } from "../helpers/anthropic-billing";
+import { EXTRA_USAGE_HEADERS, setupFakeAnthropic, streamedReply } from "../helpers/fake-anthropic";
+
+const EXTRA = "Anthropic - Haiku 4.5 (latest) - Extra usage";
+
+async function expectRunCompleted(window: Page): Promise<void> {
+  await expect
+    .poll(async () => (await selectedSession(window))?.status, { timeout: 30_000 })
+    .toBe("idle");
+  await expect(window.getByTestId("transcript")).toContainText("done");
+}
 
 /** The model button of the composer on screen; the thinking button is the second badge. */
 function modelButton(window: Page): Locator {
@@ -41,7 +51,9 @@ function pickerGroup(window: Page, dropdown: Locator, title: string): Locator {
 
 async function pickModel(window: Page, group: string): Promise<void> {
   const dropdown = await openPicker(window);
-  await pickerGroup(window, dropdown, group).getByRole("button", { name: /Haiku/ }).click();
+  await pickerGroup(window, dropdown, group)
+    .getByRole("button", { name: /Haiku 4\.5 \(latest\)/ })
+    .click();
 }
 
 test("a thread started on the API key bills to the API key from its first request", async () => {
@@ -159,6 +171,7 @@ test("the same model name shows on every desktop surface", async () => {
     await window.getByTestId("command-palette-input").fill("Haiku");
     await expect(palette.getByRole("option")).toHaveText([
       new RegExp(PLAN.replace(/[()]/g, "\\$&")),
+      /Haiku 4\.5 \(latest\) - Extra usage/,
       /Haiku 4\.5 \(latest\) - API key/,
     ]);
     await noInternalIds(palette);
@@ -181,6 +194,35 @@ test("the same model name shows on every desktop surface", async () => {
     const notice = window.getByTestId("model-onboarding-notice");
     await expect(notice).toContainText(PLAN);
     await noInternalIds(notice);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a thread on Extra usage stays on it after a restart", async () => {
+  test.setTimeout(150_000);
+  const app = await setupFakeAnthropic("billing-extra", ["anthropic/claude-haiku-4-5"]);
+  app.answer = () => streamedReply(EXTRA_USAGE_HEADERS, { text: "done" });
+  try {
+    let { window } = await app.launch();
+    await openNewThread(window);
+    await pickModel(window, "Anthropic - Extra usage");
+    await expect(modelButton(window)).toHaveText(EXTRA);
+    await startThreadFromSurface(window, { prompt: "hello" });
+    await expectRequests(app.requests, 1);
+    expect(app.requests[0]).toEqual(planRequest);
+    await expectRunCompleted(window);
+    await expect(modelButton(window)).toHaveText(EXTRA);
+    const threadId = (await selectedSession(window))?.id;
+
+    ({ window } = await app.launch());
+    await expect.poll(async () => (await selectedSession(window))?.id).toBe(threadId);
+    await expect(modelButton(window)).toHaveText(EXTRA);
+    await send(window, "second");
+    await expectRequests(app.requests, 2);
+    expect(app.requests[1]).toEqual(planRequest);
+    await expectRunCompleted(window);
+    await expect(modelButton(window)).toHaveText(EXTRA);
   } finally {
     await app.close();
   }

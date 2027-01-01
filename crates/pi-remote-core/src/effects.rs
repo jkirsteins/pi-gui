@@ -478,6 +478,16 @@ pub enum Event {
         /// The thread id.
         thread: String,
     },
+    /// The user asked to pause a thread from the list.
+    PauseThread {
+        /// The thread id.
+        thread: String,
+    },
+    /// The user asked to resume a thread from the list.
+    ResumeThread {
+        /// The thread id.
+        thread: String,
+    },
     /// The user opened a project's Run menu.
     OpenRunMenu {
         /// The project id.
@@ -846,6 +856,16 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     HoldDue(u32),
+    /// Sends a failed message again.
+    RetryFailed {
+        /// The message id.
+        id: String,
+    },
+    /// Moves a failed message into the composer.
+    EditFailed {
+        /// The message id.
+        id: String,
+    },
     /// Drops a waiting message that never left the phone.
     CancelWaiting {
         /// The message id.

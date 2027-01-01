@@ -92,6 +92,8 @@ export interface SessionConfig {
   readonly thinkingLevel?: string;
   /** The thread's billing type, when one is stored for its current provider. */
   readonly billing?: BillingType;
+  /** Why a run stopped for its billing; nothing is sent until the user sends or picks. */
+  readonly billingStop?: string;
 }
 
 export type SessionTreeNodeKind =
@@ -186,7 +188,7 @@ export interface CreateSessionOptions {
   readonly initialModel?: SessionModelSelection;
   readonly initialThinkingLevel?: string;
   /** The thread's billing type for its initial model's provider; set by the default rule when omitted. */
-  readonly billing?: "plan" | "api";
+  readonly billing?: BillingType;
   /** Values for flags the session's extensions registered, applied when pi loads them. */
   readonly extensionFlagValues?: ExtensionFlagValues;
 }
@@ -323,8 +325,12 @@ export interface ExtensionCompatibilityIssue {
 export interface RunFailedEvent extends SessionEventBase {
   readonly type: "runFailed";
   readonly error: SessionErrorInfo;
+  /** The message pi did not take; whoever keeps it as a failed message shows the error there. */
+  readonly unsentMessageId?: string;
   /** The provider whose refusal ended this run: the run's last provider response was refused. */
   readonly limitProvider?: string;
+  /** A Resume whose run never started: the thread is still to continue. */
+  readonly resumeNotStarted?: true;
 }
 
 export type HostUiResponse =

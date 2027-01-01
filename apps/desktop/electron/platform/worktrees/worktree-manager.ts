@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type {
@@ -9,6 +10,7 @@ import type {
 } from "@pi-gui/catalogs";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
 import { scratchDirOf } from "../../../../../plugins/lifecycle/src/scratch";
+import { keepFolderTotal } from "./folder-totals";
 
 const execFileAsync = promisify(execFile);
 
@@ -20,6 +22,8 @@ export interface GitWorktreeManagerOptions {
    * Defaults to every linked worktree.
    */
   readonly isAppWorktreePath?: (path: string) => Promise<boolean>;
+  /** Marks an empty folder to keep a running total of its size. Defaults to the system's way. */
+  readonly keepFolderTotal?: (path: string) => Promise<boolean>;
 }
 
 export interface CreateWorktreeOptions {
@@ -70,6 +74,8 @@ export interface GitWorkspaceInspection {
 }
 
 export class GitWorktreeManager {
+  private readonly totalsKept = new Set<string>();
+
   constructor(private readonly options: GitWorktreeManagerOptions) {}
 
   async listWorktrees(workspace: WorkspaceRef): Promise<WorktreeCatalogSnapshot> {
@@ -176,6 +182,7 @@ export class GitWorktreeManager {
     // Claim the folder and the branch: each fails when it exists, so a rollback takes only
     // what this call made.
     await mkdir(worktreePath);
+    await this.keepTotals(worktreePath);
     const branch = input.branchName;
     const startPoint = input.startPoint?.trim() || "HEAD";
     if (branch) {
@@ -183,6 +190,7 @@ export class GitWorktreeManager {
         await runGit(["-C", repoRoot, "branch", branch, startPoint]);
       } catch (error) {
         await rmdir(worktreePath).catch(() => undefined);
+        await this.dropEmptyScratch(worktreePath);
         throw error;
       }
     }
@@ -193,6 +201,7 @@ export class GitWorktreeManager {
       return await this.catalogCreatedWorktree(workspace, worktreePath, input.displayName);
     } catch (error) {
       await this.releaseClaims(workspace, repoRoot, await canonicalPath(worktreePath), branch);
+      await this.dropEmptyScratch(worktreePath);
       await this.refreshWorktrees(workspace).catch(() => undefined);
       throw error;
     }
@@ -274,6 +283,39 @@ export class GitWorktreeManager {
     await this.refreshWorktrees(workspace);
   }
 
+  /** A creation that failed takes back the scratch folder it made, when nothing is in it. */
+  private async dropEmptyScratch(worktreePath: string): Promise<void> {
+    const scratch = (await this.options.isAppWorktreePath?.(worktreePath))
+      ? scratchDirOf(worktreePath)
+      : undefined;
+    if (scratch) await rmdir(scratch).catch(() => undefined);
+  }
+
+  /** Whether this worktree and its scratch folder were marked, at creation, to keep a running total. */
+  keepsTotals(path: string): boolean {
+    return this.totalsKept.has(path);
+  }
+
+  /**
+   * The size of a folder can be read at once only when the file system kept a running total from
+   * the time the folder was empty. So an app worktree and its scratch folder are marked here,
+   * before git or an agent puts anything in them.
+   */
+  private async keepTotals(worktreePath: string): Promise<void> {
+    if (!(await this.options.isAppWorktreePath?.(worktreePath))) return;
+    const keep = this.options.keepFolderTotal ?? keepFolderTotal;
+    const scratch = scratchDirOf(worktreePath);
+    const marked = [await keep(worktreePath)];
+    if (scratch) {
+      const made = await mkdir(scratch, { recursive: true }).then(
+        () => true,
+        () => false,
+      );
+      marked.push(made && (await keep(scratch)));
+    }
+    if (marked.every(Boolean)) this.totalsKept.add(await canonicalPath(worktreePath));
+  }
+
   /**
    * Location alone does not prove pi-gui made a checkout, so removal also needs
    * the `pi/*` branch every app worktree is created on (as the startup prune does).
@@ -332,7 +374,7 @@ export class GitWorktreeManager {
     // app's own check accepted above: the scratch path is worked out from the worktree path alone.
     const scratch = this.options.isAppWorktreePath ? scratchDirOf(targetPath) : undefined;
     if (scratch) {
-      await rm(scratch, { recursive: true, force: true }).catch((error: unknown) =>
+      await removeTree(scratch).catch((error: unknown) =>
         console.warn(`pi-gui: kept the scratch folder ${scratch}:`, error),
       );
     }
@@ -535,6 +577,17 @@ async function inspectLinkedWorktree(
 }
 
 /** True only when the path is confirmed absent (ENOENT); any other error is rethrown. */
+/**
+ * Deletes a folder with everything in it. Electron's own file calls treat an `.asar` file as a
+ * folder and cannot delete it, so inside Electron this uses the file module Electron left alone.
+ */
+async function removeTree(path: string): Promise<void> {
+  const remove = process.versions.electron
+    ? (createRequire(__filename)("original-fs") as typeof import("node:fs")).promises.rm
+    : rm;
+  await remove(path, { recursive: true, force: true });
+}
+
 export async function confirmPathMissing(path: string): Promise<boolean> {
   try {
     await stat(path);

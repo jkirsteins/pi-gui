@@ -8,7 +8,7 @@ TBD - created by archiving change global-limit-status. Update Purpose after arch
 
 ### Requirement: Every provider response is classified for limits
 
-The SDK driver SHALL report every classified provider response of a thread to the desktop as a `providerLimit` event with the provider, model id, state and, for a refusal, the known reset time. A response is `refused` on HTTP 429, or on a `rejected` unified status while overage is not allowed. Else it is `extraUsage` by the usage-warning rules, `plan` with other unified headers, `served` below status 400, and gives no event otherwise.
+The SDK driver SHALL report each classified response of a thread as a `providerLimit` event with the provider, model id, state and, for a refusal, the known reset time. A response is `refused` on HTTP 429, or on a `rejected` unified status while overage is not allowed. Else it is `extraUsage` by the usage-warning rules, `plan` with other unified headers, `served` below status 400, and gives no event otherwise. A reply that stops a run for a billing mismatch SHALL give no event.
 
 #### Scenario: Responses are classified
 
@@ -76,7 +76,7 @@ The desktop SHALL send the status lines to a paired phone as an optional `limits
 
 ### Requirement: The phone banner shows the limit lines
 
-While the phone is online and not stale and has limit lines, the core's banner SHALL show the first line's title and tone, and its detail followed by " Also: <title>." for each other line. In every other connection state the connection banner SHALL show. On iOS the banner detail SHALL use `Theme.Palette.mutedStrong`.
+While the phone is online and not stale and has limit lines, the core's banner SHALL show the first line's title and tone, and its detail followed by " Also: <title>." for each other line. In every other connection state the connection banner SHALL show. On the thread list in the push layout, the header SHALL show this banner's title and detail, also when it changes while the list shows. On iOS the banner detail SHALL use `Theme.Palette.mutedStrong`.
 
 #### Scenario: The core banner shows limit lines while online
 
@@ -94,8 +94,9 @@ While the phone is online and not stale and has limit lines, the core's banner S
 #### Scenario: A paired simulator shows the limit and clears it
 
 - **WHEN** the simulator app is paired with the desktop and shows the thread list, and the desktop gets a `refused` event for `anthropic` with billing `plan` and a reset 3 hours from now
-- **THEN** the banner title reads "Anthropic plan limit reached" and its detail starts with "Back at" or "Back on"
-- **AND** after the user opens a thread, the banner still reads "Anthropic plan limit reached"
+- **THEN** the title of the list header's status reads "Anthropic plan limit reached" and its detail starts with "Back at" or "Back on"
+- **AND** the "Threads" title, the status, the detail and the row of Alpha show below each other and do not overlap
+- **AND** after the user opens a thread, the banner reads "Anthropic plan limit reached"
 - **AND** after the desktop gets a `served` event for `anthropic`, the banner reads "Online"
 
 ### Requirement: Each limit report names the model and the billing type

@@ -274,7 +274,7 @@ After an edit, the thread composer of the window SHALL keep the text as it was t
 
 ### Requirement: A failed send's text goes back only to its own thread's composer
 
-When a send settles without being taken after the composer has switched to another thread, the core SHALL leave the shown composer's text and saved draft unchanged. Main hands the failed text back to the draft of the thread it was sent to.
+When a send settles without being taken after the composer has switched to another thread, the core SHALL leave the shown composer's text and saved draft unchanged. Main keeps a failed message with the thread it was sent to, and hands the text of a failed command back to that thread's draft.
 
 #### Scenario: A send that settles after a thread switch leaves the shown composer alone
 
@@ -335,3 +335,14 @@ After a send, the core SHALL NOT adopt a host draft update of the source "persis
 - **THEN** the thread is not stopping before or after the answer
 - **WHEN** the user presses Stop, the host answers `ok`, and the thread runs for 2 more seconds
 - **THEN** the thread is not stopping and Stop is offered
+
+### Requirement: The core decides which pause action a thread offers
+
+`pi-client-core` SHALL decide which pause action a thread offers from these facts: it can be paused, it is paused, it is pausing, another thread's pause holds it, and the disk is full. The desktop's thread menu and the thread list that the desktop sends to the phone SHALL both use this rule. The thread menu SHALL hold the action directly after Archive, and SHALL hold none for an archived thread.
+
+#### Scenario: The pause action follows the pause facts
+
+- **WHEN** the core's action test asks for the pause action of each case
+- **THEN** a thread that can be paused gives Pause, a paused thread gives Resume, and a paused thread with the disk full gives Resume anyway
+- **AND** a pausing thread gives none, with and without the disk full; a paused thread held by another thread's pause gives none; and a thread with no pause fact gives none
+- **AND** the menu of a thread with one of the three actions has it directly after Archive, the menu of the same thread archived has none, and the menu of a thread with no pause fact is as before

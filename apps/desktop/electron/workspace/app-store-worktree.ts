@@ -910,16 +910,11 @@ function repoFolderName(projectPath: string): string {
  * Entries of worktrees removed before saved entries recorded their project: tie each one whose
  * folder is gone to the one saved project whose name gives its `<repo folder>`. Nothing is deleted.
  */
-export async function tieLeftoverWorktreeEntries(store: WorkspaceOwnerHost): Promise<void> {
+export async function tieLeftoverWorktreeEntries(store: WorkspaceOwnerHost): Promise<number> {
   const root = await canonicalAppPath(store.worktreeRoot);
   const { workspaces } = await store.catalogStore.workspaces.listWorkspaces();
-  const partsUnderRoot = (path: string): string[] | undefined => {
-    const relativePath = relative(root, path);
-    if (relativePath === "" || relativePath.startsWith("..") || isAbsolute(relativePath)) {
-      return undefined;
-    }
-    return relativePath.split(sep);
-  };
+  const partsUnderRoot = (path: string) => partsUnder(root, path);
+  let tied = 0;
   const projectsByFolder = new Map<string, string[]>();
   for (const workspace of workspaces) {
     if (partsUnderRoot(workspace.path)) continue;
@@ -936,7 +931,36 @@ export async function tieLeftoverWorktreeEntries(store: WorkspaceOwnerHost): Pro
       ...entry,
       removedWorktreeOf: projects[0]!,
     });
+    tied += 1;
   }
+  return tied;
+}
+
+/**
+ * A worktree folder removed outside pi-gui leaves an entry that git no longer lists and that
+ * names no project, so it would show as a project. Ties such entries to their project as the
+ * launch does, and says whether any entry changed. When git lists every entry, or the entry
+ * names its project, this reads no file.
+ */
+export async function tieUnlistedWorktreeEntries(
+  store: WorkspaceOwnerHost,
+  workspaces: readonly { readonly path: string; readonly removedWorktreeOf?: string }[],
+  worktrees: readonly { readonly path: string }[],
+): Promise<boolean> {
+  const listed = new Set(worktrees.map((worktree) => worktree.path));
+  const open = workspaces.filter((entry) => !entry.removedWorktreeOf && !listed.has(entry.path));
+  if (open.length === 0) return false;
+  const root = await canonicalAppPath(store.worktreeRoot);
+  if (!open.some((entry) => partsUnder(root, entry.path)?.length === 2)) return false;
+  return (await tieLeftoverWorktreeEntries(store)) > 0;
+}
+
+function partsUnder(root: string, path: string): string[] | undefined {
+  const relativePath = relative(root, path);
+  if (relativePath === "" || relativePath.startsWith("..") || isAbsolute(relativePath)) {
+    return undefined;
+  }
+  return relativePath.split(sep);
 }
 
 function slugify(value: string): string {

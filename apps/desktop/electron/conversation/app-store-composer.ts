@@ -1,3 +1,5 @@
+import { dropUnsent, findUnsent, putUnsent } from "./unsent-messages";
+import type { DesktopSubmitOptions } from "../../contracts/ipc";
 import type { SessionModelSelection } from "@pi-gui/session-driver";
 import type { BillingType } from "@pi-gui/session-driver/billing";
 import { modelLabel } from "../../contracts/model-options";
@@ -66,6 +68,7 @@ type ConversationMutableState = Pick<
   | "activeAssistantMessageBySession"
   | "composerAttachmentsBySession"
   | "composerDraftsBySession"
+  | "unsentMessagesBySession"
   | "endedComposerEditsBySession"
   | "loadedTranscriptKeys"
   | "sessionCommandsBySession"
@@ -157,6 +160,11 @@ interface ConversationOwnerHost {
     timestamp?: string,
   ): PendingRuntimeCommandExecution | undefined;
   clearExtensionUiForSession(sessionRef: SessionRef): void;
+  persistUiState(): Promise<void>;
+  /** pi or the queue has the message: saved without it, then without its images. */
+  unsentMessageTaken(sessionRef: SessionRef, messageId: string): Promise<void>;
+  /** Resolves once a kill cannot lose the thread's unsent messages, or after a limit; never rejects. */
+  saveUnsentBeforeSend(key: string, withImages: boolean): Promise<void>;
   persistComposerAttachments(
     key: string,
     attachments: readonly ComposerAttachment[],
@@ -190,6 +198,8 @@ interface ConversationOwnerHost {
   isThreadPaused(sessionRef: SessionRef): boolean;
   /** True while a card shown again after the app stopped is open in the thread. */
   hasRestoredCard(sessionRef: SessionRef): boolean;
+  /** A run stopped the thread for its billing: only the user's send or pick starts it. */
+  isStoppedForBilling(sessionRef: SessionRef): boolean;
   /** The disk level; at "critical" a user message to an idle thread waits in the queue. */
   diskLevel(): "normal" | "low" | "critical";
   /** A granted start that did not start a turn. */
@@ -244,11 +254,12 @@ export interface ConversationOwner {
   submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: {
-      readonly deliverAs?: "steer" | "followUp";
-      readonly messageId?: string;
-      readonly editedMessageId?: string;
-    },
+    options?: DesktopSubmitOptions,
+  ): Promise<DesktopAppState>;
+  editFailedMessage(
+    sessionRef: SessionRef | undefined,
+    messageId: string,
+    draft: string,
   ): Promise<DesktopAppState>;
   /** True when the thread has this message: being sent, accepted, queued or in its session. */
   hasMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
@@ -369,6 +380,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
     replaceQueuedMessageText: (sessionRef, messageId, text) =>
       replaceQueuedMessageText(store, sessionRef, messageId, text),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
+    editFailedMessage: (sessionRef, messageId, draft) =>
+      editFailedMessage(store, sessionRef, messageId, draft),
     hasMessage: (sessionRef, messageId) => hasMessage(store, sessionRef, messageId),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
     answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
@@ -767,15 +780,10 @@ async function submitComposer(
   store: ComposerStore,
   sessionRef: SessionRef | undefined,
   textInput: string,
-  options: {
-    readonly deliverAs?: "steer" | "followUp";
-    readonly allowCommands?: boolean;
-    readonly messageId?: string;
-    /** The queued message the sender was editing when it pressed Enter. */
-    readonly editedMessageId?: string;
-  } = {},
+  options: DesktopSubmitOptions = {},
 ): Promise<DesktopAppState> {
   await store.initialize();
+  if (options.retry) return retryFailedMessage(store, sessionRef, textInput, options);
   const text = textInput.trim();
   const attachments = sessionRef
     ? (store.conversationState.composerAttachmentsBySession.get(sessionKey(sessionRef)) ?? [])
@@ -801,16 +809,120 @@ async function submitComposer(
     return store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
   }
 
+  return submitFromWindow(store, sessionRef, textInput, attachments, options);
+}
+
+/** The person's send from the window: the answer says why when the message was not taken. */
+async function submitFromWindow(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  textInput: string,
+  attachments: readonly ComposerAttachment[],
+  options: SubmitOptions,
+): Promise<DesktopAppState> {
   let sendError: string | undefined;
   const state = await submitComposerToSession(store, sessionRef, textInput, attachments, {
     ...options,
     userSubmit: true,
+    keepsFailed: true,
     onOutcome: (error) => {
       sendError = error;
     },
   });
   if (sendError !== undefined) recordSendError(sendError);
   return state;
+}
+
+async function retryFailedMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef | undefined,
+  textInput: string,
+  options: DesktopSubmitOptions,
+): Promise<DesktopAppState> {
+  const { messageId } = options;
+  if (!sessionRef || !messageId || !store.sessionFromState(sessionRef)) return store.emit();
+  const key = sessionKey(sessionRef);
+  if (
+    !sentMessagesOf(store).has(sessionRef, messageId) &&
+    (await hasMessage(store, sessionRef, messageId))
+  ) {
+    await store.unsentMessageTaken(sessionRef, messageId);
+    return store.refreshState({ markSelectedSessionViewed: false });
+  }
+  const failed = findUnsent(store.conversationState.unsentMessagesBySession, key, messageId);
+  let attachments = failed?.attachments;
+  if (!attachments) {
+    // Main never got this message, so its attachments are still in the composer.
+    const ids = new Set(options.attachmentIds);
+    const composer = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
+    attachments = composer.filter((attachment) => ids.has(attachment.id));
+    // The message has them before the composer drops them, so no write leaves them out.
+    putUnsent(store.conversationState.unsentMessagesBySession, key, {
+      id: messageId,
+      text: textInput.trim(),
+      attachments,
+    });
+    if (attachments.length > 0) {
+      await setComposerAttachments(
+        store,
+        sessionRef,
+        composer.filter((attachment) => !ids.has(attachment.id)),
+      );
+    }
+  }
+  return submitFromWindow(store, sessionRef, failed?.text ?? textInput, attachments, {
+    deliverAs: options.deliverAs,
+    messageId,
+    retry: true,
+    allowCommands: false,
+  });
+}
+
+/** The core gives the draft with the text in it; main puts the attachments before those there. */
+async function editFailedMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef | undefined,
+  messageId: string,
+  draft: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  if (!sessionRef || !store.sessionFromState(sessionRef)) return store.emit();
+  const key = sessionKey(sessionRef);
+  const unsent = store.conversationState.unsentMessagesBySession;
+  const failed = findUnsent(unsent, key, messageId);
+  if (failed?.reason === undefined || sentMessagesOf(store).has(sessionRef, messageId)) {
+    return store.emit();
+  }
+  const ids = new Set(failed.attachments.map((attachment) => attachment.id));
+  const composer = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
+  const next = [...failed.attachments, ...composer.filter((attachment) => !ids.has(attachment.id))];
+  if (next.length > 0) {
+    store.conversationState.composerAttachmentsBySession.set(key, cloneComposerAttachments(next));
+  }
+  store.conversationState.composerDraftsBySession.set(key, draft);
+  dropUnsent(unsent, key, messageId);
+  store.publishComposerAttachments(sessionRef, next);
+  await store.persistUiState();
+  await store.persistComposerAttachments(key, next);
+  return store.refreshState({ markSelectedSessionViewed: false });
+}
+
+async function setComposerAttachments(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  attachments: readonly ComposerAttachment[],
+): Promise<void> {
+  const key = sessionKey(sessionRef);
+  if (attachments.length > 0) {
+    store.conversationState.composerAttachmentsBySession.set(
+      key,
+      cloneComposerAttachments(attachments),
+    );
+  } else {
+    store.conversationState.composerAttachmentsBySession.delete(key);
+  }
+  await store.persistComposerAttachments(key, attachments);
+  store.publishComposerAttachments(sessionRef, attachments);
 }
 
 const queueWrites = new WeakMap<ComposerStore, Map<string, Promise<unknown>>>();
@@ -883,6 +995,10 @@ interface SubmitOptions {
   readonly sentFrom?: "phone";
   readonly messageId?: string;
   readonly editedMessageId?: string;
+  /** The window's own send: a message that is not sent is kept as failed, not handed back. */
+  readonly keepsFailed?: boolean;
+  /** A failed message sent again; it leaves the composer alone. */
+  readonly retry?: boolean;
   /** Told once whether the message was taken, without waiting for the reply to end. */
   readonly onOutcome?: SendOutcomeListener;
 }
@@ -934,13 +1050,71 @@ async function sendComposerSubmit(
   const text = textInput.trim();
   const cardText = options.cardText;
   const sentFrom = options.sentFrom;
-  const keepsComposer = cardText !== undefined || sentFrom !== undefined;
+  const retry = options.retry === true;
+  const keepsComposer = cardText !== undefined || sentFrom !== undefined || retry;
   const restoresArchived = options.userSubmit === true && sentFrom === undefined;
   const key = sessionKey(sessionRef);
   // The user's submit reopens a thread whose process was lost. Only a slash command also waits
   // for the session's commands from the runtime; other text shows in the thread at once.
+  const failedId = options.keepsFailed === true ? options.messageId : undefined;
+  const listed = store.sessionFromState(sessionRef) !== undefined;
+  /** Whether this send already took its text out of the saved draft. */
+  let draftCleared = false;
+  /** Keeps the message with its reason, and takes what it was sent from out of the composer. */
+  const failMessage = async (id: string, error: unknown): Promise<DesktopAppState> => {
+    const reason = describeStoreError(error);
+    // The thread was removed meanwhile, with its draft and its unsent messages.
+    if (listed && !store.sessionFromState(sessionRef)) {
+      attempt.failed(reason);
+      return store.emit();
+    }
+    putUnsent(store.conversationState.unsentMessagesBySession, key, {
+      id,
+      text,
+      reason,
+      attachments: cloneComposerAttachments(attachments),
+    });
+    let composerLeft: readonly ComposerAttachment[] | undefined;
+    if (!retry) {
+      // Only the draft it was sent from goes: a lost process may have handed queued messages back.
+      const draft = store.conversationState.composerDraftsBySession.get(key)?.trim();
+      if (!draftCleared && draft === text) {
+        store.conversationState.composerDraftsBySession.delete(key);
+      }
+      const sentIds = new Set(attachments.map((attachment) => attachment.id));
+      const composer = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
+      if (composer.some((attachment) => sentIds.has(attachment.id))) {
+        composerLeft = composer.filter((attachment) => !sentIds.has(attachment.id));
+        if (composerLeft.length > 0) {
+          store.conversationState.composerAttachmentsBySession.set(key, [...composerLeft]);
+        } else {
+          store.conversationState.composerAttachmentsBySession.delete(key);
+        }
+        store.publishComposerAttachments(sessionRef, composerLeft);
+      }
+    }
+    try {
+      await store.persistUiState();
+      if (composerLeft) await store.persistComposerAttachments(key, composerLeft);
+    } catch (saveError) {
+      // The message stays in memory; the next save or the quit writes it.
+      console.error("[main] saving the failed message failed", saveError);
+    }
+    attempt.failed(reason);
+    return store.refreshState({ markSelectedSessionViewed: false });
+  };
   if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
-    await store.ensureSessionReady(sessionRef, { refreshCommands: text.startsWith("/") });
+    try {
+      await store.ensureSessionReady(sessionRef, { refreshCommands: text.startsWith("/") });
+    } catch (error) {
+      const message =
+        retry ||
+        (!text.startsWith("/") &&
+          shellDraftMode(text) === undefined &&
+          !store.getQueuedComposerEditState(sessionRef));
+      if (failedId === undefined || !message) throw error;
+      return failMessage(failedId, error);
+    }
   }
   // Read with no await before the act it guards: a delivery can land in any of them.
   const lateEdit = (): QueuedComposerEditState | undefined =>
@@ -996,6 +1170,8 @@ async function sendComposerSubmit(
     }
   }
 
+  // Its earlier save can have failed.
+  if (retry) await store.saveUnsentBeforeSend(sessionKey(sessionRef), attachments.length > 0);
   if (options.userSubmit === true) await store.waitForStartingPrompt(sessionRef);
   store.consumeInterruptedRun(sessionRef);
   const selectedSession = store.sessionFromState(sessionRef);
@@ -1042,11 +1218,28 @@ async function sendComposerSubmit(
   const editingState = keepsComposer ? undefined : store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
   let sentAsPrompt = false;
-  let draftCleared = false;
   let taken = false;
   const markTaken = () => {
     taken = true;
     attempt.taken();
+    if (options.messageId) {
+      void store.unsentMessageTaken(sessionRef, options.messageId).catch((error: unknown) => {
+        console.error("[main] dropping the sent message's saved copy failed", error);
+      });
+    }
+  };
+  /** Called in the same tick the draft goes, so one write has the text in one place or the other. */
+  const holdUnsent = (): Promise<void> | undefined => {
+    if (failedId === undefined || editingState || shell || resolvedRuntimeSlashCommand) {
+      return undefined;
+    }
+    putUnsent(store.conversationState.unsentMessagesBySession, key, {
+      id: failedId,
+      text,
+      attachments: cloneComposerAttachments(attachments),
+    });
+    store.conversationState.composerAttachmentsBySession.delete(key);
+    return store.saveUnsentBeforeSend(key, attachments.length > 0);
   };
   try {
     if (resolvedRuntimeSlashCommand) {
@@ -1086,6 +1279,15 @@ async function sendComposerSubmit(
           ? false
           : delivery.closesQuestions;
       await serializeQueueWrite(store, sessionRef, async () => {
+        // After a busy refusal the draft went with the send, and the composer has the next one.
+        if (!keepsComposer && !editingState && !draftCleared) {
+          store.conversationState.composerDraftsBySession.delete(key);
+          draftCleared = true;
+          const saved = holdUnsent();
+          if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+          // Before the queue is read: it can change during the wait.
+          await saved;
+        }
         if (
           editingState &&
           !store
@@ -1118,10 +1320,12 @@ async function sendComposerSubmit(
               [nextMessage, ...store.getQueuedComposerMessages(sessionRef)]
             : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
-        if (!keepsComposer) {
-          store.conversationState.composerDraftsBySession.delete(key);
-          draftCleared = true;
-          if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+        if (editingState) {
+          if (!draftCleared) {
+            store.conversationState.composerDraftsBySession.delete(key);
+            draftCleared = true;
+            if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+          }
           store.setQueuedComposerEditState(sessionRef, undefined);
         }
         const nextSessionQueuedMessages = toSessionQueuedMessages(nextQueuedMessages);
@@ -1160,7 +1364,12 @@ async function sendComposerSubmit(
           console.error("[main] closing the answered question failed", error);
         });
       }
-      if (!shell && !keepsComposer) await store.persistComposerAttachments(key, []);
+      if (!shell && !keepsComposer) {
+        await store.persistComposerAttachments(
+          key,
+          store.conversationState.composerAttachmentsBySession.get(key) ?? [],
+        );
+      }
       return store.refreshState({
         clearLastError: true,
         markSelectedSessionViewed: false,
@@ -1182,6 +1391,7 @@ async function sendComposerSubmit(
         await sendMessageToSession(store, sessionRef, text, attachments, {
           onDraftCleared: () => {
             draftCleared = true;
+            return holdUnsent();
           },
           restoresArchived,
           keepsComposer,
@@ -1233,6 +1443,13 @@ async function sendComposerSubmit(
     if (interrupted && (taken || shell) && !cardText) return store.emit();
     if (editingState && error instanceof Error && error.message === QUEUED_MESSAGE_GONE_ERROR) {
       return handBack(editingState);
+    }
+    if (failedId !== undefined && !editingState && !shell && !resolvedRuntimeSlashCommand) {
+      if (optimisticSteerMessage) {
+        removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
+      }
+      // A message pi saved is in the transcript; only its run failed.
+      return taken ? store.withSessionError(sessionRef, error) : failMessage(failedId, error);
     }
     if (keepsComposer) {
       // The composer was never touched, so there is nothing to hand back.
@@ -1858,6 +2075,7 @@ async function deliverBackgroundInstruction(
   let queueOnly =
     options.alwaysQueue === true ||
     store.isThreadPaused(sessionRef) ||
+    store.isStoppedForBilling(sessionRef) ||
     store.hasRestoredCard(sessionRef);
   if (session.status !== "running" && !queueOnly && startedBy !== "user") {
     try {
@@ -1963,7 +2181,7 @@ async function sendMessageToSession(
     /** Set only for the user's own composer submit. */
     readonly restoresArchived?: boolean;
     /** Called when the draft was taken out of the composer for this send. */
-    readonly onDraftCleared?: () => void;
+    readonly onDraftCleared?: () => Promise<void> | undefined;
     /** The text is not from the composer, so its draft and attachments stay. */
     readonly keepsComposer?: boolean;
     /** The text is never run as a shell or extension command. */
@@ -2001,15 +2219,16 @@ async function sendMessageToSession(
       );
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
+  let saved: Promise<void> | undefined;
   if (options.keepsComposer !== true) {
     store.conversationState.composerDraftsBySession.delete(key);
-    options.onDraftCleared?.();
+    saved = options.onDraftCleared?.();
   }
   if (options.keepsComposer === true) {
     // The composer's attachments stay where they are.
   } else if (!shell) {
     store.conversationState.composerAttachmentsBySession.delete(key);
-    await store.persistComposerAttachments(key, []);
+    await (saved ?? store.persistComposerAttachments(key, []));
   } else if (
     attachments.length > 0 &&
     !store.conversationState.composerAttachmentsBySession.get(key)?.length

@@ -1858,3 +1858,80 @@ test("a skipped subtask reaches the phone as a waiting row that reads Skipped", 
   expect(board).toMatchObject({ merged: 1, failed: 0 });
   expect(board.steps[0]!.rows[1]).toMatchObject({ kind: "waiting", label: "Skipped" });
 });
+
+test("each row carries its pause and its pause action", () => {
+  const root = { workspaceId: "p1", sessionId: "R", title: "R" };
+  const thread = (id: string, extra: Partial<SessionRecord>) => session(id, id, 1, extra);
+  const state: DesktopAppState = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("p1", "P1", [
+        thread("R", { status: "running", pauseAvailable: true }),
+        thread("G", { status: "running", pause: { state: "pausing" } }),
+        thread("P", { pause: { state: "paused" } }),
+        thread("C", { pause: { state: "paused", root } }),
+        thread("D", { pause: { state: "paused", cause: "disk" } }),
+        thread("E", { status: "running", pause: { state: "pausing", cause: "disk" } }),
+        thread("W", { pause: { state: "paused", cause: "disk-cleared" } }),
+        thread("Q", { pause: { state: "paused" } }),
+        thread("I", {}),
+      ]),
+    ],
+    workspaceOrder: ["p1"],
+    sessionExtensionUiBySession: { "p1:Q": dialogs(select("q1")) },
+  };
+  const rows = new Map(projectThreads(state).threads.map((row) => [row.title, row]));
+  const pairs = Object.fromEntries(
+    ["R", "G", "P", "C", "D", "E", "W", "Q", "I"].map((id) => [
+      id,
+      [rows.get(id)!.pause, rows.get(id)!.pause_action],
+    ]),
+  );
+  expect(pairs).toEqual({
+    R: [undefined, "pause"],
+    G: ["pausing", undefined],
+    P: ["paused", "resume"],
+    C: ["paused", undefined],
+    D: ["paused_disk", "resume_anyway"],
+    E: ["pausing", undefined],
+    W: ["paused", "resume"],
+    Q: ["paused", "resume"],
+    I: [undefined, undefined],
+  });
+  expect([...rows.values()].filter((row) => row.needs_you).map((row) => row.title)).toEqual(["Q"]);
+});
+
+test("a workflow thread is projected without a working stage", () => {
+  const merged = {
+    url: "https://github.com/acme/widgets/pull/7",
+    repository: "acme/widgets",
+    number: 7,
+    state: "merged" as const,
+  };
+  const base = flowFixture([flowNode("TASK-9.1", 1, ["wt1", "S"])], { wt1: ["S"] });
+  const stages = (title: string, pullRequests?: (typeof merged)[]) => {
+    const state = {
+      ...base,
+      workspaces: base.workspaces.map((entry) =>
+        entry.id === "main"
+          ? {
+              ...entry,
+              sessions: [
+                session("F", title, 1, { pullRequests }),
+                session("P", "[Discuss] Plain", 9),
+              ],
+            }
+          : { ...entry, sessions: [session("S", "[Build] TASK-9.1: First", 2)] },
+      ),
+    } as DesktopAppState;
+    const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+    return ["main:F", "wt1:S", "main:P"].map((id) => [byId.get(id)?.title, byId.get(id)?.stage]);
+  };
+  const others = [
+    ["First", "build"],
+    ["Plain", "discuss"],
+  ];
+  expect(stages("[Discuss] Epic")).toEqual([["Epic", undefined], ...others]);
+  expect(stages("[Discuss] Epic", [merged])).toEqual([["Epic", undefined], ...others]);
+  expect(stages("[Done] Epic")).toEqual([["Epic", "done"], ...others]);
+});

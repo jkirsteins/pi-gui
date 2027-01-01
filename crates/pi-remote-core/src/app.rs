@@ -219,6 +219,7 @@ pub struct Model {
     pub(crate) answer_conn: Option<u32>,
     pub(crate) header: Header,
     pub(crate) early: Vec<crate::archive::EarlyChange>,
+    pub(crate) pauses: Vec<crate::pause::PauseCommand>,
     pub(crate) run_menu: Option<RunMenu>,
     pub(crate) run: Option<OpenRun>,
     pub(crate) backlog: Option<OpenBacklog>,
@@ -244,6 +245,9 @@ pub(crate) struct ThreadModelOptions {
     pub models: Vec<ModelChoice>,
     pub thinking_levels: Vec<String>,
 }
+
+/// The most projects the Recent group of the New thread sheet holds.
+const RECENT_PROJECTS: usize = 3;
 
 /// The Crux app of the phone.
 #[derive(Default)]
@@ -472,8 +476,58 @@ impl Model {
             .unwrap_or_else(|_| Command::done())
     }
 
-    fn new_thread_view(&self) -> NewThreadView {
+    /// Keeps the project order and the chosen project of the New thread sheet as they are now.
+    fn open_new_thread(&mut self, project: Option<String>) -> Cmd {
         let shown = self.shown_projects();
+        let mut order: Vec<String> = Vec::new();
+        for thread in &self.mirror.threads {
+            let id = &thread.project_id;
+            if order.len() < RECENT_PROJECTS
+                && !order.contains(id)
+                && shown.iter().any(|p| p.id == *id)
+                && !self.is_archiving(&thread.id)
+            {
+                order.push(id.clone());
+            }
+        }
+        self.header.new_thread_recent = order.len();
+        self.header.new_thread_project = project
+            .filter(|id| shown.iter().any(|p| p.id == *id))
+            .or_else(|| order.first().cloned())
+            .or_else(|| shown.first().map(|p| p.id.clone()));
+        self.header.new_thread_order = Some(order);
+        self.follow_new_thread_projects()
+    }
+
+    /// Puts projects the New thread sheet does not list yet last, and asks for missing icons.
+    fn follow_new_thread_projects(&mut self) -> Cmd {
+        let shown = self.shown_projects();
+        let Some(order) = self.header.new_thread_order.as_mut() else {
+            return Command::done();
+        };
+        for project in &shown {
+            if !order.contains(&project.id) {
+                order.push(project.id.clone());
+            }
+        }
+        let icons: Vec<String> = shown.iter().filter_map(|p| self.icon_key(p)).collect();
+        self.load_images_first(&icons)
+    }
+
+    fn new_thread_view(&self) -> NewThreadView {
+        let mut shown = self.shown_projects();
+        let order = self.header.new_thread_order.as_deref().unwrap_or_default();
+        let place = |project: &Project| {
+            let at = order.iter().position(|id| *id == project.id);
+            at.unwrap_or(order.len())
+        };
+        shown.sort_by_key(place);
+        let recent = if shown.len() > RECENT_PROJECTS {
+            let recent = |p: &&Project| place(p) < self.header.new_thread_recent;
+            shown.iter().filter(recent).count()
+        } else {
+            0
+        };
         let options = self
             .new_thread_options
             .as_ref()
@@ -530,6 +584,7 @@ impl Model {
                     icon: self.icon_key(project),
                 })
                 .collect(),
+            recent: u32::try_from(recent).unwrap_or_default(),
             pending: self.starting.is_some(),
             error: self.start_error.clone(),
             project: self
@@ -932,26 +987,6 @@ impl Model {
         self.viewport.button(&open, following, remaining, &marker);
     }
 
-    /// Interim until TASK-473.7 shows failed messages: the open thread's newest one becomes its
-    /// draft again, unless that would replace newer text.
-    pub(crate) fn put_back_failed(&mut self) {
-        let Some(open) = self.mirror.open().map(str::to_owned) else {
-            return;
-        };
-        if self.drafts.text(&open).is_some_and(|text| !text.is_empty())
-            || self.open_edit().is_some()
-        {
-            return;
-        }
-        let Some(failed) = self.outgoing.failed(&open).last().map(|f| (*f).clone()) else {
-            return;
-        };
-        self.outgoing.drop_failed(&failed.id);
-        self.composer.set_error(&open, &failed.reason);
-        self.drafts.edit(&open, &failed.text);
-        self.composer.fill(failed.text);
-    }
-
     fn open_thread(&mut self, thread: String) -> Cmd {
         if self.mirror.open() == Some(thread.as_str()) {
             return Command::done();
@@ -966,7 +1001,6 @@ impl Model {
         self.uploads.clear_drafts();
         self.composer.clear();
         self.drafts.keep_recent(Some(&thread));
-        self.put_back_failed();
         self.approval_error = None;
         let subscribe = self
             .transmit(&Message::Subscribe {
@@ -1049,6 +1083,7 @@ impl Model {
                     .and(older)
                     .and(retry)
                     .and(self.auto_sections())
+                    .and(self.follow_new_thread_projects())
                     .and(self.ask_new_thread_options())
                     .and(self.ask_thread_model_options())
                     .and(self.send_held());
@@ -1164,13 +1199,10 @@ impl Model {
                 if self.on_waiting_result(&id, ok, error.as_deref()) {
                     return Command::done();
                 }
-                if let Some(settled) = self.outgoing.settle(&id, ok, error.clone()) {
-                    if !ok && self.mirror.open() == Some(settled.thread.as_str()) {
-                        let error =
-                            error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
-                        self.composer.set_error(&settled.thread, &error);
-                    }
-                    self.put_back_failed();
+                let reason = error
+                    .clone()
+                    .unwrap_or_else(|| "The desktop refused the command.".to_owned());
+                if self.outgoing.settle(&id, ok, Some(&reason)).is_some() {
                     return Command::done();
                 }
                 let Some(at) = self.commands.iter().position(|c| c.id == id) else {
@@ -1379,7 +1411,8 @@ impl Model {
         }
         let open = self.mirror.open().map(str::to_owned).unwrap_or_default();
         let (frame, accepted) = self.send_command_as(&id, &open, thread, card, action);
-        if accepted {
+        // A message that failed here keeps its id.
+        if accepted || self.outgoing.holds(&id) {
             self.command_counter += 1;
         }
         frame
@@ -1396,7 +1429,7 @@ impl Model {
         match self.dispatch_command(id, open.to_owned(), thread, card, action, false) {
             Ok(send) => (send, true),
             Err(error) => {
-                if error == FrameError::TooLarge {
+                if error == FrameError::TooLarge && !self.outgoing.holds(id) {
                     self.composer.set_error(open, "Too long to send.");
                 }
                 (Command::done(), false)
@@ -1435,9 +1468,14 @@ impl Model {
             thread,
             action,
         })
-        .inspect_err(|_| {
+        .inspect_err(|error| {
             self.commands.retain(|c| c.id != id);
-            self.outgoing.cancel(id);
+            if *error == FrameError::TooLarge {
+                // Nothing for a command that is no message.
+                self.outgoing.settle(id, false, Some("Too long to send."));
+            } else {
+                self.outgoing.cancel(id);
+            }
         })
     }
 
@@ -1451,7 +1489,7 @@ impl Model {
             self.merge_error = None;
         }
         if outcome != ChangeOutcome::NeedsResync {
-            return Command::done();
+            return self.follow_new_thread_projects();
         }
         let thread = self.mirror.open().map(str::to_owned);
         self.transmit(&Message::Subscribe { thread })
@@ -1474,6 +1512,8 @@ impl Model {
             | ThreadAction::RemoveQueued { .. }
             | ThreadAction::SetDecision { .. }
             | ThreadAction::Archive
+            | ThreadAction::Pause
+            | ThreadAction::Resume
             | ThreadAction::Mcp { .. }
             | ThreadAction::LeaveMergeQueue => (false, None),
         };
@@ -1694,6 +1734,11 @@ impl Model {
             Event::OpenThread { thread } => self.open_thread(thread),
             Event::GraceDue(generation) => self.on_grace_due(generation),
             Event::CancelWaiting { id } => self.cancel_waiting(&id),
+            Event::RetryFailed { id } => self.retry_failed(&id),
+            Event::EditFailed { id } => {
+                self.edit_failed(&id);
+                Command::done()
+            }
             Event::EditDraft { thread, text } => {
                 self.drafts.edit(&thread, &text);
                 Command::done()
@@ -1909,15 +1954,14 @@ impl Model {
                 name,
                 text,
             } => self.create_project(base_folder, name, text),
-            Event::OpenNewThread { project } => {
-                self.header.new_thread_project = project;
-                Command::done()
-            }
+            Event::OpenNewThread { project } => self.open_new_thread(project),
             Event::ToggleProject { project } => self.toggle_project(project),
             Event::RenameProject { project, name } => self.rename_project(&project, &name),
             Event::ProjectAction { project, action } => self.header_action(&project, action),
             Event::ConfirmAction => self.confirm_action(),
             Event::ArchiveThread { thread } => self.archive_thread(&thread),
+            Event::PauseThread { thread } => self.pause_thread(&thread, true),
+            Event::ResumeThread { thread } => self.pause_thread(&thread, false),
             Event::CancelConfirm => {
                 self.header.confirm = None;
                 Command::done()
@@ -1992,6 +2036,7 @@ impl App for RemoteCore {
             let pills = model.mirror.pills_view();
             let index = |position: Option<usize>| position.and_then(|i| u32::try_from(i).ok());
             let waiting = |p: &PillView| p.indicator == ThreadIndicatorView::Waiting;
+            let (failed, on_their_way) = model.message_rows(open);
             ThreadView {
                 selected_pill: index(pills.iter().position(|p| p.selected)),
                 first_waiting_pill: index(pills.iter().position(waiting)),
@@ -2008,7 +2053,8 @@ impl App for RemoteCore {
                 loading_older: transcript.older_in_flight().is_some(),
                 composer: model.composer_view(summary),
                 queue: model.queue_view(),
-                waiting: model.waiting_view(open),
+                failed,
+                waiting: on_their_way,
                 can_decide: model.thread_can_decide(),
                 merge_queue: model.merge_place_view(),
                 scroll: model.scroll_view(),

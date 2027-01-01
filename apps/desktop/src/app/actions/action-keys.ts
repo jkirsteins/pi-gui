@@ -21,6 +21,11 @@ export const threadPauseKey = (workspaceId: string, sessionId: string) =>
   `thread-pause:${workspaceId}:${sessionId}`;
 export const PAUSE_ALL_KEY = "thread-pause-all";
 export const RESUME_ALL_KEY = "thread-resume-all";
+/** The actions a sidebar row reports. The header's pause chip reports the pause itself. */
+export const threadRowActionKeys = (workspaceId: string, sessionId: string): readonly string[] => [
+  ...threadActionKeys(workspaceId, sessionId),
+  threadPauseKey(workspaceId, sessionId),
+];
 export const mergeQueueLeaveKey = (workspaceId: string, sessionId: string) =>
   `merge-queue-leave:${workspaceId}:${sessionId}`;
 export const mergeLaneResumeKey = (laneId: string) => `merge-lane-resume:${laneId}`;
@@ -60,6 +65,8 @@ export const workspaceCollapseKey = (workspaceId: string) => `workspace-collapse
 
 export const composerSendKey = (workspaceId: string, sessionId: string) =>
   `composer-send:${workspaceId}:${sessionId}`;
+export const composerEditFailedKey = (workspaceId: string, sessionId: string, messageId: string) =>
+  `composer-edit-failed:${workspaceId}:${sessionId}:${messageId}`;
 export const composerStopKey = (workspaceId: string, sessionId: string) =>
   `composer-stop:${workspaceId}:${sessionId}`;
 export const composerClearAnsweredDraftKey = (workspaceId: string, sessionId: string) =>

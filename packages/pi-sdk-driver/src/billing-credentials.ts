@@ -48,12 +48,12 @@ export function createBillingCredentials(
   // What is stored: the file's sign-in or key and the saved key, never the environment.
   const stored = async (
     providerId: string,
+    mode: BillingType | undefined,
     options?: AuthOperationOptions,
   ): Promise<Credential | undefined> => {
     const entry = await file.read(providerId, options);
-    const mode = billing(providerId);
     // "Sign in with ChatGPT" on openai is never a plan: its billing is not proven.
-    if (mode === "plan") {
+    if (mode === "plan" || mode === "extra_usage") {
       return providerId !== "openai" && entry?.type === "oauth" ? entry : undefined;
     }
     if (mode === undefined && entry?.type === "oauth" && providerId !== "openai") return entry;
@@ -66,8 +66,9 @@ export function createBillingCredentials(
     options?: AuthOperationOptions,
   ): Promise<Credential | undefined> => {
     if (!BILLING_PROVIDER_IDS.has(providerId)) return file.read(providerId, options);
-    const found = await stored(providerId, options);
+    // Read once: a pick during the file read must not mix two types.
     const mode = billing(providerId);
+    const found = await stored(providerId, mode, options);
     if (found || mode === undefined) return found;
     const envKey = mode === "api" ? envApiKey(providerId) : undefined;
     return envKey ? { type: "api_key", key: envKey } : NO_CREDENTIAL;
@@ -80,7 +81,7 @@ export function createBillingCredentials(
       );
       const result: CredentialInfo[] = [...entries];
       for (const providerId of BILLING_PROVIDER_IDS) {
-        const credential = await stored(providerId, options);
+        const credential = await stored(providerId, billing(providerId), options);
         if (credential) result.push({ providerId, type: credential.type });
       }
       return result;

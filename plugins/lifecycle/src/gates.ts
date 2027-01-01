@@ -3,7 +3,15 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { killGroup, type Exec, type ExecResult } from "./exec.ts";
 import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
-import { parseChange, reviewBar, scenarioChecks, specFiles, type Scenario } from "./spec.ts";
+import {
+  noSpecsReason,
+  parseChange,
+  reviewBar,
+  scenarioChecks,
+  skipsSpecs,
+  specFiles,
+  type Scenario,
+} from "./spec.ts";
 import { TASK_FOLDER, taskDir } from "./state.ts";
 
 export interface GateResult {
@@ -87,7 +95,7 @@ export async function designToBuild(
   root: string,
   change: string,
   exec: Exec,
-  options: { reviewBar?: boolean } = {},
+  options: { reviewBar?: boolean; durations?: boolean } = {},
 ): Promise<GateResult> {
   const dir = changeDir(root, change);
   if (!existsSync(dir))
@@ -98,7 +106,12 @@ export async function designToBuild(
     failures.push(`openspec validate ${change} --strict failed:\n${tail(validation)}`);
   const { requirements } = parseChange(dir);
   const scenarios = requirements.flatMap((r) => r.scenarios);
-  if (scenarios.length === 0)
+  if (skipsSpecs(dir)) {
+    if (!noSpecsReason(dir))
+      failures.push(
+        `Change "${change}" is marked as having no specs but does not say why. Add a \`## No specs\` section to proposal.md.`,
+      );
+  } else if (scenarios.length === 0)
     failures.push(`Change "${change}" has no scenarios, so there is nothing to verify.`);
   for (const r of requirements) {
     if (r.scenarios.length === 0)
@@ -121,6 +134,10 @@ export async function designToBuild(
       continue;
     }
     seen.add(key);
+    if (options.durations !== false && e.takesSeconds === undefined)
+      failures.push(
+        `tasks.md:${e.line} check of scenario "${e.scenario}" does not say how long it takes. Add a line under it, indented two spaces: (about <number> s|min|h).`,
+      );
     const known = scenarios.some(
       (s) =>
         s.capability === e.capability && s.requirement === e.requirement && s.name === e.scenario,
@@ -190,6 +207,8 @@ export interface GateRun {
   onProgress?: (text: string) => void;
   /** True once the user waived the scenario checks; no command starts and a running one is killed. */
   waived?: () => boolean;
+  /** Called when a check ran and failed or timed out, not when it is missing or was stopped. */
+  onCheckFailed?: () => void;
 }
 
 const WAIVER_POLL_MS = 500;
@@ -262,6 +281,7 @@ export async function runChecks(
       failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
       return failures;
     }
+    if (result.killed === "timeout" || result.code !== 0) run.onCheckFailed?.();
     if (result.killed === "timeout") {
       failures.push(
         `Scenario "${s.name}" fails: \`${s.verifiedBy}\` timed out after ${CHECK_TIMEOUT_MS / 60000} minutes and was killed.\n${tail(result)}`,
@@ -287,7 +307,7 @@ export async function buildToPr(
   if (!existsSync(dir))
     return result([`OpenSpec change "${change}" does not exist at openspec/changes/${change}.`]);
   const scenarios = parseChange(dir).requirements.flatMap((r) => r.scenarios);
-  if (scenarios.length === 0)
+  if (scenarios.length === 0 && !skipsSpecs(dir))
     return result([`Change "${change}" has no scenarios, so there is nothing to verify.`]);
   const failures = [...(await pushedState(root, exec)).failures];
   if (approvedSpec !== undefined && specFingerprint(root, change) !== approvedSpec) {

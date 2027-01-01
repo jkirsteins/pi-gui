@@ -347,16 +347,16 @@ When `settled_threads` of the core's view is not nil, and again each time the ap
 
 ### Requirement: The New thread sheet has a New project row that opens the New project form
 
-When New project is possible, the New thread sheet SHALL show a "New project..." row after the last project, in the accent color with a folder-plus icon. Tapping it SHALL switch the sheet to the New project form and send `OpenNewProject`. The form SHALL have Location, Name with a "Creates" line, and "What do you want to build?". Create SHALL send `CreateProject`, the error SHALL show under the form, and the form SHALL keep its fields after a refusal. Details are in design.md, decision 5.
+When New project is possible, the project menu of the New thread sheet SHALL end with the entry "New project..." with a folder-plus icon. Tapping it SHALL switch the sheet to the New project form and send `OpenNewProject`. The form SHALL have Location, Name with a "Creates" line, and "What do you want to build?". Create SHALL send `CreateProject`, the error SHALL show under the form, and the form SHALL keep its fields after a refusal.
 
 #### Scenario: The sheet's source has the New project row and the form wired to the core
 
 - **WHEN** the app builds, and the check reads `apps/ios/Pi/Views/NewThreadSheet.swift`, `apps/ios/Pi/Views/NewProjectForm.swift` and `apps/ios/Pi/Theme/Theme.swift`
 - **THEN** the build succeeds
-- **AND** `Theme.Icon.newProject` is `"folder.badge.plus"`, and `NewThreadSheet.swift` draws a row with the text "New project..." and `Theme.Icon.newProject` in `Theme.Palette.accent`, after the `ForEach` over the projects and inside a check of `newProject.available`, and the row's tap sends `.openNewProject`
+- **AND** `Theme.Icon.newProject` is `"folder.badge.plus"`, and `NewThreadSheet.swift` has a menu entry with the text "New project..." and `Theme.Icon.newProject`, inside a check of `newProject.available`, and the entry's tap sends `.openNewProject`
 - **AND** `NewProjectForm.swift` has the texts "Location", "Name", "Creates " and "What do you want to build?", sends `.createProject(baseFolder:name:text:)`, and shows `newProject.error`
 - **AND** `NewProjectForm.swift` never sets `name`, `text` or `baseFolder` to `""` or `nil` outside their `@State` declarations, so the fields keep their text after a refused Create
-- **AND** the check fails for a copy of `NewThreadSheet.swift` without the row, for a copy of `NewProjectForm.swift` without the error text, and for a copy of `NewProjectForm.swift` that sets `name = ""` after sending `.createProject`
+- **AND** the check ignores comments, and fails for a copy of `NewThreadSheet.swift` without the entry, with the entry outside the check or with the send of `.openNewProject` commented out, for a copy of `NewProjectForm.swift` without the error text, and for a copy of `NewProjectForm.swift` that sets `name = ""` after sending `.createProject`
 
 ### Requirement: UI test runs of one worktree take turns and replace a simulator that does not answer
 
@@ -457,16 +457,6 @@ The threads screen SHALL show a `TabView` with Threads, Backlog and Settings, an
 - **THEN** `settings-connection` shows
 - **WHEN** the user taps `tab-threads`
 - **THEN** "Select a thread" shows again
-
-### Requirement: The thread list and the thread screen have modern headers
-
-The thread list SHALL have a large navigation title "Threads" with the banner's title as its subtitle. The list SHALL hide the banner block only for a good-tone `Online`, which then shows only in the subtitle. The thread screen SHALL always show its banner, and SHALL have the row's status mark label as its subtitle when the row has a mark. Details are in design.md, decision 4.
-
-#### Scenario: While the desktop is unreachable the list shows its banner and the same title in the subtitle
-
-- **WHEN** the app starts on iPhone with `PI_TEST_SEAMS=1` and the test pairing of `sealed-notice.json`
-- **THEN** within 20 seconds `banner` shows, and `banner-title` starts with "Connecting" or "Reconnecting"
-- **AND** the navigation bar "Threads" holds the static text "Threads" and a static text whose label equals the label of `banner-title`
 
 ### Requirement: With a paired online desktop the shell shows its online parts
 
@@ -807,3 +797,121 @@ While the composer view is `stopping`, the app SHALL show the text "Stopping..."
 - **AND** after a second tap on `stop` the desktop holds one command
 - **WHEN** the desktop releases the commands
 - **THEN** `composer-running` is gone, `send` shows instead of `stop`, and Alpha does not run on the desktop
+
+### Requirement: The thread list pauses and resumes a thread by a swipe or a long press
+
+A thread row with a pause action SHALL offer it as a swipe action on the leading edge, with the identifier `pause-<thread id>`, and in the row's long-press menu, with the identifier `pause-menu-<thread id>`. The label SHALL be "Pause", "Resume" or "Resume anyway". A full swipe SHALL run it. The app SHALL ask no question. The row's mark SHALL have the label "Pausing", "Paused", "Paused, disk almost full" or "Resuming", and the open thread SHALL show the same label under its title.
+
+#### Scenario: On the simulator, a row pauses with a full swipe and resumes with a short one
+
+- **WHEN** the app is online with the fake desktop, whose thread "running" offers Pause and whose thread "idle-1" offers nothing, and the test swipes the row "running" fully to the right
+- **THEN** the mark `thread-running-mark` gets the label "Paused", and the thread list still shows
+- **AND** after the test opens that thread, its navigation bar shows "Paused" under the title
+- **WHEN** the test goes back to the list, swipes that row a short way to the right and taps `pause-running`, which has the label "Resume"
+- **THEN** the mark gets the label "Running"
+- **WHEN** the test holds the row and taps `pause-menu-running`, which has the label "Pause"
+- **THEN** the mark gets the label "Paused"
+- **WHEN** the test swipes the row "idle-1" to the right
+- **THEN** no button `pause-idle-1` shows, and after a swipe to the left the button `archive-idle-1` shows
+
+#### Scenario: On the simulator, a pausing thread and one paused by a full disk show their marks
+
+- **WHEN** the app is online with the fake desktop, whose thread "idle-2" is `pausing` with no action and whose thread "idle-3" is `paused_disk` with the action `resume_anyway`
+- **THEN** the marks `thread-idle-2-mark` and `thread-idle-3-mark` have the labels "Pausing" and "Paused, disk almost full", and each thread, when open, shows that label under its title
+- **AND** a swipe to the right on "idle-2" shows no button `pause-idle-2`, and a short one on "idle-3" shows `pause-idle-3` with the label "Resume anyway"
+
+### Requirement: The New thread sheet picks the project from a menu
+
+The New thread sheet SHALL show one project row with the icon and name of the chosen project and a menu symbol. Tapping it SHALL open a native menu with the core's projects in the core's order, each with its icon or the folder symbol, and a checkmark on the chosen one. When the core gives recent projects, the menu SHALL have the groups "Recent" and "Other projects"; otherwise it SHALL have no group titles. While a start is pending, the row SHALL be disabled.
+
+#### Scenario: The user picks a project in the menu and starts a thread in it
+
+- **WHEN** the simulator app is online with the fake desktop, which lists Alpha, Beta, Gamma, Delta and Project, with threads in Project, Beta and Gamma in this recency order and icons for Beta and Delta, and the user taps New thread
+- **THEN** the project row shows Project with the folder symbol and the menu symbol, and no other project shows in the sheet
+- **WHEN** the user taps the row
+- **THEN** the menu shows from top to bottom "Recent", Project, Beta, Gamma, "Other projects", Alpha, Delta and "New project..."
+- **AND** only Project is selected, Alpha and Gamma have the folder symbol, and Beta and Delta do not
+- **WHEN** the user taps "New project..."
+- **THEN** the New project form shows
+- **WHEN** the user goes back, picks Gamma in the menu, types "Build it" and taps Send
+- **THEN** the row showed Gamma before the send, the row is disabled while the start is pending, and the thread "Started in gamma" opens
+
+#### Scenario: With three projects the menu is one plain list
+
+- **WHEN** the simulator app is online with the fake desktop of the scenario above, the user removes the projects Project and Gamma from their headers, and taps New thread
+- **THEN** the project row shows Beta with its icon
+- **WHEN** the user taps the row
+- **THEN** the menu shows from top to bottom only Beta, Alpha, Delta and "New project...", with no group title, and only Beta is selected
+
+### Requirement: The thread list shows the status once
+
+The thread list SHALL have a large title "Threads" and no banner. On iPhone, the header SHALL show the status under the title and its full detail under the status, and all three SHALL move together when the user pulls the list. The collapsed title SHALL show only the status. Only a warning or an error SHALL colour the status. In the iPad split, only the banner on the right SHALL show the status. The thread screen SHALL keep its banner and its status mark subtitle.
+
+#### Scenario: The iPhone list shows the status and its detail once, and both move with the title
+
+- **WHEN** the app starts on iPhone with `PI_TEST_SEAMS=1`, the test pairing of `sealed-notice.json` and two waiting messages of that pairing
+- **THEN** within 20 seconds the navigation bar "Threads" holds `banner-title`, which starts with "Connecting" or "Reconnecting", and `banner-detail` reads "2 messages send when connected."
+- **AND** no `banner` exists, and exactly one static text on the screen starts with "Connecting" or "Reconnecting"
+- **AND** the status is below the title and the detail is below the status
+- **WHEN** the user pulls the list down and holds it, so that the title is at least 60 points lower
+- **THEN** the distance from the title to the status and the distance from the status to the detail are each the same as before the pull, within 2 points
+
+#### Scenario: The small header shows only the status
+
+- **WHEN** the app starts on iPhone, paired with the fake desktop, which sends the error line "Disk almost full: 8.0 GB free" with a detail that is longer than one line
+- **THEN** the title "Threads" is large, the status "Disk almost full: 8.0 GB free" shows exactly once on the screen, and the whole detail shows exactly once, directly under the status and on more than one line
+- **WHEN** the user scrolls the thread list down
+- **THEN** the title "Threads" is small, and the navigation bar holds the status
+- **AND** the status shows exactly once on the screen, and the detail does not show
+
+#### Scenario: The iPad split shows the status once, in the banner on the right
+
+- **WHEN** the app starts on an iPad simulator in landscape with `PI_TEST_SEAMS=1` and the test pairing of `sealed-notice.json`
+- **THEN** `banner` shows, and exactly one static text on the screen starts with "Connecting" or "Reconnecting"
+
+#### Scenario: The status colours are readable in light and dark
+
+- **WHEN** the check reads the colour of the status text for each of the four tones from the app's source, and their light and dark hex values from `Theme.swift`
+- **THEN** the good and the neutral tone use the grey `mutedStrong`, the warning tone and the error tone each use their own colour, and these three colours differ
+- **AND** the contrast of each against the list background is at least 4.5 in light and in dark
+
+### Requirement: The attach panel shows the latest photos
+
+The + button of the New thread sheet and of the thread composer SHALL open a panel. The panel SHALL show a row of the latest photos, images only, above the options Photo Library, Take Photo and Choose File. Take Photo SHALL show only on a device with a camera. One tap on a photo in the row SHALL attach that photo and close the panel. The app SHALL NOT ask for access to the photo library. Each option SHALL close the panel and open its own picker or the camera.
+
+#### Scenario: One tap in the New thread sheet attaches a recent photo
+
+- **WHEN** the user taps + in the New thread sheet, on a simulator that has photos
+- **THEN** the panel shows at least one photo, and the photo is above "Photo Library", which is above "Choose File"
+- **WHEN** the user taps the first photo
+- **THEN** the panel closes and the sheet shows one image attachment
+- **AND** the system showed no permission question
+
+#### Scenario: One tap in a thread attaches a recent photo, also a second time
+
+- **WHEN** the user opens a thread, taps the message box so that the keyboard shows, taps +, and taps the first photo in the row
+- **THEN** the panel closes and the composer shows one image attachment
+- **WHEN** the user taps + again and taps the same photo
+- **THEN** the panel closes and the composer shows two image attachments
+
+#### Scenario: Photo Library and Choose File still open their pickers
+
+- **WHEN** the user taps + in the New thread sheet and then taps "Photo Library"
+- **THEN** the panel closes and the full photo picker opens
+- **WHEN** the user closes the picker, taps + and then taps "Choose File"
+- **THEN** the panel closes and the file picker opens
+
+### Requirement: The read-only box shows the thread's model and effort
+
+In a read-only thread, the read-only box SHALL show the composer's model and thinking level as chips (`composer-model` and `composer-thinking`), with the same text and look as in a normal thread. The chips SHALL NOT be buttons or menus, also when the desktop offers models. A missing value SHALL show no chip and no placeholder. Each chip SHALL stay on one line and shorten a long text in the middle.
+
+#### Scenario: A read-only worker shows its model and effort without menus
+
+- **WHEN** the app on a simulator is connected to a test desktop that offers models, and opens a worker with the model `anthropic:claude-opus-5-6` and the effort `high`
+- **THEN** the app shows the read-only notice, `composer-model` with the text `anthropic:claude-opus-5-6` and `composer-thinking` with the text `high`
+- **AND** neither of the two is a button
+
+#### Scenario: A read-only worker without a model and effort shows no chips
+
+- **WHEN** the app on a simulator is connected to the same test desktop, and opens a worker with no model and no effort
+- **THEN** the app shows the read-only notice, and neither `composer-model` nor `composer-thinking` exists

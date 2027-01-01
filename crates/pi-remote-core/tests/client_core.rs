@@ -3,7 +3,9 @@
 mod common;
 use common::*;
 use pi_client_core::client_core_suite;
-use pi_client_core::testing::{ListRow, ListThread, Reply, Request, RequestKind, Surface};
+use pi_client_core::testing::{
+    ListRow, ListThread, Listed, Reply, Request, RequestKind, Shows, Surface,
+};
 use pi_client_core::thread_marks::Mark;
 use pi_client_core::viewport::JumpButton;
 use pi_remote_core::*;
@@ -22,6 +24,8 @@ struct Phone {
     requests: Vec<Request>,
     next_request: u64,
     commands: HashMap<u64, String>,
+    sent: String,
+    listed: Listed,
     opening: Option<String>,
     content: u32,
     at: (u32, u32),
@@ -43,6 +47,8 @@ fn phone() -> Phone {
         requests: Vec::new(),
         next_request: 0,
         commands: HashMap::new(),
+        sent: String::new(),
+        listed: Listed::Nowhere,
         opening: None,
         content: CONTENT,
         at: (CONTENT - HEIGHT, CONTENT),
@@ -139,6 +145,7 @@ impl Phone {
                     action: ThreadAction::Send { text, .. } | ThreadAction::Queue { text, .. },
                 } => {
                     let request = self.request(RequestKind::Send, &thread, Some(text));
+                    self.sent.clone_from(&id);
                     self.commands.insert(request, id);
                 }
                 Message::Command {
@@ -204,6 +211,18 @@ impl Phone {
             Some(page(thread, 0, entries(&rows, 0))),
         );
         self.shell.deliver(&mut self.desktop, &message);
+    }
+}
+
+impl Phone {
+    fn failed_id(&self, text: &str) -> Option<String> {
+        self.shell
+            .view()
+            .thread?
+            .failed
+            .into_iter()
+            .find(|m| m.text == text)
+            .map(|m| m.id)
     }
 }
 
@@ -442,6 +461,11 @@ impl Surface for Phone {
                     ThreadIndicatorView::Sleeping => (Mark::Sleeping, false),
                     ThreadIndicatorView::SleepingRolledUp => (Mark::Sleeping, true),
                     ThreadIndicatorView::Failed => (Mark::Failed, false),
+                    ThreadIndicatorView::Pausing => (Mark::Pausing, false),
+                    ThreadIndicatorView::Paused | ThreadIndicatorView::Resuming => {
+                        (Mark::UserPaused, false)
+                    }
+                    ThreadIndicatorView::PausedDisk => (Mark::Paused, false),
                     ThreadIndicatorView::None => (Mark::None, false),
                 };
                 ListRow {
@@ -498,9 +522,84 @@ impl Surface for Phone {
             .unwrap_or_default()
     }
 
-    fn assert_failed_send(&self, _text: &str, error: &str) {
-        let shown = self.shell.view().thread.and_then(|t| t.composer.error);
-        assert_eq!(shown.as_deref(), Some(error));
+    fn shows(&self, text: &str) -> Vec<Shows> {
+        let Some(thread) = self.shell.view().thread else {
+            return Vec::new();
+        };
+        let mut shows: Vec<Shows> = drawn_rows(&thread)
+            .into_iter()
+            .filter(|row| row.1 == text)
+            .map(|_| Shows::Transcript)
+            .collect();
+        shows.extend(
+            thread
+                .queue
+                .iter()
+                .filter(|q| q.text == text)
+                .map(|_| Shows::Queued),
+        );
+        shows.extend(
+            thread
+                .failed
+                .into_iter()
+                .filter(|m| m.text == text)
+                .map(|m| Shows::Failed(m.reason)),
+        );
+        shows.extend(thread.waiting.iter().filter(|m| m.text == text).map(|m| {
+            assert_eq!(m.label, "Sending");
+            Shows::Sending
+        }));
+        shows
+    }
+
+    fn host_lists_sent(&mut self, listed: Listed) {
+        let thread = self.open.clone().expect("a thread is open");
+        let base = self.host.get(&thread).cloned().unwrap_or_default();
+        let from = u32::try_from(base.len()).unwrap();
+        let mut update = change(self.seq + 1, self.seq);
+        self.seq += 1;
+        let mut rows = entries(&base, base.len());
+        if listed == Listed::Transcript {
+            let mut row = entry(from, EntryKind::User, "hello", false);
+            row.message_id = Some(self.sent.clone());
+            rows.push(row);
+        }
+        if listed == Listed::Transcript || self.listed == Listed::Transcript {
+            update.transcript = Some(page(&thread, from, rows));
+        }
+        if listed == Listed::Queue || self.listed == Listed::Queue {
+            update.queue = Some(if listed == Listed::Queue {
+                vec![QueuedMessage {
+                    id: self.sent.clone(),
+                    text: "hello".to_owned(),
+                    attachments: 0,
+                    can_steer: false,
+                    can_edit: false,
+                }]
+            } else {
+                Vec::new()
+            });
+        }
+        self.listed = listed;
+        self.shell
+            .deliver(&mut self.desktop, &Message::StateChange(update));
+    }
+
+    fn sent_id(&self) -> String {
+        self.sent.clone()
+    }
+
+    fn press_retry(&mut self, text: &str) {
+        if let Some(id) = self.failed_id(text) {
+            self.shell.send(Event::RetryFailed { id });
+        }
+        self.collect();
+    }
+
+    fn press_edit(&mut self, text: &str) {
+        let id = self.failed_id(text).expect("a failed row");
+        self.shell.send(Event::EditFailed { id });
+        self.collect();
     }
 
     fn listed(&mut self) -> Vec<String> {

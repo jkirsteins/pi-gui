@@ -11,7 +11,8 @@
 
 use pi_client_core::thread_actions::{
     self as rules, Action, Candidate, Change, Edit, Field, Folder, Follow, Live, MenuEntry,
-    OrderEdit, PinTime, Question, Removal, RemovalKind, Selection, Set, ThreadFlags,
+    OrderEdit, PauseAction, PauseFacts, PinTime, Question, Removal, RemovalKind, Selection, Set,
+    ThreadFlags,
 };
 use pi_client_core::thread_tree::ThreadRef;
 use serde::de::DeserializeOwned;
@@ -99,6 +100,9 @@ fn entry_name(entry: MenuEntry) -> String {
         MenuEntry::Pin => "pin",
         MenuEntry::Unpin => "unpin",
         MenuEntry::Archive => "archive",
+        MenuEntry::Pause => "pause",
+        MenuEntry::Resume => "resume",
+        MenuEntry::ResumeAnyway => "resumeAnyway",
         MenuEntry::MarkRead => "markRead",
         MenuEntry::AddScheduledTask => "addScheduledTask",
         MenuEntry::EditScheduledTask => "editScheduledTask",
@@ -107,8 +111,33 @@ fn entry_name(entry: MenuEntry) -> String {
     .to_owned()
 }
 
+/// The pause facts in the bits of `bits` from `first`: available, paused, pausing, child, disk.
+fn pause_facts(bits: u32, first: u32) -> PauseFacts {
+    let flag = |bit: u32| bits & (1 << (first + bit)) != 0;
+    PauseFacts {
+        available: flag(0),
+        paused: flag(1),
+        pausing: flag(2),
+        child: flag(3),
+        disk: flag(4),
+    }
+}
+
+/// The pause action a thread offers, or undefined for none. The bits of `bits` are: available,
+/// paused, pausing, child, disk.
+#[wasm_bindgen(js_name = pauseAction)]
+#[must_use]
+pub fn pause_action(bits: u32) -> Option<String> {
+    let entry = match rules::pause_action(pause_facts(bits, 0))? {
+        PauseAction::Pause => MenuEntry::Pause,
+        PauseAction::Resume => MenuEntry::Resume,
+        PauseAction::ResumeAnyway => MenuEntry::ResumeAnyway,
+    };
+    Some(entry_name(entry))
+}
+
 /// The entries of a thread's menu, in order. The bits of `flags` are: archived, pinned, unseen,
-/// task member, worktree removed, scheduled.
+/// task member, worktree removed, scheduled, and then the five of `pauseAction`.
 #[wasm_bindgen(js_name = threadMenu)]
 #[must_use]
 pub fn thread_menu(flags: u32) -> Vec<String> {
@@ -120,6 +149,7 @@ pub fn thread_menu(flags: u32) -> Vec<String> {
         task_member: flag(3),
         worktree_removed: flag(4),
         scheduled: flag(5),
+        pause: rules::pause_action(pause_facts(flags, 6)),
     })
     .into_iter()
     .map(entry_name)

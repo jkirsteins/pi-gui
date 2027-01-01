@@ -4,10 +4,15 @@ title: 'Drop Linux and Windows desktop support: pi-gui is a Mac-only app'
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:26:01Z'
+updated_date: '2026-12-31T10:14:03Z'
 labels:
   - desktop
   - ci
 dependencies: []
+references:
+  - >-
+    backlog/tasks/task-563 -
+    Epic-a-headless-server-runs-your-threads-and-workers-and-you-control-it-from-the-phone.md
 priority: medium
 type: chore
 ordinal: 760000
@@ -29,6 +34,7 @@ Constraints to check in discuss:
 - Fork CI (.github/workflows/fork-ci.yml) runs on Ubuntu. Scripts, tests and tools that it uses must still run on Linux, although the app no longer supports it.
 - This is a fork. Removing shared lines can cause conflicts when upstream changes are merged (last upstream merge found: 2026-12-05). Weigh removing whole files against editing shared code.
 - The phone app is out of scope.
+- Decided by the user on 2026-12-31 (epic TASK-563): the host that runs threads will also run headless on Linux servers, not only on Macs. Dropping the Linux desktop app still stands, but keep what that host needs on Linux, or leave it for TASK-563: child process cleanup on Linux (keep TASK-401 open for it), Linux builds of the Rust crates the host uses, and the tools the host bundles.
 
 Tasks that this decision may make unnecessary; check each before closing it: TASK-543 (Linux AppImage build), TASK-401 (Linux process cleanup), TASK-400 (Windows process cleanup), TASK-179 (Windows .cmd shims). TASK-35 asks for Linux Core test shards on pull requests; that is about CI machines, not Linux support.
 

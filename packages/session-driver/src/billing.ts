@@ -1,4 +1,16 @@
-export type BillingType = "plan" | "api";
+export type BillingType = "plan" | "extra_usage" | "api";
+
+export const BILLING_LABELS: Readonly<Record<BillingType, string>> = {
+  plan: "Plan",
+  extra_usage: "Extra usage",
+  api: "API key",
+};
+
+export const MAKER_NAMES: Readonly<Record<string, string>> = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  "openai-codex": "OpenAI",
+};
 
 export const PLAN_NAMES: Readonly<Record<string, string>> = {
   anthropic: "Claude Pro/Max",

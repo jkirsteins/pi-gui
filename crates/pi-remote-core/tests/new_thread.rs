@@ -955,7 +955,7 @@ fn a_pending_start_is_given_up_when_the_core_stops_reconnecting_or_the_desktop_i
     let mut desktop = FakeDesktop::new();
     let (mut shell, _) = pending_start(&mut desktop);
     shell.presence(false);
-    desktop.versions = VersionRange { min: 19, max: 19 };
+    desktop.versions = VersionRange { min: 20, max: 20 };
     shell.presence(true);
     assert!(shell.handshake(&mut desktop).is_err());
     assert!(matches!(shell.state(), ConnectionView::Incompatible { .. }));
@@ -974,4 +974,124 @@ fn a_pending_start_is_given_up_when_the_core_stops_reconnecting_or_the_desktop_i
             .iter()
             .all(|m| !matches!(m, Message::StartThread { .. }))
     );
+}
+
+fn menu(shell: &Shell) -> (Vec<String>, u32, Option<String>) {
+    let view = shell.view().new_thread;
+    let ids = view.projects.into_iter().map(|p| p.id).collect();
+    (ids, view.recent, view.project)
+}
+
+fn open_sheet(shell: &mut Shell, project: Option<&str>) {
+    shell.send(Event::OpenNewThread {
+        project: project.map(Into::into),
+    });
+}
+
+fn listed(ids: &[&str], recent: u32, project: &str) -> (Vec<String>, u32, Option<String>) {
+    let ids = ids.iter().map(ToString::to_string).collect();
+    (ids, recent, Some(project.into()))
+}
+
+#[test]
+fn the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    let projects = |n: usize| -> Vec<Project> {
+        ["P1", "P2", "P3", "P4", "P5", "P6"][..n]
+            .iter()
+            .map(|p| Project {
+                icon: (*p == "P6").then(|| "i6".into()),
+                ..project(p, p)
+            })
+            .collect()
+    };
+    let t = |id: &str, p: &str| thread(id, p, id, ThreadStatus::Idle);
+    let threads = vec![
+        t("a", "P5"),
+        t("b", "P5"),
+        t("c", "P3"),
+        t("d", "P1"),
+        t("e", "P4"),
+    ];
+    shell.deliver(&mut desktop, &snapshot(1, projects(6), threads, None));
+    open_sheet(&mut shell, None);
+    // The icon of P6, which has no thread.
+    assert_eq!(
+        icon_requests(&mut desktop, &shell),
+        [(icon("P6", "i6"), 0, 1)]
+    );
+    shell.deliver(&mut desktop, &icon_page("P6", "i6", 0, 3, b"abc"));
+    let first = listed(&["P5", "P3", "P1", "P2", "P4", "P6"], 3, "P5");
+    assert_eq!(menu(&shell), first);
+
+    let mut next = change(2, 1);
+    next.projects = Some([vec![project("P0", "P0")], projects(6)].concat());
+    next.threads = vec![t("f", "P2")];
+    next.removed_threads = vec!["d".into()];
+    next.thread_order = Some(["f", "e", "a", "b", "c"].map(Into::into).to_vec());
+    shell.deliver(&mut desktop, &Message::StateChange(next));
+    let mut same = first.clone();
+    same.0.push("P0".into());
+    assert_eq!(menu(&shell), same);
+
+    let mut next = change(3, 2);
+    let late = Project {
+        icon: Some("i7".into()),
+        ..project("P7", "P7")
+    };
+    next.projects = Some([vec![late, project("P0", "P0")], projects(6)].concat());
+    shell.deliver(&mut desktop, &Message::StateChange(next));
+    same.0.push("P7".into());
+    assert_eq!(menu(&shell), same);
+    assert_eq!(
+        icon_requests(&mut desktop, &shell),
+        [(icon("P7", "i7"), 0, 2)]
+    );
+
+    let mut next = change(4, 3);
+    next.projects = Some(vec![
+        project("P1", "P1"),
+        project("P2", "P2"),
+        project("P5", "P5"),
+    ]);
+    shell.deliver(&mut desktop, &Message::StateChange(next));
+    assert_eq!(menu(&shell), listed(&["P5", "P1", "P2"], 0, "P5"));
+    let mut next = change(5, 4);
+    next.projects = Some([vec![project("P0", "P0")], projects(6)].concat());
+    shell.deliver(&mut desktop, &Message::StateChange(next));
+    open_sheet(&mut shell, None);
+    assert_eq!(
+        menu(&shell),
+        listed(&["P2", "P4", "P5", "P0", "P1", "P3", "P6"], 3, "P2")
+    );
+    open_sheet(&mut shell, Some("P6"));
+    assert_eq!(
+        menu(&shell),
+        listed(&["P2", "P4", "P5", "P0", "P1", "P3", "P6"], 3, "P6")
+    );
+    open_sheet(&mut shell, Some("nope"));
+    assert_eq!(
+        menu(&shell),
+        listed(&["P2", "P4", "P5", "P0", "P1", "P3", "P6"], 3, "P2")
+    );
+
+    // Early archive: its project leaves Recent.
+    shell.send(Event::ArchiveThread { thread: "f".into() });
+    shell.send(Event::ConfirmAction);
+    open_sheet(&mut shell, None);
+    assert_eq!(
+        menu(&shell),
+        listed(&["P4", "P5", "P3", "P0", "P1", "P2", "P6"], 3, "P4")
+    );
+
+    shell.deliver(
+        &mut desktop,
+        &snapshot(6, projects(3), vec![t("c", "P3")], None),
+    );
+    open_sheet(&mut shell, None);
+    assert_eq!(menu(&shell), listed(&["P3", "P1", "P2"], 0, "P3"));
+    shell.deliver(&mut desktop, &snapshot(7, projects(4), vec![], None));
+    open_sheet(&mut shell, None);
+    assert_eq!(menu(&shell), listed(&["P1", "P2", "P3", "P4"], 0, "P1"));
 }

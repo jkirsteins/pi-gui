@@ -5,13 +5,14 @@ use pi_client_core::drafts::{
     DraftEffect, DraftOutcome, DraftSync, FlushStep, Overtaken, Target, Write,
 };
 use pi_client_core::message_id::message_id;
-use pi_client_core::outgoing::{Failed, Outgoing, SendFailure};
+use pi_client_core::outgoing::{Failed, Outgoing, Row, above};
 use pi_client_core::pending_values::PendingValues;
 use pi_client_core::stops::Stops;
 use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Splice, Transcript};
 use pi_client_core::viewport::{JumpButton, Viewport};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// The queued message edit of the host's state. Field names are the host's.
 #[derive(Debug, Default, Deserialize)]
@@ -100,6 +101,17 @@ pub enum DesktopEffect {
         /// The queued message the sender was editing.
         #[serde(skip_serializing_if = "Option::is_none")]
         edited_message_id: Option<String>,
+        /// A failed message sent again: the host takes its text and attachments from its own list.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        retry: bool,
+    },
+    /// The failed message went into the composer: the host saves that draft, moves its attachments
+    /// there and drops it, in one change.
+    EditFailed {
+        /// The id of the message.
+        message_id: String,
+        /// The composer's text with the message's above it.
+        draft: String,
     },
     /// End the pending state of a send: its thread shows running.
     ReleaseSend {
@@ -113,6 +125,8 @@ pub enum DesktopEffect {
     },
     /// Show the hidden attachments again.
     ShowAttachments,
+    /// The message's row shows why it was not sent, so the composer shows no error for it.
+    ErrorOnRow,
     /// Give back the annotations the send took.
     UndoAnnotations,
     /// Bring the transcript view to the bottom.
@@ -255,6 +269,11 @@ pub struct DesktopClient<C, V> {
     records: ThreadCache<C>,
     drafts: DraftSync,
     outgoing: Outgoing,
+    /// The sends in flight that are not messages, with what the composer held: a failed one
+    /// goes back there.
+    commands: HashMap<u32, String>,
+    /// The sends in flight that Retry started: they leave the composer alone.
+    retries: Vec<u32>,
     composer: Composer,
     viewport: Viewport,
     next_send: u32,
@@ -278,7 +297,9 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         Self {
             records: ThreadCache::new(RECENT_THREADS + 1),
             drafts: DraftSync::default(),
-            outgoing: Outgoing::new(SendFailure::RestoreText),
+            outgoing: Outgoing::default(),
+            commands: HashMap::new(),
+            retries: Vec::new(),
             composer: Composer::default(),
             viewport: Viewport::new(),
             next_send: 0,
@@ -572,7 +593,8 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         self.drafts.text()
     }
 
-    /// A send starts: the text sent is `payload`, and `previous` is what the composer held.
+    /// A send starts: the text sent is `payload`, and `previous` is what the composer held. A
+    /// `command` is a slash or shell command, which is no message.
     #[allow(
         clippy::too_many_arguments,
         reason = "one call carries everything the start of a send knows"
@@ -586,18 +608,24 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         attachments: Vec<String>,
         started_running: bool,
         deliver_as: Option<String>,
+        command: bool,
         random: [u8; 16],
     ) -> (u32, Out) {
-        self.next_send += 1;
-        let send = self.next_send;
-        let id = send.to_string();
+        let thread = key(workspace, session);
+        let edited_message_id = self.drafts.take_sending_edit(&thread);
         let message_id = message_id(random);
-        self.outgoing
-            .begin(&key(workspace, session), &id, &message_id, previous);
-        self.viewport.follow();
-        let mut effects = vec![DesktopEffect::JumpToLatest];
-        if !started_running {
-            self.outgoing.await_running(&id, workspace, session);
+        let (send, mut effects) = self.start_send(
+            workspace,
+            session,
+            &message_id,
+            payload.trim(),
+            started_running,
+        );
+        let id = send.to_string();
+        self.outgoing.attach(&id, attachments.clone());
+        if command || edited_message_id.is_some() {
+            self.outgoing.without_row(&id);
+            self.commands.insert(send, previous.to_owned());
         }
         if !attachments.is_empty() {
             self.outgoing.hide(&id, attachments.clone());
@@ -608,7 +636,8 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             text: payload.to_owned(),
             deliver_as: started_running.then(|| deliver_as.unwrap_or_else(|| "followUp".into())),
             message_id,
-            edited_message_id: self.drafts.take_sending_edit(&key(workspace, session)),
+            edited_message_id,
+            retry: false,
         });
         (
             send,
@@ -617,6 +646,115 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
                 effects,
             },
         )
+    }
+
+    fn start_send(
+        &mut self,
+        workspace: &str,
+        session: &str,
+        message_id: &str,
+        text: &str,
+        started_running: bool,
+    ) -> (u32, Vec<DesktopEffect>) {
+        self.next_send += 1;
+        let send = self.next_send;
+        let id = send.to_string();
+        self.outgoing
+            .begin(&key(workspace, session), &id, message_id, text);
+        self.viewport.follow();
+        if !started_running {
+            self.outgoing.await_running(&id, workspace, session);
+        }
+        (send, vec![DesktopEffect::JumpToLatest])
+    }
+
+    /// The messages of a thread that show after its transcript. `shown` are the message ids in the
+    /// host's transcript and queue, `host` the failed messages the host keeps for the thread.
+    #[must_use]
+    pub fn rows(
+        &self,
+        workspace: &str,
+        session: &str,
+        shown: &[String],
+        host: &[Failed],
+    ) -> Vec<Row> {
+        self.outgoing.rows(
+            &key(workspace, session),
+            |id| shown.iter().any(|s| s == id),
+            host,
+            self.drafts.editing(),
+        )
+    }
+
+    /// The user pressed Retry on a failed message. None when it cannot be sent now.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one call carries everything the start of a send knows"
+    )]
+    pub fn retry_failed(
+        &mut self,
+        workspace: &str,
+        session: &str,
+        message_id: &str,
+        host: &[Failed],
+        started_running: bool,
+        deliver_as: Option<String>,
+    ) -> Option<(u32, Out)> {
+        let failed = self
+            .outgoing
+            .take_for_retry(message_id, &key(workspace, session), host)?;
+        let (send, mut effects) = self.start_send(
+            workspace,
+            session,
+            message_id,
+            &failed.text,
+            started_running,
+        );
+        self.outgoing
+            .attach(&send.to_string(), failed.attachments.clone());
+        self.retries.push(send);
+        effects.push(DesktopEffect::Submit {
+            send,
+            text: failed.text,
+            deliver_as: started_running.then(|| deliver_as.unwrap_or_else(|| "followUp".into())),
+            message_id: message_id.to_owned(),
+            edited_message_id: None,
+            retry: true,
+        });
+        Some((
+            send,
+            Out {
+                show: None,
+                effects,
+            },
+        ))
+    }
+
+    /// The user pressed Edit on a failed message of the thread the composer shows.
+    pub fn edit_failed(
+        &mut self,
+        workspace: &str,
+        session: &str,
+        message_id: &str,
+        host: &[Failed],
+    ) -> Out {
+        if self.drafts.selected_key() != key(workspace, session) || self.drafts.editing() {
+            return Out::default();
+        }
+        let thread = key(workspace, session);
+        let Some(failed) = self.outgoing.take_for_edit(message_id, &thread, host) else {
+            return Out::default();
+        };
+        let text = above(&failed.text, self.drafts.text());
+        let mut out: Out = self.drafts.edit(&text).into();
+        out.show = Some(text.clone());
+        if host.iter().any(|f| f.id == message_id) {
+            out.effects.push(DesktopEffect::EditFailed {
+                message_id: message_id.to_owned(),
+                draft: text,
+            });
+        }
+        out
     }
 
     /// A card answer from the composer starts: the view goes to the bottom.
@@ -639,7 +777,9 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         self.viewport.button(thread, following, remaining, content)
     }
 
-    /// The host answered a send. `state_draft` is the draft the host's state holds, None when the send got no state back; `send_error` is why the host did not take the message.
+    /// The host answered a send. `state_draft` is the draft the host's state holds, None when the
+    /// send got no state back; `send_error` is why the host did not take the message; `host_failed`
+    /// are the ids of the failed messages the host's state keeps.
     pub fn send_settled(
         &mut self,
         send: u32,
@@ -647,36 +787,42 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         send_error: Option<&str>,
         payload: &str,
         annotated: bool,
+        host_failed: &[String],
     ) -> Out {
         let id = send.to_string();
+        let command = self.commands.remove(&send);
+        let retry = self.retries.contains(&send);
+        self.retries.retain(|other| *other != send);
         let ok = state_draft.is_some() && send_error.is_none();
-        let reason = send_error.map(str::to_owned);
-        let Some(settled) = self.outgoing.settle(&id, ok, reason) else {
+        let Some(settled) = self.outgoing.settle(&id, ok, send_error) else {
             return Out::default();
         };
         let mut out = Out::default();
-        let returned = annotated && state_draft == Some(payload);
-        if let Some(previous) = settled.restore.as_deref().filter(|_| state_draft.is_none()) {
-            if annotated {
+        let back = match (state_draft.filter(|_| !retry), &command) {
+            // A failed command goes back into the composer; a failed message stays in the core.
+            // A retry never held the composer's text.
+            (None, Some(previous)) => Some((previous.as_str(), annotated)),
+            (None, None) => None,
+            // The host handed the sent payload back, so its annotations come back too.
+            (Some(draft), _) => Some((draft, annotated && draft == payload)),
+        };
+        if let Some((text, undo)) = back {
+            if undo {
                 out.effects.push(DesktopEffect::UndoAnnotations);
             }
-            let restored = self.restore(&settled.thread, send, previous);
-            out.show = restored.show;
-            out.effects.extend(restored.effects);
-        } else if returned {
-            out.effects.push(DesktopEffect::UndoAnnotations);
-            let restored = self.restore(&settled.thread, send, &settled.text);
-            out.show = restored.show;
-            out.effects.extend(restored.effects);
-        } else if let Some(text) = state_draft {
             let restored = self.restore(&settled.thread, send, text);
             out.show = restored.show;
             out.effects.extend(restored.effects);
         }
-        // A failed message whose text is back in its thread's composer needs no copy.
-        if !ok && self.drafts.selected_key() == settled.thread && self.drafts.text() == settled.text
-        {
+        // A command is no message; a message the host keeps, or put back, needs no copy here.
+        let put_back = !ok
+            && self.drafts.selected_key() == settled.thread
+            && state_draft.is_some_and(|draft| draft == settled.text);
+        if command.is_some() || put_back || host_failed.contains(&settled.message_id) {
             self.outgoing.drop_failed(&settled.message_id);
+        }
+        if !ok && command.is_none() && !put_back {
+            out.effects.push(DesktopEffect::ErrorOnRow);
         }
         if self.outgoing.unhide(&id) {
             out.effects.push(DesktopEffect::ShowAttachments);

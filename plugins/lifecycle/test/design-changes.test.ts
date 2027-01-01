@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -10,6 +10,7 @@ import {
   changesMarkdown,
   designChanges,
   specChanges,
+  snapshotChange,
 } from "../src/design-changes.ts";
 import { changeDir } from "../src/gates.ts";
 
@@ -185,7 +186,13 @@ test("a reopened spec without requirement or scenario changes says so", () => {
     "old design\n",
   );
 
-  const result = designChanges(root, "greeting", "Only the design changed");
+  const result = designChanges(
+    root,
+    "greeting",
+    "Only the design changed",
+    change,
+    designSummary(change, "greeting"),
+  );
   assert.ok(result);
   const sentence = "No requirement or scenario changed since you approved it.";
   assert.equal(result.tab.label, "Changes");
@@ -526,4 +533,21 @@ test("a whitespace change inside a mapped command marks its scenario as changed"
     changesMarkdown(approved, current),
     "No requirement or scenario changed since you approved it.",
   );
+});
+
+test("the copy of a change holds the project's own OpenSpec schemas", () => {
+  const root = tmp();
+  put(join(changeDir(root, "c1"), ".openspec.yaml"), "schema: company\nskip_specs: true\n");
+  put(join(root, "openspec/schemas/company/schema.yaml"), "name: company\n");
+  put(join(root, "openspec/schemas/company/templates/proposal.md"), "## Why\n");
+  const copy = snapshotChange(root, "c1");
+  try {
+    for (const file of ["schema.yaml", "templates/proposal.md"])
+      assert.equal(
+        readFileSync(join(copy, "openspec/schemas/company", file), "utf8"),
+        readFileSync(join(root, "openspec/schemas/company", file), "utf8"),
+      );
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
 });

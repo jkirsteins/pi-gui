@@ -1566,6 +1566,7 @@ app
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
             getThreadTranscript: (sessionRef) => store.getThreadTranscript(sessionRef),
             threadIntent: (sessionRef) => threadIntents.read(sessionRef),
+            loadModels: (workspaceId) => store.loadWorkspaceRuntime(workspaceId),
             send: (message) => bridgeOwner.sendToPhone(message),
             uploads: {
               root: path.join(configuredUserDataDir, "remote-uploads"),
@@ -1585,6 +1586,8 @@ app
               hasMessage: (sessionRef, messageId) => store.hasPhoneMessage(sessionRef, messageId),
               // Not in the window action queue, which a long command can hold.
               stop: (sessionRef) => withActionErrorScope(() => store.cancelCurrentRun(sessionRef)),
+              pause: (sessionRef) => withActionErrorScope(() => store.pauseThread(sessionRef)),
+              resume: (sessionRef) => withActionErrorScope(() => store.resumeThread(sessionRef)),
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
                   windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
@@ -1804,6 +1807,7 @@ app
           tickWorkflows: () => store.tickWorkflows(),
           tickTaskProgress: () => store.tickTaskProgress(),
           tickMergeQueue: () => store.tickMergeQueue(),
+          checkSilence: (at: number) => store.checkSilence(at),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
           setDeferredThreadTitleMode: () => {
@@ -1878,6 +1882,10 @@ app
     const stopThreadNotifier = notifier.start();
     const stopLimitNotices = store.subscribeToProviderLimitStarts((status, state) => {
       notifier.notifyProviderLimit(status, state);
+    });
+    // Never removed: a check can still be saving at quit, and the save says the notification was given.
+    store.subscribeToStalledTasks((work, silentMs, state) => {
+      notifier.notifyStalled(work, silentMs, state);
     });
     const stopPhoneBadge = watchPhoneBadge(
       store,

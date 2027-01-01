@@ -1,10 +1,10 @@
 ---
 id: TASK-423.5
 title: Implementer at low effort first, retry at high after a failed gate or CI run
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T12:12:14Z'
-updated_date: '2026-12-30T12:42:09Z'
+updated_date: '2026-12-30T14:17:43Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -27,8 +27,8 @@ Idea: default the implementer brief to low; when the pr gate or CI fails on its 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The implementer starts at low effort by default, and pi-gui raises it to high for the rest of the task after a failed scenario check in a gate
-- [ ] #2 The before numbers (implementer cost per merged task and gate failure rate at medium) are recorded in the task notes
+- [x] #1 The implementer starts at low effort by default, and pi-gui raises it to high for the rest of the task after a failed scenario check in a gate
+- [x] #2 The before numbers (implementer cost per merged task and gate failure rate at medium) are recorded in the task notes
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -60,3 +60,9 @@ Before numbers (from ~/.pi/agent/sessions/*.jsonl, tasks whose lead is titled [M
 - Tasks with a failed scenario check at the pr gate: 22 of 125 (18%), 26 failures. Any pr gate failure: 42 of 125
 - Low effort: only 9 tasks, all small (mean $0.73), so not comparable
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #326: https://github.com/jkirsteins/pi-gui/pull/326
+<!-- SECTION:FINAL_SUMMARY:END -->

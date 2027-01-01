@@ -9,7 +9,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { marked } from "marked";
@@ -398,10 +397,13 @@ test("the implementer does not stop to confirm a plan or ask what it can answer 
   );
 });
 
-test("the lead starts implementers at medium and uses low for mechanical work", () => {
+test("the lead starts implementers at low and pi-gui raises them after a failed check", () => {
   const build = section(read("lead.md"), "Build");
-  assert.match(build, /^\s*- `medium` by default\./m);
-  assert.match(build, /^\s*- `low` for mechanical work/m);
+  assert.doesNotMatch(build, /`medium` by default/);
+  assert.match(build, /^\s*- `low` by default\./m);
+  hasLines(build, [
+    "  - Do not raise it yourself for a failed scenario check. When one fails at the gate into `pr` or `monitor`, pi-gui runs the implementer at `high` from its next run for the rest of the task, unless the user picked its effort.",
+  ]);
 });
 
 test("the lead raises effort only after a worker skipped work", () => {
@@ -749,10 +751,26 @@ test("the implementer follows the designer's review fix plan", () => {
   ]);
 });
 
+test("the designer writes specs as concise behavioural contracts", () => {
+  hasLines(read("designer.md"), [
+    "- Write OpenSpec specifications as durable, concise behavioural contracts, not as descriptions of automated tests:",
+    "  - Each requirement should describe one observable behaviour.",
+    "  - Each scenario should cover one coherent behavioural case, not one sentence of a prompt. Merge scenarios that check the same behaviour.",
+    "  - Use AND only to extend the preceding condition, action or outcome, not to append unrelated test cases.",
+    "  - Avoid arbitrary test fixture values, exhaustive input permutations, internal call assertions and test execution commands.",
+    "  - Include exact numerical limits only when they represent meaningful product or protocol constraints.",
+    "  - Define shared constraints centrally rather than repeating them across scenarios.",
+    "  - Preserve important edge cases without reproducing the mechanics of their automated tests.",
+    "  - Prefer the smallest specification that unambiguously captures the intended behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for.",
+    "  - When fixing a bug, amend the underlying behavioural contract rather than mechanically appending a regression test description.",
+  ]);
+});
+
 test("the designer writes a minimum viable contract in simplified technical English", () => {
   const text = read("designer.md");
   hasLines(text, [
-    "- Write the minimum viable contract. Use the fewest requirements and scenarios that cover the change: one scenario per behaviour, not one per sentence of a prompt. Merge scenarios that check the same behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for. Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
+    "- Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
+    "  - Prefer the smallest specification that unambiguously captures the intended behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for.",
     "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
   ]);
   assert.doesNotMatch(text, /\u2014/);
@@ -1099,21 +1117,6 @@ test("the lead writes an understanding summary and the user confirms it on a car
   const lead = read("lead.md");
   const discuss = section(lead, "Discuss");
   for (const phrase of [
-    "**Here's my understanding of what you want:**",
-    "**Problem**",
-    "**Requirements**",
-    "**Simpler options considered**",
-    "**MVP scope**",
-    "Not changing:",
-    "mermaid",
-    "**Dropped or deferred**",
-    "back when",
-    "**Assumptions**",
-    "**Backlog suggestions**",
-    "**Validation**",
-    "2 to 4",
-    "not a second spec",
-    "no commands, file paths or scenario syntax",
     "`understanding`",
     "Does this capture what you want?",
     "Yes, that's right",
@@ -1122,30 +1125,59 @@ test("the lead writes an understanding summary and the user confirms it on a car
     "call `set_stage` again",
   ])
     assert.ok(discuss.includes(phrase), phrase);
-  assert.ok(!discuss.includes("Why:"));
-  const between = (from: string, to: string) =>
-    discuss.slice(discuss.indexOf(from), discuss.indexOf(to));
+  const start = discuss.indexOf("- The summary is concise");
+  const end = discuss.indexOf("\n````\n", discuss.indexOf("\n````\n", start) + 1) + 6;
   assert.equal(
-    between("**Problem**", "**Requirements**"),
+    discuss.slice(start, end),
     [
+      "- The summary is concise, high level and user-facing: no file paths or commands. Keep each section to a few lines; the designer turns the summary into the proposal, so it is not a second spec. Put each title on its own line, with a blank line after it. Leave out Assumptions, Validation and Backlog suggestions when they have nothing. Use this shape (the Mermaid diagram shows the proposed solution, such as a user flow, a lifecycle or state change, or an architecture or data flow; leave it out when it does not help):",
+      "",
+      "````",
+      "**Here's my understanding of what you want:**",
+      "",
       "**Problem**",
+      "",
       'For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>',
       "",
+      "**Requirements**",
       "",
-    ].join("\n"),
-  );
-  assert.equal(
-    between("**Simpler options considered**", "**MVP scope**"),
-    [
-      "**Simpler options considered**",
+      "- <What must be true after the change, as an observable result: 2 to 5 bullets. Name no solution: each one must still hold if a different solution were picked.>",
+      "",
+      "**Proposed solution**",
+      "",
+      '<The smallest solution that meets the requirements: say what will be done, in one to three direct sentences in plain words. Add short bullets when they help. Anything beyond the smallest solution goes under "Left out and why".>',
+      "",
+      "<A Mermaid diagram in a ```mermaid block, only when it helps>",
+      "",
+      "**Alternatives considered**",
+      "",
       '- <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">',
-      "- <The solution the user named: its code, its setup and admin work, and who can use it>",
-      "- <The cheapest different solution: the same three points>",
-      "- <The chosen one, and why it wins against the problem, not against the features of the named solution>",
+      "- <Each other solution, also the one the user named if it lost: compare the code to write, the setup and admin work, and who can use it>. Pro: <its main pro>. Con: <its main con>. It lost because <why, judged against the problem and the requirements, not against the features of the named solution>.",
+      "- <Only when there is no real alternative: say so, in place of the lines above>",
       "",
+      "**Left out and why**",
+      "",
+      "- <What is left out>: <why the problem is solved without it>. Back when <the trigger that would bring it back>.",
+      "",
+      "Not changing: <one sentence naming what stays as it is>.",
+      "",
+      "**Assumptions**",
+      "",
+      "- <A default you picked instead of asking: one line each>",
+      "",
+      "**Validation**",
+      "",
+      "- <2 to 4 high-level checks in plain words, with no commands, file paths or scenario syntax>",
+      "",
+      "**Backlog suggestions**",
+      "",
+      "- <A rare, impactful, non-obvious concern, at most 3, filed only if the user agrees>",
+      "````",
       "",
     ].join("\n"),
   );
+  for (const old of ["MVP scope", "Simpler options considered", "Dropped or deferred"])
+    assert.ok(!lead.includes(old), old);
   assert.ok(section(lead, "Design").includes("word for word"));
   const card = read("workflow-lead.md")
     .split("\n")
@@ -1231,7 +1263,7 @@ test("a ticket gives the lead the problem, not the solution", () => {
 
 test("a side remark of the user gets no requirement, scenario or check", () => {
   hasLines(section(read("lead.md"), "Discuss"), [
-    '- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under MVP scope. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer\'s brief.',
+    '- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under Proposed solution. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer\'s brief.',
   ]);
   hasLines(read("designer.md"), [
     "- A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.",
@@ -1250,7 +1282,7 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
     .find((l) => l.startsWith("2. "));
   assert.equal(
     rule2,
-    "2. Specs describe behaviour and carry no check commands. Every scenario has a check: a command that needs no human and exits non-zero when the behaviour is wrong. The change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section: a `### <capability>` heading, a `#### <requirement>` heading, then one line per scenario, exactly `- <scenario name>: \\`<command>\\``. A scenario that cannot be given such a command is reworded into something measurable or cut from scope with the user's agreement. \"Verified manually\" does not exist.",
+    "2. Specs describe behaviour and carry no check commands. Every scenario has a check: a command that needs no human and exits non-zero when the behaviour is wrong. The change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section: a `### <capability>` heading, a `#### <requirement>` heading, then one line per scenario, exactly `- <scenario name>: \\`<command>\\``, and right under it a cost line indented two spaces, exactly `(about <number> s|min|h)`, with `, expensive: <why>` before the closing bracket when the check is expensive. A scenario that cannot be given such a command is reworded into something measurable or cut from scope with the user's agreement. \"Verified manually\" does not exist.",
   );
   hasLines(read("implementer.md"), [
     "- Work one scenario at a time. Write the test or script that the change's `tasks.md` maps to the scenario under `## Scenario checks` first, run it and see it fail, then make it pass.",
@@ -1270,19 +1302,76 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
       'has a check command on its "Check:" line that could actually fail if the behaviour were wrong.',
     ),
   );
-  const root = new URL("../", import.meta.url);
-  const walk = (folder: URL): string[] =>
-    readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory()
-        ? walk(new URL(`${entry.name}/`, folder))
-        : [fileURLToPath(new URL(entry.name, folder))],
+  const prompts = new URL("../prompts/", import.meta.url);
+  for (const file of readdirSync(prompts))
+    assert.ok(
+      !readFileSync(new URL(file, prompts), "utf8").includes("Verified by"),
+      `${file} mentions Verified by`,
     );
-  for (const file of [...walk(new URL("prompts/", root)), ...walk(new URL("src/", root))])
-    assert.ok(!readFileSync(file, "utf8").includes("Verified by"), `${file} mentions Verified by`);
+  for (const kind of ["design", "scope", "amendment"] as const)
+    assert.ok(!buildGatePrompt(kind, []).includes("Verified by"), `${kind} mentions Verified by`);
 });
 
 test("the implementer takes screenshots of visible work and reports them", () => {
   hasLines(read("implementer.md"), [
     "- When the work has a visible result, take screenshots of it after your last code commit and before you report. Take them again after each later fix that changes what is visible. Save them in the scratch folder and never commit them. Report each file's absolute path, what it shows, the commit and the time. If you have no way to take one, report that instead.",
   ]);
+});
+
+test("the rules and the designer state each check's duration, prefer cheap checks and mark expensive ones", () => {
+  const rule2 = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("2. "));
+  assert.ok(
+    rule2?.includes(
+      "then one line per scenario, exactly `- <scenario name>: \\`<command>\\``, and right under it a cost line indented two spaces, exactly `(about <number> s|min|h)`, with `, expensive: <why>` before the closing bracket when the check is expensive.",
+    ),
+  );
+  hasLines(read("designer.md"), [
+    "- Give every check a cost line with a rough duration, as rule 2 shows: `(about <number> s)`, or `min`, or `h`. Estimate it from the kind of check: a named unit test takes seconds, a run that launches an app or a simulator takes minutes. The design gate refuses a check without it.",
+    "- Prefer one cheap check per behaviour: a unit test over an end-to-end run, and one representative case over a matrix. Checks that share a slow setup, for example a simulator or app launch, share one run: map their scenarios to the same command.",
+    "- Mark a check expensive when it runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite: write `expensive: <why>` after the duration in its cost line. The project can list more expensive checks under `expensiveChecks` in `openspec/lifecycle.json`. The approval card lists every expensive check first, and confirming the design approves them.",
+  ]);
+});
+
+test("the cost code and the designer prompt name no project, platform or suite", () => {
+  const files = [
+    readFileSync(new URL("../src/check-cost.ts", import.meta.url), "utf8"),
+    read("designer.md"),
+  ];
+  for (const text of files)
+    assert.doesNotMatch(
+      text,
+      /\b(pi-gui|ios|iphone|xcode|xcodebuild|simctl|playwright|electron)\b/i,
+    );
+});
+
+test("the lead's instructions cover helper settings", () => {
+  const lines = read("lead.md").split("\n");
+  const helper = lines.find((line) =>
+    ["`create_child_thread`", "`model`", "`effort`", "helper"].every((word) => line.includes(word)),
+  );
+  assert.match(helper ?? "", /only when the user asks.*[Ll]eave them out otherwise/);
+  const decides = lines.find((line) => line.includes('"You decide"'));
+  assert.ok(decides?.includes("`create_child_thread`"));
+});
+
+test("one-off work is a task and not a scenario in the prompts", () => {
+  hasLines(read("always.md"), [
+    "1. The contract is an OpenSpec change in `openspec/changes/<name>/`, and its scenarios are the acceptance criteria. Nothing is built that is not in an approved change. One-off work is done once and changes no product behaviour, for example a release or a documentation edit. It is a task in the change's `tasks.md`, never a requirement or a scenario.",
+  ]);
+  hasLines(read("designer.md"), [
+    "- One-off work becomes a task in `tasks.md` too. Name the command that proves it, when one exists. Every change to product behaviour still needs a scenario, also when it is small or a side effect of one-off work.",
+    "- When the whole change is one-off work, write no delta specs. Put `skip_specs: true` in the change's `.openspec.yaml`, and say why there are no specs in a `## No specs` section of `proposal.md`. The user sees that reason on the approval card. The review bar then says that the change has no scenario checks.",
+  ]);
+  hasLines(read("implementer.md"), [
+    "- Do the tasks in `tasks.md` that have no scenario too. When a task names a command that proves it, run that command. Report the result of each of these tasks to the lead. When the change has no specs, commit its folder with the first task.",
+  ]);
+  hasLines(section(read("lead.md"), "Design"), [
+    "- When the change has no specs, tell the user so and give the reason before that call.",
+  ]);
+  assert.match(
+    read("reviewer.md"),
+    /the scenarios, the tasks without a scenario and the baseline checks/,
+  );
 });

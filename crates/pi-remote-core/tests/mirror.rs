@@ -820,8 +820,14 @@ fn errors_belong_to_their_thread() {
             Some("U is busy"),
         ),
     );
-    let error = |shell: &Shell| shell.view().thread.unwrap().composer.error;
-    assert_eq!(error(&shell).as_deref(), Some("U is busy"));
+    let failed = |shell: &Shell| {
+        let thread = shell.view().thread.unwrap();
+        assert_eq!(thread.composer.error, None);
+        let rows = thread.failed.into_iter();
+        rows.map(|m| (m.text, m.reason)).collect::<Vec<_>>()
+    };
+    let in_u = [("hello U".to_owned(), "U is busy".to_owned())];
+    assert_eq!(failed(&shell), in_u);
     shell.deliver(
         &mut desktop,
         &result(
@@ -830,7 +836,7 @@ fn errors_belong_to_their_thread() {
             Some("T is busy"),
         ),
     );
-    assert_eq!(error(&shell).as_deref(), Some("U is busy"));
+    assert_eq!(failed(&shell), in_u);
 }
 
 #[test]
@@ -1437,4 +1443,79 @@ fn opening_the_open_thread_again_keeps_its_rows() {
     assert_eq!(drawn_rows(&open).len(), 5);
     assert!(!open.loading);
     assert!(desktop.read(&shell).is_empty(), "no subscribe is sent");
+}
+
+#[test]
+fn rows_get_the_pause_mark_and_the_pause_action() {
+    use PauseActionView as A;
+    use ThreadIndicatorView as I;
+    let t = |id: &str, status, pause, pause_action, needs_you| ThreadSummary {
+        pause,
+        pause_action,
+        ..full_thread(id, "p1", id, status, None, None, needs_you)
+    };
+    let (idle, running) = (ThreadStatus::Idle, ThreadStatus::Running);
+    let paused = Some(ThreadPause::Paused);
+    let resume = Some(PauseAction::Resume);
+    let threads = vec![
+        t("R", running, None, Some(PauseAction::Pause), false),
+        t("G", running, Some(ThreadPause::Pausing), None, false),
+        t("P", idle, paused, resume, false),
+        t("C", idle, paused, None, false),
+        t(
+            "D",
+            idle,
+            Some(ThreadPause::PausedDisk),
+            Some(PauseAction::ResumeAnyway),
+            false,
+        ),
+        t("Q", idle, paused, resume, true),
+        t("I", idle, None, None, false),
+    ];
+    let state = snapshot(1, vec![project("p1", "One")], threads, None);
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &state);
+    let view = shell.view();
+    let shown: Vec<_> = ["R", "G", "P", "C", "D", "Q", "I"]
+        .into_iter()
+        .map(|id| (row(&view, id).indicator, row(&view, id).pause_action))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (I::Running, Some(A::Pause)),
+            (I::Pausing, None),
+            (I::Paused, Some(A::Resume)),
+            (I::Paused, None),
+            (I::PausedDisk, Some(A::ResumeAnyway)),
+            (I::Waiting, Some(A::Resume)),
+            (I::None, None),
+        ]
+    );
+
+    let nothing_offered_or_sent = |shell: &mut Shell, desktop: &mut FakeDesktop| {
+        let view = shell.view();
+        let rows = view.projects.iter().flat_map(|p| &p.threads);
+        assert_eq!(rows.clone().count(), 7);
+        assert!(rows.into_iter().all(|r| r.pause_action.is_none()));
+        desktop.read(shell);
+        shell.send(Event::PauseThread { thread: "R".into() });
+        shell.send(Event::ResumeThread { thread: "P".into() });
+        assert!(desktop.read(shell).is_empty());
+    };
+    shell.presence(false);
+    nothing_offered_or_sent(&mut shell, &mut desktop);
+    shell.closed(1006);
+    shell.advance(500);
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(false));
+    assert!(shell.view().stale);
+    nothing_offered_or_sent(&mut shell, &mut desktop);
+
+    let mut old = FakeDesktop::new();
+    old.versions = VersionRange { min: 1, max: 18 };
+    let mut shell = paired_online(&mut old);
+    shell.deliver(&mut old, &state);
+    assert_eq!(old.session.as_ref().map(Session::version), Some(18));
+    nothing_offered_or_sent(&mut shell, &mut old);
 }

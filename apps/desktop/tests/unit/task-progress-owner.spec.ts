@@ -91,3 +91,53 @@ test("a tick during a pass is skipped, and a refresh runs one more pass", async 
   await third;
   expect(count).toBe(3);
 });
+
+test("a heavy task's size leads its progress, and a task without progress shows the size alone", async () => {
+  const building = makeRepo();
+  const discussing = makeRepo();
+  writeFileSync(
+    join(discussing, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
+    JSON.stringify({ stage: "discuss" }),
+  );
+  const freeform = realpathSync(mkdtempSync(join(tmpdir(), "task-progress-owner-")));
+  const light = makeRepo();
+  const heavy = new Map([
+    [building, "38 GB"],
+    [discussing, "6.1 GB"],
+    [freeform, "155 GB"],
+  ]);
+  const o = new TaskProgressOwner({
+    now: () => Date.now(),
+    leads: () => [
+      { key: "building", path: building },
+      { key: "discussing", path: discussing },
+      { key: "freeform", path: freeform },
+      { key: "light", path: light },
+    ],
+    exec: nodeExec,
+    execTimeoutMs: 5_000,
+    changed: () => {},
+    warn: () => {},
+    heavy: (path) => heavy.get(path),
+  });
+  await o.tick();
+  const built = o.progressFor("building")!;
+  expect(built.short).toMatch(/^38 GB - .*commit 0m ago/);
+  expect(built.stageShort).toMatch(/^38 GB - Build/);
+  expect(built.line).toMatch(/^Disk 38 GB \| Stage: Build/);
+  expect(built.disk).toBe("38 GB");
+  expect(o.progressFor("discussing")).toEqual({
+    line: "Disk 6.1 GB",
+    short: "6.1 GB",
+    stageShort: "6.1 GB",
+    disk: "6.1 GB",
+  });
+  expect(o.progressFor("freeform")).toEqual({
+    line: "Disk 155 GB",
+    short: "155 GB",
+    stageShort: "155 GB",
+    disk: "155 GB",
+  });
+  expect(o.progressFor("light")!.short).not.toContain("GB");
+  expect(o.progressFor("light")).not.toHaveProperty("disk");
+});

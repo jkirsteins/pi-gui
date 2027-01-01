@@ -4,10 +4,24 @@ import SwiftUI
 struct ThreadListView: View {
     @ObservedObject var core: CoreShell
     @Binding var composing: Bool
+    var detail: String?
     let showBacklog: () -> Void
 
     var body: some View {
         List {
+            if let detail {
+                Text(verbatim: detail)
+                    .font(Theme.Font.bannerDetail)
+                    .foregroundStyle(Theme.Palette.mutedStrong)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("banner-detail")
+                    .listRowInsets(
+                        EdgeInsets(
+                            top: 0, leading: Theme.Space.lg, bottom: Theme.Space.sm, trailing: Theme.Space.lg)
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
             MergeQueueSection(core: core)
             ForEach(core.view.projects, id: \.id) { project in
                 ProjectHeaderView(project: project, core: core) { composing = true }
@@ -36,6 +50,13 @@ struct ThreadListView: View {
                     )
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        if let action = thread.pauseAction {
+                            pauseButton(action, thread: thread.id)
+                                .tint(Theme.Palette.accent)
+                                .accessibilityIdentifier("pause-\(thread.id)")
+                        }
+                    }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if thread.canArchive {
                             // A destructive action makes the list slide the row away at once, so it is only for
@@ -48,6 +69,10 @@ struct ThreadListView: View {
                         }
                     }
                     .contextMenu {
+                        if let action = thread.pauseAction {
+                            pauseButton(action, thread: thread.id)
+                                .accessibilityIdentifier("pause-menu-\(thread.id)")
+                        }
                         if thread.canArchive {
                             Button("Archive", systemImage: "archivebox") {
                                 core.send(.archiveThread(thread: thread.id))
@@ -80,6 +105,18 @@ struct ThreadListView: View {
                 Button(confirm.button, role: .destructive) { core.send(.confirmAction) }
             }
             Button("Cancel", role: .cancel) { core.send(.cancelConfirm) }
+        }
+    }
+
+    private func pauseButton(_ action: PauseActionView, thread: String) -> some View {
+        let (title, icon) =
+            switch action {
+            case .pause: ("Pause", Theme.Icon.paused)
+            case .resume: ("Resume", Theme.Icon.resume)
+            case .resumeAnyway: ("Resume anyway", Theme.Icon.resume)
+            }
+        return Button(title, systemImage: icon) {
+            core.send(action == .pause ? .pauseThread(thread: thread) : .resumeThread(thread: thread))
         }
     }
 

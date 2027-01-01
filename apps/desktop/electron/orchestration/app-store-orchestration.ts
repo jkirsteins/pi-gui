@@ -53,7 +53,9 @@ import {
   sendMessageToThreadFromToolOutput,
   sendMessageToThreadToolName,
   stopChildThreadAction,
+  type HelperSettings,
 } from "./orchestration-runtime";
+import type { PickerKind } from "../../contracts/extension-flags";
 import type {
   ArchiveChildThreadsToolDetails,
   CreateChildThreadToolDetails,
@@ -142,6 +144,7 @@ interface OrchestrationOwnerHost {
   isHeldByPause(sessionRef: SessionRef): boolean;
   /** The thread's tree is pausing or paused: a message to it waits in its queue until Resume. */
   isThreadPaused(sessionRef: SessionRef): boolean;
+  isStoppedForBilling(sessionRef: SessionRef): boolean;
   /** A card shown again after the app stopped is open: a message to the thread waits in its queue. */
   hasRestoredCard(sessionRef: SessionRef): boolean;
   ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
@@ -154,6 +157,7 @@ interface OrchestrationOwnerHost {
     folder?: string,
     childGoal?: string,
   ): Promise<CreateSessionOptions | undefined>;
+  recordPick(sessionRef: SessionRef, picker: PickerKind, value: boolean | string): void;
   /** Starts an unselected thread of the project, in a new worktree or in its folder. */
   startThread(input: {
     readonly rootWorkspaceId: string;
@@ -246,7 +250,7 @@ export interface OrchestrationOwner {
   hasOrchestrationParentSession(sessionRef: SessionRef): boolean;
   createChildThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly prompt: string; readonly toolCallId: string },
+    input: ChildThreadToolInput,
   ): Promise<AgentToolResult<CreateChildThreadToolDetails>>;
   startThreadToolResult(
     callerRef: SessionRef,
@@ -309,11 +313,19 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
   };
 }
 
+interface ChildThreadToolInput {
+  readonly prompt: string;
+  readonly toolCallId: string;
+  /** The helper's model and effort, as the lifecycle plugin approved them. */
+  readonly settings?: HelperSettings;
+}
+
 interface SpawnChildThreadInput {
   readonly parentWorkspaceId: string;
   readonly parentSessionId: string;
   readonly prompt: string;
   readonly sourceToolCallId?: string;
+  readonly settings?: HelperSettings;
 }
 
 interface CreatedChildThreadResult {
@@ -378,6 +390,8 @@ async function createChildThreadRecord(
       workspace,
       {
         ...createOptions,
+        ...(input.settings?.model ? { initialModel: input.settings.model } : {}),
+        ...(input.settings?.effort ? { initialThinkingLevel: input.settings.effort } : {}),
         ...(parentFlags ? { extensionFlagValues: parentFlags } : {}),
         title: titleFromPrompt(prompt),
       },
@@ -385,6 +399,8 @@ async function createChildThreadRecord(
     );
     const childRef = session.ref;
     store.seedSession(session);
+    if (input.settings?.model) store.recordPick(childRef, "model", true);
+    if (input.settings?.effort) store.recordPick(childRef, "effort", input.settings.effort);
     await store.ensureSessionSubscription(childRef);
 
     const now = new Date().toISOString();
@@ -684,13 +700,14 @@ async function dropChildNotice(store: OrchestrationOwnerHost, childRef: SessionR
 async function createChildThreadToolResult(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
-  input: { readonly prompt: string; readonly toolCallId: string },
+  input: ChildThreadToolInput,
 ): Promise<AgentToolResult<CreateChildThreadToolDetails>> {
   const { child, deliveryStatus } = await createChildThreadRecord(store, {
     parentWorkspaceId: parentRef.workspaceId,
     parentSessionId: parentRef.sessionId,
     prompt: input.prompt,
     sourceToolCallId: input.toolCallId,
+    ...(input.settings ? { settings: input.settings } : {}),
   });
   const details: CreateChildThreadToolDetails = {
     action: createChildThreadAction,
@@ -1266,9 +1283,11 @@ async function sendMessageToThreadToolResult(
     if (
       store.sessionFromState(target.sessionRef)?.status === "running" ||
       store.isThreadPaused(target.sessionRef) ||
+      store.isStoppedForBilling(target.sessionRef) ||
       store.hasRestoredCard(target.sessionRef)
     ) {
-      // Queued at once; nothing waits on the running turn, on Resume, or on a card shown again.
+      // Queued at once; nothing waits on the running turn, on Resume, on a stopped thread, or on
+      // a card shown again.
       await deliver(() => undefined);
     } else {
       // An idle recipient's prompt resolves only when its turn ends, so return once it starts,

@@ -1,3 +1,4 @@
+import type { DesktopSubmitOptions } from "../../contracts/ipc";
 import type { BillingType } from "@pi-gui/session-driver/billing";
 import { isAbsolute } from "node:path";
 import { isMessageId } from "../../contracts/message-id";
@@ -322,8 +323,10 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
 }
 
 export function expectOptionalBilling(value: unknown, label: string): BillingType | undefined {
-  if (value === undefined || value === "plan" || value === "api") return value;
-  throw new TypeError(`${label} must be plan or api`);
+  if (value === undefined || value === "plan" || value === "extra_usage" || value === "api") {
+    return value;
+  }
+  throw new TypeError(`${label} must be plan, extra_usage or api`);
 }
 
 /** Flag values keyed by flag name; which names and types are valid is checked against the runtime in main. */
@@ -655,13 +658,7 @@ export function expectComposerAttachments(
   return assertComposerAttachmentsAccepted([], attachments);
 }
 
-export function expectOptionalDeliverOptions(value: unknown):
-  | {
-      readonly deliverAs?: "steer" | "followUp";
-      readonly messageId?: string;
-      readonly editedMessageId?: string;
-    }
-  | undefined {
+export function expectOptionalDeliverOptions(value: unknown): DesktopSubmitOptions | undefined {
   if (value === undefined) {
     return undefined;
   }
@@ -681,6 +678,10 @@ export function expectOptionalDeliverOptions(value: unknown):
     ...(deliverAs ? { deliverAs } : {}),
     ...(messageId ? { messageId } : {}),
     ...(editedMessageId ? { editedMessageId } : {}),
+    ...(record.retry === true ? { retry: true } : {}),
+    ...(record.attachmentIds === undefined
+      ? {}
+      : { attachmentIds: expectStringArray(record.attachmentIds, "options.attachmentIds") }),
   };
 }
 
@@ -856,6 +857,9 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
       return { ...base, action: { type: "stop" } };
     case "archive":
       return { ...base, action: { type: "archive" } };
+    case "pause":
+    case "resume":
+      return { ...base, action: { type: action.type } };
     case "leave_merge_queue":
       return { ...base, action: { type: "leave_merge_queue" } };
     case "answer": {

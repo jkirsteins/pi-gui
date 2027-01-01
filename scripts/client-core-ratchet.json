@@ -16,7 +16,7 @@
       "compares": 1
     },
     "apps/desktop/contracts/stage-title.ts": {
-      "decisions": 21,
+      "decisions": 18,
       "state": 0,
       "compares": 0
     },
@@ -31,7 +31,7 @@
       "compares": 0
     },
     "apps/desktop/contracts/thread-groups.ts": {
-      "decisions": 127,
+      "decisions": 126,
       "state": 0,
       "compares": 2
     },
@@ -61,7 +61,7 @@
       "compares": 1
     },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 208,
+      "decisions": 207,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -305,7 +305,7 @@
       "state": 1
     },
     "apps/desktop/src/features/conversation/hooks/use-session-composer.tsx": {
-      "decisions": 111,
+      "decisions": 110,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
@@ -709,7 +709,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx": {
-      "decisions": 66,
+      "decisions": 65,
       "state": 14
     },
     "apps/desktop/src/features/threads/hooks/use-open-in-editor.ts": {
@@ -781,7 +781,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/sidebar.tsx": {
-      "decisions": 303,
+      "decisions": 301,
       "state": 18
     },
     "apps/desktop/src/features/threads/thread-actions.tsx": {
@@ -789,7 +789,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/thread-pause-chip.tsx": {
-      "decisions": 15,
+      "decisions": 14,
       "state": 0
     },
     "apps/desktop/src/features/threads/thread-shortcut-hints.ts": {

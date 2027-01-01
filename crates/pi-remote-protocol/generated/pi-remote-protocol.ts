@@ -650,6 +650,26 @@ export interface TaskThread {
 	provider?: string;
 }
 
+/** The pause of a thread. Left out for a thread that no pause holds. */
+export enum ThreadPause {
+	/** The running steps are finishing. */
+	Pausing = "pausing",
+	/** The tree is paused. */
+	Paused = "paused",
+	/** A full disk paused the tree, and the disk is still full. */
+	PausedDisk = "paused_disk",
+}
+
+/** The pause action a thread offers. */
+export enum PauseAction {
+	/** The `pause` thread action. */
+	Pause = "pause",
+	/** The `resume` thread action. */
+	Resume = "resume",
+	/** The `resume` thread action, although the disk is still full. */
+	ResumeAnyway = "resume_anyway",
+}
+
 /** One row of the thread list. */
 export interface ThreadSummary {
 	/** The thread id. */
@@ -691,6 +711,15 @@ export interface ThreadSummary {
 	workflow_progress?: string;
 	/** The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14. */
 	merge_status?: string;
+	/**
+	 * The disk space of the thread's task, as the desktop shows it, for example "38 GB". Set only
+	 * for a task that takes a lot of space. Optional in every protocol version.
+	 */
+	disk_size?: string;
+	/** The thread's pause. Left out when there is none. */
+	pause?: ThreadPause;
+	/** The pause action the desktop's thread menu offers. Left out when there is none. */
+	pause_action?: PauseAction;
 }
 
 /** Who wrote a transcript entry. */
@@ -1274,6 +1303,10 @@ export type ThreadAction =
 }}
 	/** Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9. */
 	| { type: "archive", content?: undefined }
+	/** Pause the thread's tree, like the desktop's Pause. Needs protocol version 19. */
+	| { type: "pause", content?: undefined }
+	/** Resume the thread's tree, like the desktop's Resume. Needs protocol version 19. */
+	| { type: "resume", content?: undefined }
 	/** Act on an MCP server the thread's run waits for. Needs protocol version 17. */
 	| { type: "mcp", content: {
 	/** The id of the wait. */

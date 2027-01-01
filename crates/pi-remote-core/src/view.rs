@@ -94,6 +94,26 @@ pub enum ThreadIndicatorView {
     SleepingRolledUp,
     /// The last run failed.
     Failed,
+    /// A pause takes effect: the running steps are finishing.
+    Pausing,
+    /// The thread is paused.
+    Paused,
+    /// A full disk paused the thread, and the disk is still full.
+    PausedDisk,
+    /// A resume was asked for and the desktop's list does not show it yet.
+    Resuming,
+}
+
+/// The pause action a thread row offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum PauseActionView {
+    /// Pause the thread's tree.
+    Pause,
+    /// Resume it.
+    Resume,
+    /// Resume it although the disk is still full.
+    ResumeAnyway,
 }
 
 /// The colour family of a stage badge.
@@ -149,6 +169,8 @@ pub struct ThreadRow {
     pub workflow_progress: Option<String>,
     /// The "Approved for merge - ..." line of a task in the merge queue.
     pub merge_status: Option<String>,
+    /// The disk space line of a task that takes a lot of space, for example "38 GB on disk".
+    pub disk_size: Option<String>,
     /// The queue mark of a task in the merge queue.
     pub queue_mark: Option<QueueMarkView>,
     /// Whether needs you.
@@ -157,6 +179,8 @@ pub struct ThreadRow {
     pub can_archive: bool,
     /// Whether Archive asks first, because the thread is not done.
     pub archive_asks: bool,
+    /// The pause action the row offers now, when it offers one.
+    pub pause_action: Option<PauseActionView>,
 }
 
 /// A project and its threads.
@@ -564,8 +588,10 @@ pub struct NewProjectView {
 pub struct NewThreadView {
     /// Whether a start is possible now.
     pub available: bool,
-    /// The projects with what each offers.
+    /// The projects with what each offers, in the order the sheet lists them.
     pub projects: Vec<NewThreadProjectView>,
+    /// How many of the first projects form the Recent group; 0 shows one plain list.
+    pub recent: u32,
     /// Whether a start waits for the desktop's answer.
     pub pending: bool,
     /// Why the last start failed.
@@ -661,7 +687,24 @@ pub struct ComposerFillView {
     pub text: String,
 }
 
-/// A message that waits for a connection, at the end of its thread.
+/// A message the desktop did not take, at the end of its thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct FailedMessageView {
+    /// The id the shell retries or edits it with.
+    pub id: String,
+    /// The text.
+    pub text: String,
+    /// The names of its attachments.
+    pub attachments: Vec<String>,
+    /// Why it failed.
+    pub reason: String,
+    /// Whether Retry is offered.
+    pub can_retry: bool,
+    /// Whether Edit is offered.
+    pub can_edit: bool,
+}
+
+/// A message on its way or waiting for a connection, at the end of its thread.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct WaitingMessageView {
     /// The id the shell cancels it with.
@@ -831,7 +874,10 @@ pub struct ThreadView {
     pub workflow: Option<WorkflowBoardView>,
     /// The open thread's queued messages, in queue order.
     pub queue: Vec<QueuedItemView>,
-    /// The messages of this thread that wait for a connection, oldest first.
+    /// The messages of this thread the desktop did not take, oldest first. They show before
+    /// `waiting`.
+    pub failed: Vec<FailedMessageView>,
+    /// The messages of this thread on their way or waiting for a connection, oldest first.
     pub waiting: Vec<WaitingMessageView>,
     /// Whether the thread has a Decisions control: a task lead or a workflow thread, on a desktop that has decisions.
     pub can_decide: bool,

@@ -8,17 +8,17 @@ Which models and billing types the pickers offer, how a model is named on each s
 
 ### Requirement: The pickers offer Anthropic and OpenAI models by maker and billing type
 
-The system SHALL offer Anthropic and OpenAI models in the groups `Anthropic - Plan`, `Anthropic - API key`, `OpenAI - Plan` and `OpenAI - API key`, in this order, before other providers. A group SHALL show only when its credential works. Each plan group SHALL have one line per model. `Anthropic - Plan` SHALL use `anthropic`, else `claude-bridge`; a thread's current model SHALL keep its own source. `OpenAI - Plan` SHALL use only `openai-codex`, never a sign-in on `openai`.
+Before other providers, the pickers SHALL offer in this order: `Anthropic - Plan`, `Anthropic - Extra usage`, `Anthropic - API key`, `OpenAI - Plan`, `OpenAI - Extra usage` and `OpenAI - API key`. A group SHALL show only when its credential works, one line per model. `Anthropic - Plan` SHALL use `anthropic`, else `claude-bridge`; a thread's current model SHALL keep its own source. `Anthropic - Extra usage` SHALL use only `anthropic`. OpenAI plan and extra usage SHALL use only `openai-codex`.
 
 #### Scenario: The offered groups and their sources follow the credentials
 
 - **WHEN** the model choices are built for runtimes where `anthropic`, `claude-bridge`, `openai` and `openai-codex` each have two enabled models, `claude-bridge` has the same model ids as `anthropic`, and `openai-codex` has the same model ids as `openai`
-- **THEN** with a plan and an API key ready on `anthropic`, the bridge ready, a plan on `openai-codex` and an API key on `openai`, the groups are `Anthropic - Plan`, `Anthropic - API key`, `OpenAI - Plan`, `OpenAI - API key`, each has two lines, and no line uses `claude-bridge`
-- **AND** with no credential on `anthropic` and the bridge ready, `Anthropic - Plan` has two lines on `claude-bridge` and there is no `Anthropic - API key`
+- **THEN** with a plan and an API key ready on `anthropic`, the bridge ready, a plan on `openai-codex` and an API key on `openai`, the groups are `Anthropic - Plan`, `Anthropic - Extra usage`, `Anthropic - API key`, `OpenAI - Plan`, `OpenAI - Extra usage`, `OpenAI - API key`, each has two lines, and no line uses `claude-bridge`
+- **AND** with no credential on `anthropic` and the bridge ready, `Anthropic - Plan` has two lines on `claude-bridge` and there is no `Anthropic - Extra usage` and no `Anthropic - API key`
 - **AND** with no credential on `anthropic` and the bridge not ready, there is no Anthropic group
 - **AND** with an OAuth sign-in on `openai` and no other OpenAI credential, there is no OpenAI group; with an API key on `openai` added, `OpenAI - API key` is the only OpenAI group
-- **AND** with a plan on `anthropic`, the bridge ready and a current model on `claude-bridge`, `Anthropic - Plan` still has two lines, the current model's line uses `claude-bridge` and the other line uses `anthropic`
-- **AND** with a plan on `anthropic` and models enabled only under `claude-bridge`, `Anthropic - Plan` has those models on `anthropic`
+- **AND** with a plan on `anthropic`, the bridge ready and a current model on `claude-bridge`, `Anthropic - Plan` still has two lines, the current model's line uses `claude-bridge` and the other line uses `anthropic`, and both lines of `Anthropic - Extra usage` use `anthropic`
+- **AND** with a plan on `anthropic` and models enabled only under `claude-bridge`, `Anthropic - Plan` and `Anthropic - Extra usage` have those models on `anthropic`
 
 ### Requirement: One pick sets the thread's model and billing type
 
@@ -34,6 +34,12 @@ A pick in the model picker SHALL set the model and the billing type together, fo
 - **WHEN** in the same setup the user starts a thread without a pick and sends, then picks the same model under `Anthropic - API key` in the thread and sends, then quits and starts the app again and sends in that thread
 - **THEN** the first request carries the plan token and no `x-api-key`, and the model button reads `Default`
 - **AND** the second and the third request carry `x-api-key` with the saved key and no plan token, and the model button reads `Anthropic - Haiku 4.5 (latest) - API key` before and after the restart
+
+#### Scenario: A thread on Extra usage stays on it after a restart
+
+- **WHEN** the desktop app runs with an `anthropic` plan sign-in and a local fake Anthropic server that answers with HTTP 200 and extra usage headers, the user picks a model under `Anthropic - Extra usage` on the New thread screen, starts a thread, then quits and starts the app again and sends in that thread
+- **THEN** both requests carry the plan token and no `x-api-key`, and both runs end without an error
+- **AND** the thread's model button reads `Anthropic - Haiku 4.5 (latest) - Extra usage` before and after the restart
 
 ### Requirement: A thread whose credential is gone keeps its choice and says so
 
@@ -123,7 +129,7 @@ When the user chooses Default in a running thread, the system SHALL remove that 
 
 - **WHEN** the default is worked out with the default settings `anthropic/claude-haiku-4-5` and `low`, and a plan and an API key ready on `anthropic`, for: a lead; a lead that runs an epic workflow; a worker with the brief `Role: reviewer | Effort: medium | Task: x`; a worker with the brief `Role: implementer | Task: x`; a helper; a thread in a Freeform worktree; a thread in the primary checkout; and a thread in a task worktree with the lifecycle switched off
 - **THEN** the lead gets `claude-bridge/claude-opus-5-6` and `medium`, and the workflow lead gets the same model and `high`
-- **AND** the reviewer gets `openai-codex/gpt-6.2-sol`, then `claude-bridge/claude-opus-5-6`, and `medium`; and the implementer gets `claude-bridge/claude-sonnet-5-6` and `medium`
+- **AND** the reviewer gets `openai-codex/gpt-6.2-sol`, then `claude-bridge/claude-opus-5-6`, and `medium`; and the implementer gets `claude-bridge/claude-sonnet-5-6` and `low`
 - **AND** each of the other four gets `anthropic/claude-haiku-4-5` with billing `plan`, and `low`
 - **WHEN** main's conversation owner, with a fake driver that refuses `openai-codex/gpt-6.2-sol`, sets the reviewer with a recorded model pick to its default model
 - **THEN** the driver is asked for `openai-codex/gpt-6.2-sol` and then set to `claude-bridge/claude-opus-5-6`, and the thread has no model pick

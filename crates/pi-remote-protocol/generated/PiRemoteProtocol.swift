@@ -994,6 +994,26 @@ public struct TaskThread: Codable {
 	}
 }
 
+/// The pause of a thread. Left out for a thread that no pause holds.
+public enum ThreadPause: String, Codable {
+	/// The running steps are finishing.
+	case pausing
+	/// The tree is paused.
+	case paused
+	/// A full disk paused the tree, and the disk is still full.
+	case pausedDisk = "paused_disk"
+}
+
+/// The pause action a thread offers.
+public enum PauseAction: String, Codable {
+	/// The `pause` thread action.
+	case pause
+	/// The `resume` thread action.
+	case resume
+	/// The `resume` thread action, although the disk is still full.
+	case resumeAnyway = "resume_anyway"
+}
+
 /// One row of the thread list.
 public struct ThreadSummary: Codable {
 	/// The thread id.
@@ -1033,8 +1053,15 @@ public struct ThreadSummary: Codable {
 	public let workflow_progress: String?
 	/// The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14.
 	public let merge_status: String?
+	/// The disk space of the thread's task, as the desktop shows it, for example "38 GB". Set only
+	/// for a task that takes a lot of space. Optional in every protocol version.
+	public let disk_size: String?
+	/// The thread's pause. Left out when there is none.
+	public let pause: ThreadPause?
+	/// The pause action the desktop's thread menu offers. Left out when there is none.
+	public let pause_action: PauseAction?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?, workflow_progress: String?, merge_status: String?) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?, workflow_progress: String?, merge_status: String?, disk_size: String?, pause: ThreadPause?, pause_action: PauseAction?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -1053,6 +1080,9 @@ public struct ThreadSummary: Codable {
 		self.workflow_threads = workflow_threads
 		self.workflow_progress = workflow_progress
 		self.merge_status = merge_status
+		self.disk_size = disk_size
+		self.pause = pause
+		self.pause_action = pause_action
 	}
 }
 
@@ -2745,6 +2775,10 @@ public enum ThreadAction: Codable {
 	case dismiss(ThreadActionDismissInner)
 	/// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
 	case archive
+	/// Pause the thread's tree, like the desktop's Pause. Needs protocol version 19.
+	case pause
+	/// Resume the thread's tree, like the desktop's Resume. Needs protocol version 19.
+	case resume
 	/// Act on an MCP server the thread's run waits for. Needs protocol version 17.
 	case mcp(ThreadActionMcpInner)
 	/// Change the thread's model. Needs protocol version 7.
@@ -2770,6 +2804,8 @@ public enum ThreadAction: Codable {
 			answer,
 			dismiss,
 			archive,
+			pause,
+			resume,
 			mcp,
 			setModel = "set_model",
 			setThinkingLevel = "set_thinking_level",
@@ -2818,6 +2854,12 @@ public enum ThreadAction: Codable {
 				}
 			case .archive:
 				self = .archive
+				return
+			case .pause:
+				self = .pause
+				return
+			case .resume:
+				self = .resume
 				return
 			case .mcp:
 				if let content = try? container.decode(ThreadActionMcpInner.self, forKey: .content) {
@@ -2884,6 +2926,10 @@ public enum ThreadAction: Codable {
 			try container.encode(content, forKey: .content)
 		case .archive:
 			try container.encode(CodingKeys.archive, forKey: .type)
+		case .pause:
+			try container.encode(CodingKeys.pause, forKey: .type)
+		case .resume:
+			try container.encode(CodingKeys.resume, forKey: .type)
 		case .mcp(let content):
 			try container.encode(CodingKeys.mcp, forKey: .type)
 			try container.encode(content, forKey: .content)
