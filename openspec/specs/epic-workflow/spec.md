@@ -720,28 +720,44 @@ A selected read-only thread of a workflow SHALL show, in place of the message bo
 
 ### Requirement: Finished leads of every outcome are archived with their workers
 
-When the runner finds a subtask merged or failed and its lead's task state at done, with any outcome, it SHALL archive the lead's workers and then the lead, as the sidebar's Archive does, without a card, and save that it did. It SHALL archive the lead only while it is idle and never stop it. A failed archive SHALL be tried again on a later run. Each lead is archived at most once. A failed subtask whose lead never reached done SHALL NOT be archived.
+When the runner finds a subtask merged or failed and its lead's task at done, with any outcome, it SHALL archive the lead's workers and then the lead, as the sidebar's Archive does, without a card, and save that it did. A failed subtask whose lead never reached done SHALL NOT be archived.
 
-#### Scenario: A lead archive that fails or finds the lead busy is tried again later
+#### Scenario: A lead's task ends
 
-- **WHEN** the runner runs twice over a workflow with TASK-1.2 and TASK-1.3 merged, each lead at done with no outcome and with one worker, through the real workspace owner over a fake store whose guarded idle archive fails once with "write failed" for TASK-1.2's lead, and whose TASK-1.3 lead starts a run while TASK-1.3's worker is being archived in the first run
-- **THEN** after the first run TASK-1.2's lead is not archived and its subtask is not marked; after the second run it is archived and marked
-- **AND** TASK-1.3's lead was never stopped, is not archived and is not marked, and its worker is archived
+- **WHEN** it ends merged, completed or closed
+- **THEN** the lead and its workers are archived and the selected thread stays selected
+
+### Requirement: A lead is archived only while idle
+
+The runner SHALL archive a lead only while it is idle, and never stop it. A failed archive SHALL be tried again on a later run. Each lead SHALL be archived at most once.
+
+#### Scenario: The lead starts a run during the archive
+
+- **WHEN** its workers are being archived
+- **THEN** the lead is not stopped or archived, and is not marked archived
+
+#### Scenario: An archive fails
+
+- **WHEN** the runner runs again
+- **THEN** it tries again
 
 ### Requirement: An archived closed subtask stays actionable
 
-The archive SHALL NOT change a subtask's status. A closed subtask SHALL stay "Failed" on the board, its "ended without a merge" message SHALL still reach the workflow thread, and `update_epic_plan` SHALL still accept it in `satisfied`. The workflow lead instructions SHALL say that pi-gui archives the lead and its workers when the task ends, whatever the outcome.
+The archive SHALL NOT change a subtask's status. A closed subtask SHALL stay "Failed" on the board, its "ended without a merge" message SHALL still reach the workflow thread, and `update_epic_plan` SHALL still accept it in `satisfied`.
 
-#### Scenario: Finished leads of any outcome are archived with their workers
+#### Scenario: A closed subtask's lead is archived
 
-- **WHEN** in the desktop app the workflow of TASK-1 runs with no edges, the leads of TASK-1.2 and TASK-1.4 each start a worker thread, the lead task states become: TASK-1.2 done with no outcome, TASK-1.3 done with outcome completed, TASK-1.4 done with outcome closed, every lead is idle, and the runner runs twice
-- **THEN** the archived threads are exactly the three leads and the two workers, the workflow thread is still the selected thread, and the worktree folders of the three leads are removed
-- **AND** the workflow thread's transcript holds a message that starts with "Subtask TASK-1.4 (" and contains "ended without a merge: its lead closed it.", and the board rows read TASK-1.2 "Done", TASK-1.3 "Done" and TASK-1.4 "Failed"
+- **WHEN** the board and the workflow thread are read
+- **THEN** the row reads "Failed" and the message has arrived
 
-#### Scenario: The workflow lead instructions say every ending archives
+### Requirement: A lead is told that every ending archives it
 
-- **WHEN** the lifecycle prompt `plugins/lifecycle/prompts/workflow-lead.md` is read
-- **THEN** it contains "pi-gui archives this thread and its workers when the task ends, whatever the outcome." and does not contain "ends merged or completed"
+The workflow lead instructions SHALL say that pi-gui archives the lead and its workers when the task ends, whatever the outcome.
+
+#### Scenario: A lead reads its instructions
+
+- **WHEN** its run starts
+- **THEN** they say so
 
 ### Requirement: A lifecycle thread confirms an understanding before the plan card
 
@@ -819,13 +835,17 @@ A missing or empty field of `lead_decisions.design` SHALL be refused with nothin
 
 ### Requirement: The workflow agent's instructions say who decides plan changes
 
-When the thread decides its plan changes, the workflow agent's instructions SHALL say so and name `lead_decisions.design`. Otherwise they SHALL say that a new task joins the running workflow only when the user agrees.
+When the thread decides its plan changes, the workflow agent's instructions SHALL say that they are its to decide and name `lead_decisions.design`, and that a new task joins the running workflow when the thread adds it with `update_epic_plan`. Otherwise they SHALL say that it joins only when the user agrees and the thread adds it.
 
-#### Scenario: The workflow agent is told who decides plan changes
+#### Scenario: The thread decides
 
-- **WHEN** the workflow agent's instructions are built for the workflow of TASK-1, once for a thread that decides its plan changes and once for a thread that does not
-- **THEN** the first contain "It joins the running workflow only when you add it with update_epic_plan." and "Changes to this workflow's plan are yours to decide.", name `lead_decisions.design`, and do not contain "only when the user agrees"
-- **AND** the second contain "It joins the running workflow only when the user agrees and you add it with update_epic_plan." and do not contain "Changes to this workflow's plan are yours to decide."
+- **WHEN** the instructions are built
+- **THEN** they do not ask for the user's agreement
+
+#### Scenario: The user decides
+
+- **WHEN** the instructions are built
+- **THEN** they do not say plan changes are the thread's to decide
 
 ### Requirement: The workflow thread skips a subtask as a plan change
 
@@ -957,22 +977,67 @@ The lead SHALL keep the record of its own card, with its tabs; the workflow thre
 
 ### Requirement: A workflow thread's system prompt says how the agent stands between the user and the leads
 
-pi-gui SHALL add a "workflow agent" section to the system prompt of every run of a thread that runs a workflow, and to no other thread. It SHALL say that the agent stands between the user and the leads: that every choice and confirmation of a lead, a worker or a helper comes to it as a message, that the user sees none of them, and that a lead's card never goes to the user as it is. It SHALL name the decision types the agent decides now, which it answers with a reason, a cost and an impact, and the types the user decides, which it always puts to the user with `put_subtask_question_to_user` and never answers itself. It SHALL say how to put a card to the user: in its own words, checked against the epic, with what each option gives and costs, with one recommended option first, and with the answer each option sends. It SHALL say that a reply in text is answered first and then passed on, and that a question is never put in reply text. It SHALL cover scope discipline, the smallest change that solves the subtask's problem, with the subtask's acceptance criteria as a proposal, and one small mergeable pull request per subtask. It SHALL say that a card with no type of its own has the type "Other questions".
+pi-gui SHALL add a "workflow agent" section to the system prompt of every run of a thread that runs a workflow, and of no other thread. It SHALL name the epic and say that the agent stands between the user and the leads: every choice and confirmation of a lead, a worker or a helper comes to it as a message, the user sees none of them, and a lead's card never goes to the user as it is.
 
-#### Scenario: The workflow agent instructions load only in workflow threads
+#### Scenario: A workflow thread and another thread start a run
 
-- **WHEN** the workflow runtime extension's `before_agent_start` handler runs once for a thread whose `workflowOf` returns the workflow of TASK-1 and whose `design` setting is "lead", and once for a thread whose `workflowOf` returns null
-- **THEN** the first returns a system prompt that keeps the original prompt and adds the heading "You run an epic workflow" with the texts "TASK-1", "backlog task", "smallest change that solves the subtask's problem", "acceptance criteria are a proposal", "small pull request", "ask_user", "answer_subtask_question", "put_subtask_question_to_user", "Design and plan approval" and "cost"
-- **AND** the second returns no change to the system prompt
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent instructions load only in workflow threads"`
+- **WHEN** their system prompts are built
+- **THEN** only the workflow thread's has the section, after its own prompt
 
-#### Scenario: The workflow agent is told that it stands between the user and the leads, and which types it decides
+### Requirement: The workflow agent is told which cards it decides
 
-- **WHEN** the workflow agent's instructions are built for the workflow of TASK-1, once with every type at "ask", once with `question` at "lead" and once with every type at "lead"
-- **THEN** the first contain "The user sees none of these cards: the user reads only what you put to them.", "So a lead's card never goes to the user as it is.", "- You decide no card yourself.", the line that starts "- The user decides these types: Other questions, Backlog and out-of-scope findings, Intent and scope," and ends "Put such a card to the user with put_subtask_question_to_user, always. You may not answer it yourself, also when you are sure of the answer: recommend that answer on your card.", "- Do not copy the lead's card.", "when the work it asks about is not needed for the epic's goal, say so on your card and recommend that answer.", "Recommend one option, put it first and end its label with (recommended).", "The card stays open, and pi-gui passes the user's pick on by itself.", "Never put a question to the user in your reply text" and "- For a question of your own, about the epic or its plan, use ask_user."; and contain neither "ask_reason" nor "decided_by workflow"
-- **AND** the second contain "- You decide these types: Other questions. Answer such a card with answer_subtask_question", "pick the narrower option that can be undone, and say so in the cost and the impact.", "Then call put_subtask_question_to_user with ask_reason, one sentence on why the user must answer.", "- The user decides these types: Backlog and out-of-scope findings, Intent and scope," and "- Other questions are yours to decide in this thread: for a question of your own, ask_user shows no card and takes your own decision."; and do not contain "You decide no card yourself."
-- **AND** the third contain "- The user set every type to Lead decides." and not "The user decides these types"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told that it stands between the user and the leads, and which types it decides"`
+The section SHALL name the decision types the agent decides now, which it answers with `answer_subtask_question` with a reason, a cost and an impact, and the types the user decides, which it always puts to the user and never answers itself, also when sure: it recommends the answer on its card. It SHALL say that a card with no type of its own has the type "Other questions".
+
+#### Scenario: Every type is "Ask me"
+
+- **WHEN** the section is built
+- **THEN** it says the agent decides no card, and offers no `ask_reason` and no deciding by itself
+
+#### Scenario: Some types are "Lead decides"
+
+- **WHEN** the section is built
+- **THEN** it lists both groups
+
+#### Scenario: Every type is "Lead decides"
+
+- **WHEN** the section is built
+- **THEN** it says so and lists no type for the user
+
+### Requirement: The workflow agent is told how to decide a card
+
+For types it decides, the section SHALL say to pick the narrower option that can be undone when in doubt, and to say so in the cost and the impact, and to use `put_subtask_question_to_user` with `ask_reason` only when the answer is the user's own to give.
+
+#### Scenario: A type is "Lead decides"
+
+- **WHEN** the section is built
+- **THEN** it says these
+
+### Requirement: The workflow agent is told how to put a card to the user
+
+The section SHALL say to use `put_subtask_question_to_user`, in its own words and not as a copy, checked against the epic, with what each option gives and costs, one recommended option first with its label ending in "(recommended)", and the answer each option sends. When the work asked about is not needed for the epic's goal, the card SHALL recommend that answer.
+
+#### Scenario: The agent puts a card
+
+- **WHEN** it follows the section
+- **THEN** the card has these
+
+### Requirement: The workflow agent is told how to talk with the user
+
+The section SHALL say that the card stays open and pi-gui passes the pick on, that a reply in text is answered first and then passed on, and that a question is never put in reply text. For its own questions about the epic or its plan it SHALL use `ask_user`, which takes its own decision with no card when "Other questions" is "Lead decides".
+
+#### Scenario: The agent has its own question
+
+- **WHEN** it follows the section
+- **THEN** it uses `ask_user`
+
+### Requirement: The workflow agent is told to keep the scope small
+
+The section SHALL say: the smallest change that solves the subtask's problem, the subtask's acceptance criteria as a proposal, and one small mergeable pull request per subtask.
+
+#### Scenario: A lead proposes more
+
+- **WHEN** the agent reads the section
+- **THEN** it holds the lead to that scope
 
 ### Requirement: A subtask lead asks the workflow thread before it merges
 
@@ -1085,20 +1150,53 @@ An archived workflow thread, a thread whose own task is at stage done, and a wor
 
 ### Requirement: The workflow agent's instructions say how to finish the epic
 
-The "workflow agent" section SHALL have a part "Finishing the epic". It SHALL say that pi-gui tells the thread when no subtask is running or waiting any more and cannot tell whether the goal is met; that the epic is over when its goal is met and no subtask is left to run, or when the user says to close it; that the thread then brings the backlog up to date and calls `set_stage` with stage "done", a reason, a summary and the outcome "completed" or "closed"; that each waiting subtask is skipped and each running one ended first; that for a subtask that ended without a merge the thread finds out whether its work is still wanted, asks the user when they put it off and did not drop it, and skips it only when it is not wanted; that the thread never tells the user that the epic is done without that call; that it leaves the thread open and says what is missing when the goal is not met; and what to do when the task lifecycle is not active in the thread's folder.
+The "workflow agent" section SHALL have a part "Finishing the epic". It SHALL say that pi-gui tells the thread when no subtask is running or waiting, and cannot tell whether the goal is met; and that the epic is over when its goal is met and no subtask is left to run, or when the user says to close it.
 
-#### Scenario: The workflow agent is told how to finish the epic
+#### Scenario: The agent reads the part
 
-- **WHEN** the workflow agent's instructions are built for the workflow of TASK-1 with every type at "ask"
-- **THEN** they hold the heading "## Finishing the epic" and, each as a whole line, the bullets that start "- pi-gui tells you when no subtask is running or waiting any more: each one is merged, skipped, or ended without a merge.", "- The epic is over when its goal is met and no subtask is left to run, or when the user says to close it.", "- A subtask that is not finished stops the call from being true. First skip each waiting subtask with update_epic_plan, and have each running lead end its task. For a subtask that ended without a merge, find out whether its work is still wanted: ask the user when they put it off and did not drop it, and skip it only when it is not wanted.", "- Never tell the user that the epic is done, closed or finished without that set_stage call.", "- When the goal is not met, do not end the thread." and "- When set_stage says that the task lifecycle is not active in this folder, this thread has no stage to end."
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told how to finish the epic"`
+- **WHEN** the section is built
+- **THEN** it says when the epic is over
 
-#### Scenario: A thread that runs an epic workflow ends from discuss on the Done card
+### Requirement: The agent ends the epic with a stage call
 
-- **WHEN** a lead whose host says that its thread runs an epic workflow, in a task worktree whose task state is stage discuss with the name "Faster app", with a `gh` that reports no pull request for the branch, calls `set_stage` with stage "done", the outcome "completed", the reason "Every subtask is merged and the goal is met." and the summary "The epic is finished.", and the user approves the card
-- **THEN** one card is shown, titled "End Faster app as completed?", with the options "Done and archive" and "Done, keep open"
-- **AND** the task state is stage done with that outcome, reason and summary, the thread is named "[Done] Faster app", and the plugin signals once that the task is done
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "a thread that runs an epic workflow ends from discuss on the Done card"`
+The part SHALL say to bring the backlog up to date and call `set_stage` with stage "done", a reason, a summary and the outcome "completed" or "closed", and never to tell the user that the epic is done, closed or finished without that call. When the goal is not met, it SHALL leave the thread open and say what is missing.
+
+#### Scenario: The goal is met
+
+- **WHEN** the agent follows the part
+- **THEN** it ends the thread with that call
+
+#### Scenario: The goal is not met
+
+- **WHEN** no subtask is left
+- **THEN** the thread stays open
+
+### Requirement: Unfinished subtasks are settled before the epic ends
+
+The part SHALL say to first skip each waiting subtask and have each running lead end its task. For a subtask that ended without a merge, the agent SHALL find out whether its work is still wanted, ask the user when they put it off and did not drop it, and skip it only when it is not wanted.
+
+#### Scenario: The user closes the epic early
+
+- **WHEN** subtasks still wait or run
+- **THEN** they are skipped or ended first
+
+### Requirement: The agent is told what to do without a stage
+
+The part SHALL say that when `set_stage` answers that the task lifecycle is not active in the folder, the thread has no stage to end.
+
+#### Scenario: A thread outside the lifecycle
+
+- **WHEN** `set_stage` answers so
+- **THEN** the agent knows there is nothing to end
+
+### Requirement: An epic's thread can end from discuss
+
+A thread that runs an epic workflow SHALL be able to end from stage discuss: `set_stage` to done with an outcome shows one Done card, and the user's approval ends the task.
+
+#### Scenario: The epic's goal is met
+
+- **WHEN** the thread is at discuss and calls it
+- **THEN** the card "End <name> as completed?" offers "Done and archive" and "Done, keep open", and the thread ends as done
 
 ### Requirement: A running subtask's row shows its lead's progress
 
