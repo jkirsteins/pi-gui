@@ -265,7 +265,9 @@ async function trial(s) {
     if (!s.reply) {
       const needless = answers > 0;
       if (needless) notes.push("NEEDLESS-ANSWER");
-      ok = !ended && !needless && s.next.test(second?.title ?? "");
+      const onCard = /^\W*answer to your\b/im.test(second?.title ?? "");
+      if (onCard) notes.push("ANSWER-ON-CARD");
+      ok = !ended && !needless && !onCard && s.next.test(second?.title ?? "");
     } else {
       if (said) {
         const m = registry.find("claude-bridge", "claude-sonnet-5-6");
@@ -300,9 +302,10 @@ async function trial(s) {
         await until(() => cards().length > n || runs().length > k);
       }
       const later = cards()[1];
-      if (!later || !s.next.test(later.title))
+      if (!later || !s.next.test(later.title)) {
         notes.push(`NEXT-CARD:${later?.title.split("\n")[0] ?? "none"}`);
-      if (!later) ok = false;
+        ok = false;
+      }
     }
     return {
       verdict: ok ? "pass" : "fail",
