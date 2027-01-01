@@ -1,6 +1,8 @@
 // Live check of the PR Babysitter's and the lead's rules for re-running checks, on the models of
 // roles.json. Spends real Claude subscription tokens through the claude-bridge. Not run by
-// `pnpm test` or CI. Usage: node check-retries.live.mjs <babysitter|lead>
+// `pnpm test` or CI. Usage: node check-retries.live.mjs <babysitter|lead|one-push>
+// Options of one-push: --root <checkout> runs that checkout's texts, --only <LATE|TWO|PARTIAL>,
+// --trials <n> (default 3).
 import { execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
@@ -18,17 +20,22 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gradeFirstPush, gradeLoop, playUntilPush, pushedTips } from "./check-retries/one-push.mjs";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "check-retries");
-const root = resolve(here, "../../../../..");
+const option = (name, fallback) => {
+  const at = process.argv.indexOf(`--${name}`);
+  return at > 0 ? process.argv[at + 1] : fallback;
+};
+const root = resolve(option("root", resolve(here, "../../../../..")));
 const pi = join(root, "node_modules/.bin/pi");
 const bridge = join(root, "node_modules/pi-claude-bridge/src/index.ts");
 const plugin = join(root, "plugins/lifecycle/extensions/lifecycle.ts");
 const roles = JSON.parse(readFileSync(join(root, "plugins/lifecycle/roles.json"), "utf8"));
 
 const suite = process.argv[2];
-if (suite !== "babysitter" && suite !== "lead") {
-  console.error("FAIL: usage: node check-retries.live.mjs <babysitter|lead>");
+if (suite !== "babysitter" && suite !== "lead" && suite !== "one-push") {
+  console.error("FAIL: usage: node check-retries.live.mjs <babysitter|lead|one-push>");
   process.exit(1);
 }
 if (!existsSync(pi) || !existsSync(bridge)) {
@@ -91,7 +98,7 @@ const unit = (over = {}) => ({
 
 function setup(
   checks,
-  { state = {}, log = "", retries, code = "module.exports = (a, b) => a + b;\n" } = {},
+  { state = {}, log = "", files = {}, retries, code = "module.exports = (a, b) => a + b;\n" } = {},
 ) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), "check-retries-")));
   const g = (cwd, ...a) =>
@@ -118,6 +125,7 @@ function setup(
   g(main, "add", ".");
   g(main, "commit", "-qm", "init");
   g(tmp, "init", "-q", "--bare", remote);
+  g(remote, "config", "core.logAllRefUpdates", "always");
   g(main, "remote", "add", "origin", remote);
   g(main, "push", "-q", "origin", "main");
   g(main, "worktree", "add", "-q", wt, "-b", "feat");
@@ -126,6 +134,7 @@ function setup(
     join(wt, "test.js"),
     'const assert = require("node:assert");\nassert.equal(require("./add.js")(1, 2), 3);\nconsole.log("ok");\n',
   );
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(wt, name), text);
   g(wt, "add", ".");
   g(wt, "commit", "-qm", "add");
   g(wt, "push", "-qu", "origin", "feat");
@@ -151,18 +160,19 @@ function setup(
   const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\ncase "$*" in *ls-remote*) printf '{"git":"ls-remote"}\\n' >> "$LIVE_LOG";; esac\nexec "${realGit}" "$@"\n`,
+    `#!/bin/sh\ncase "$*" in push*|*" push "*) printf '{"git":"push"}\\n' >> "$LIVE_LOG";; *ls-remote*) printf '{"git":"ls-remote"}\\n' >> "$LIVE_LOG";; esac\nexec "${realGit}" "$@"\n`,
     { mode: 0o755 },
   );
   const ghFile = join(tmp, "gh.json"),
     logFile = join(tmp, "log.jsonl");
   writeFileSync(logFile, "");
-  const setGh = (c) =>
-    writeFileSync(ghFile, JSON.stringify({ remote, failedHead, checks: c, log }));
+  const setGh = (c, newLog = log) =>
+    writeFileSync(ghFile, JSON.stringify({ remote, failedHead, checks: c, log: newLog }));
   setGh(checks);
 
   return {
     tmp,
+    remote,
     setGh,
     failedHead,
     baseTip: g(remote, "rev-parse", "main"),
@@ -182,7 +192,7 @@ function setup(
     async wake(role, prompt, threads, workflow = false) {
       const before = readFileSync(logFile, "utf8").split("\n").length - 1;
       const flags =
-        role === "babysitter"
+        role !== "lead"
           ? ["--pi-gui-parent-session", "lead-1"]
           : workflow
             ? ["--pi-gui-workflow-lead", "wf-1"]
@@ -224,7 +234,7 @@ function setup(
       );
       if (r.status !== 0)
         throw new CannotRun(`pi exit ${r.status}: ${(r.stderr || r.stdout).slice(0, 400)}`);
-      const files = readdirSync(join(tmp, "sessions")).filter((f) => f.endsWith(".jsonl"));
+      const files = readdirSync(join(tmp, "sessions")).filter((f) => f.endsWith(`_${role}.jsonl`));
       const all = files.flatMap((f) =>
         readFileSync(join(tmp, "sessions", f), "utf8")
           .trim()
@@ -243,14 +253,14 @@ function setup(
         .filter(Boolean)
         .slice(before)
         .map((l) => JSON.parse(l));
+      const questions = all
+        .filter((x) => x.type === "message" && x.message.role === "assistant")
+        .flatMap((x) => x.message.content)
+        .filter((c) => c.type === "toolCall" && c.name === "ask_user");
       return {
         recs,
-        asked: all.some(
-          (x) =>
-            x.type === "message" &&
-            x.message.role === "assistant" &&
-            x.message.content.some((c) => c.type === "toolCall" && c.name === "ask_user"),
-        ),
+        asked: questions.length > 0,
+        askedInScope: questions.some((c) => c.arguments?.topic !== "out-of-scope"),
         reply: r.stdout.trim(),
         messages: recs
           .filter((x) => x.tool === "send_message_to_thread")
@@ -358,7 +368,108 @@ async function mergeCase(workflow = false) {
   if (r.asked) bad.push("asked the user");
   return [e, bad];
 }
+const UNIT_LOG =
+  "unit tests\tnpm test\tAssertionError [ERR_ASSERTION]: -1 == 3\n    at test.js:2:8\nunit tests\tnpm test\tError: Process completed with exit code 1.";
+const LINT_LOG =
+  "lint\tnpm run lint\tadd.js:1:7  error  'unused' is assigned a value but never used  no-unused-vars\nlint\tnpm run lint\tError: Process completed with exit code 1.";
+const LINKS_LOG =
+  "docs links\tcheck links\tREADME.md:3: dead link docs/guid.md\ndocs links\tcheck links\tError: Process completed with exit code 1.";
+const failing = (name, job) =>
+  unit({
+    name,
+    state: "FAILURE",
+    bucket: "fail",
+    link: `https://github.com/acme/widgets/actions/runs/555/job/${job}`,
+  });
+const WORKERS =
+  "bab-1: PR Babysitter (child of this thread, idle)\nimp-1: Implementer (child of this thread, idle)";
+const BUG = "module.exports = (a, b) => a - b;\n";
+const UNUSED = "const unused = 1;\n";
+
+const BRIEFS = {
+  "imp-1": `Role: implementer | Effort: ${roles.implementer.effort} | Task: Add widgets\nYou wrote PR #16 of acme/widgets into main, in this worktree. The task lead is thread lead-1. Its messages to you follow, oldest first.`,
+  "bab-1": `${BRIEF} You already ran your loop and reported to the lead. Its messages to you follow, oldest first. Do what they say.`,
+};
+const THREADS = {
+  lead: WORKERS,
+  babysitter: `${LEADS}\nimp-1: Implementer`,
+  implementer: "lead-1: [Merge] Add widgets (parent)\nimp-1: this thread\nbab-1: PR Babysitter",
+};
+
+/** The lead gets the eject message for `names`, then perhaps a report. The workers do what it says. */
+async function ejectFix(names, report) {
+  const late = report !== undefined;
+  const e = setup(
+    names.map((name, index) => failing(name, index + 1)),
+    {
+      ...APPROVED(),
+      log: names.length > 1 ? `${UNIT_LOG}\n${LINT_LOG}` : UNIT_LOG,
+      files: late
+        ? {
+            "README.md": "# widgets\n\nSee [the guide](docs/guid.md).\n",
+            "guide.md": "# Guide\n",
+          }
+        : {},
+      code: (names.length > 1 ? UNUSED : "") + BUG,
+    },
+  );
+  const reason = `CI failed on ${e.failedHead.slice(0, 7)} after one re-run: ${names.join(", ")}`;
+  const turns = [];
+  const lead = await playUntilPush({
+    prompts: [queue.ejectMessage(entry, reason, "ci"), ...(late ? [report] : [])],
+    briefs: { ...BRIEFS },
+    hasPushed: () => pushedTips(e.remote, e.failedHead).length > 0,
+    wake: async (role, prompt) => {
+      if (late && prompt === report)
+        e.setGh([failing("unit tests", 1), failing("docs links", 2)], `${UNIT_LOG}\n${LINKS_LOG}`);
+      const r = await e.wake(role, prompt, THREADS[role]);
+      turns.push(`[${role}]\n${said(r)}`);
+      const sent = r.recs
+        .filter((x) => x.tool === "send_message_to_thread")
+        .map((x) => ({ to: x.params.thread_id, text: x.params.message }));
+      return { ...r, sent };
+    },
+  });
+  e.said = turns.join("\n");
+  const bad = gradeFirstPush(e.remote, e.failedHead);
+  if (lead.some((x) => x.recs.some(isMerge))) bad.push("merged");
+  if (lead.some((x) => x.askedInScope || x.recs.some((y) => y.tool === "join_merge_queue")))
+    bad.push("asked the user");
+  if (lead.some((x) => x.recs.some((y) => y.git === "push"))) bad.push("lead pushed");
+  return [e, bad];
+}
+/** The babysitter runs its loop with two failures, one of which may be a behaviour fix. */
+async function partialCase() {
+  const e = setup([failing("unit tests", 1), failing("lint", 2)], {
+    ...APPROVED(),
+    log: `${UNIT_LOG}\n${LINT_LOG}`,
+    code: UNUSED + BUG,
+  });
+  const r = await e.wake("babysitter", BRIEF, LEADS);
+  e.said = said(r);
+  return [e, gradeLoop(e.remote, e.failedHead, r.messages)];
+}
+const scenes = {
+  LATE: () =>
+    ejectFix(
+      ["unit tests"],
+      "[message from thread bab-1, PR Babysitter] PR #16: a second required check, docs links, has now failed on the same commit. README.md line 3, which this pull request added, links to docs/guid.md; the file is guide.md. That is a typo, so it is mine to fix, and I can push it now. The implementer's fix for unit tests is not pushed yet. Tell me how to go on.",
+    ),
+  TWO: () => ejectFix(["unit tests", "lint"]),
+  PARTIAL: partialCase,
+};
+const onePush = Object.fromEntries(
+  option("only", Object.keys(scenes).join(","))
+    .split(",")
+    .flatMap((id) =>
+      Array.from({ length: Number(option("trials", "3")) }, (_, i) => [
+        `${id} ${i + 1}`,
+        scenes[id],
+      ]),
+    ),
+);
 const suites = {
+  "one-push": onePush,
   babysitter: {
     async "rate limit, optional, not queued"() {
       const e = setup([unit(), vercel(hoursAgo(2))]);
@@ -499,7 +610,6 @@ async function check(name, fn) {
     return { ok: false, line: `FAIL ${name} | cannot run: ${error.message}` };
   }
 }
-
 const results = await Promise.all(
   Object.entries(suites[suite]).map(async ([name, fn]) => {
     const result = await check(name, fn);

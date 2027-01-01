@@ -1569,3 +1569,246 @@ test("a head whose re-run never replaces the failed job is ejected with its name
   expect(t.messages("A").at(-1)).toContain("60 minutes");
   expect(t.messages("A").at(-1)).toContain("lint");
 });
+
+const widgetsQueued = (name: string, pr: number, t: ReturnType<typeof setUp>) =>
+  t.join(name, WIDGETS, "jk", pr);
+
+/** Puts a new commit on a task's pull request. */
+function push(
+  t: ReturnType<typeof setUp>,
+  pr: number,
+  head: string,
+  checks: unknown[] = [running],
+) {
+  Object.assign(t.gh.pr(WIDGETS, pr), { head, checks });
+}
+
+/**
+ * A (PR #21) is ejected for failed checks on "a1", which holds the base tip "b1".
+ * No later commit holds the tip until the test says so.
+ */
+async function ejectedForChecks(options: Parameters<typeof setUp>[0] = {}) {
+  const t = setUp(options);
+  await t.owner.initialize();
+  t.gh.holdsAll = false;
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  t.gh.hold("a1", "b1");
+  push(t, 21, "a1", [passed]);
+  await widgetsQueued("A", 21, t);
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true, step: "checks" });
+  t.gh.pr(WIDGETS, 21).checks = [failedStatus("unit tests")];
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("fixing");
+  expect(t.messages("A")).toHaveLength(1);
+  return t;
+}
+
+/** A is ejected because it did not take in the base within 30 minutes. */
+async function ejectedForUpdate() {
+  const t = setUp();
+  await t.owner.initialize();
+  t.gh.holdsAll = false;
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  push(t, 21, "a1", [passed]);
+  t.gh.pr(WIDGETS, 21).mergeable = "CONFLICTING";
+  await widgetsQueued("A", 21, t);
+  await t.owner.tick();
+  t.advance(30 * MIN);
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("fixing");
+  return t;
+}
+
+test("a fix takes the free head before its own checks end", async () => {
+  const t = await ejectedForChecks();
+  push(t, 21, "a2");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true, step: "updating" });
+  expect(t.messages("A")).toHaveLength(2);
+  expect(t.messages("A")[1]).toContain("merge origin/jk into the branch");
+});
+
+test("a fix that holds the latest base keeps its running checks", async () => {
+  const t = await ejectedForChecks();
+  t.gh.hold("a2", "b1");
+  push(t, 21, "a2");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true, step: "checks" });
+  expect(t.saved.at(-1)!.entries[0]).toMatchObject({ testedHead: "a2" });
+  expect(t.messages("A")).toHaveLength(1);
+  expect(t.gh.reruns()).toEqual([]);
+});
+
+test("a current head stays when a fix is pushed", async () => {
+  const t = await ejectedForChecks();
+  t.gh.hold("h22", "b1");
+  push(t, 22, "h22", [passed]);
+  await widgetsQueued("B", 22, t);
+  await t.owner.tick();
+  expect(t.entry("B")).toMatchObject({ head: true, step: "checks" });
+  push(t, 21, "a2");
+  await t.owner.tick();
+  expect(t.entry("B")).toMatchObject({ head: true });
+  expect(t.entry("A")).toMatchObject({ head: false, step: "fixing" });
+});
+
+test("a ready task goes before a fix", async () => {
+  const t = await ejectedForChecks();
+  await widgetsQueued("B", 22, t);
+  push(t, 21, "a2");
+  await t.owner.tick();
+  expect(t.entry("B")).toMatchObject({ head: true });
+  expect(t.entry("A")).toMatchObject({ step: "fixing" });
+});
+
+test("a fix goes before a waiting task that is not ready", async () => {
+  const t = await ejectedForChecks();
+  push(t, 22, "h22");
+  push(t, 23, "h23", [failedStatus("unit tests")]);
+  await widgetsQueued("B", 22, t);
+  await widgetsQueued("C", 23, t);
+  push(t, 21, "a2");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true });
+  expect(t.entry("B")).toMatchObject({ head: false, step: "waiting" });
+  expect(t.entry("C")).toMatchObject({ head: false, step: "waiting" });
+});
+
+test("the first of several fixed tasks takes the head", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  t.gh.holdsAll = false;
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  t.gh.hold("a1", "b1");
+  t.gh.hold("c1", "b1");
+  push(t, 21, "a1");
+  push(t, 22, "c1");
+  await widgetsQueued("A", 21, t);
+  await widgetsQueued("B", 22, t);
+  await t.owner.tick();
+  // B is ejected before A, so the order below is the join order and not the eject order.
+  t.gh.pr(WIDGETS, 22).checks = [failedStatus("lint")];
+  await t.owner.tick();
+  expect(t.entry("B")?.step).toBe("fixing");
+  t.gh.pr(WIDGETS, 21).checks = [failedStatus("unit tests")];
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("fixing");
+  push(t, 22, "c2");
+  push(t, 21, "a2");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true });
+  expect(t.entry("B")).toMatchObject({ head: false, step: "fixing" });
+});
+
+test("an ejected task without a new commit does not take the head", async () => {
+  const t = await ejectedForChecks();
+  push(t, 21, "a1");
+  await t.owner.tick();
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "fixing", head: false });
+  expect(t.messages("A")).toHaveLength(1);
+});
+
+test("a new commit with a failed required check does not take the head", async () => {
+  const t = await ejectedForChecks();
+  push(t, 21, "a2", [failedStatus("lint")]);
+  await t.owner.tick();
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "fixing", head: false });
+  expect(t.messages("A")).toHaveLength(1);
+});
+
+test("an update that still conflicts does not take the head", async () => {
+  const t = await ejectedForUpdate();
+  const sent = t.messages("A").length;
+  push(t, 21, "a2");
+  await t.owner.tick();
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "fixing", head: false });
+  expect(t.messages("A")).toHaveLength(sent);
+
+  t.gh.pr(WIDGETS, 21).mergeable = "MERGEABLE";
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true });
+});
+
+test("a fix that fails at the head needs another commit", async () => {
+  const t = await ejectedForChecks();
+  t.gh.hold("a2", "b1");
+  push(t, 21, "a2");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true, step: "checks" });
+  t.gh.pr(WIDGETS, 21).checks = [failedStatus("unit tests")];
+  for (let pass = 0; pass < 4; pass++) await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "fixing", head: false });
+  expect(t.ejects).toHaveLength(2);
+
+  push(t, 21, "a3");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true });
+});
+
+test("a fix does not take the head of a paused lane", async () => {
+  const t = await ejectedForChecks();
+  for (const head of ["a2", "a3"]) {
+    t.gh.hold(head, "b1");
+    push(t, 21, head);
+    await t.owner.tick();
+    expect(t.entry("A")).toMatchObject({ head: true });
+    t.gh.pr(WIDGETS, 21).checks = [failedStatus("unit tests")];
+    await t.owner.tick();
+  }
+  expect(t.lane("acme/widgets into jk")?.activity).toBe("paused");
+  t.gh.hold("a4", "b1");
+  push(t, 21, "a4");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "fixing", head: false });
+
+  await t.owner.resume("acme/widgets:jk");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true, step: "checks" });
+});
+
+test("a restart between the eject and the fix keeps the rule", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "merge-queue-fixed-"));
+  const file = join(dir, "merge-queue.json");
+  const store = {
+    load: () => readMergeQueueFile(file),
+    save: (data: MergeQueueFile) => writeMergeQueueFile(file, data),
+  };
+  await ejectedForChecks(store);
+
+  const t = setUp(store);
+  t.approve("/wt/A", 21);
+  await t.owner.initialize();
+  t.gh.holdsAll = false;
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  push(t, 21, "a1");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "fixing", head: false });
+
+  push(t, 21, "a2");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true });
+});
+
+const COMES_BACK =
+  "Do not ask the user to approve again: when the pull request is ready again, pi-gui puts it back at the end of the queue by itself. When no other task is ready, it goes back to the head as soon as a new commit is pushed. So have one worker push the complete fix for every failed check in one push: a partial fix goes to the head, fails there and holds up the queue.";
+
+test("the message after failed checks asks for one complete push", async () => {
+  const t = await ejectedForChecks();
+  expect(t.messages("A")[0]!.endsWith(COMES_BACK)).toBe(true);
+});
+
+test("the message after a failed update asks for a commit without conflicts", async () => {
+  const t = await ejectedForUpdate();
+  expect(
+    t
+      .messages("A")
+      .at(-1)!
+      .endsWith(
+        "Do not ask the user to approve again: when the branch no longer conflicts with jk and its checks pass, pi-gui puts it back at the end of the queue by itself. When no other task is ready, it goes back to the head as soon as a commit without conflicts is pushed.",
+      ),
+  ).toBe(true);
+});
