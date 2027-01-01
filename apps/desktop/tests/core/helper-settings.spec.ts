@@ -17,6 +17,8 @@ import {
 } from "../helpers/stop-work-rig";
 
 const HELPER = "HELPER TASK";
+const LAST_LINE = "Report the failing step and its log.";
+const PROMPT = [HELPER, "Find why the release runner times out.", LAST_LINE].join("\n");
 
 /** Rewrites the rig's model files: a second thinking model, and `low` as the default effort. */
 async function seedThinkingModels(agentDir: string) {
@@ -73,7 +75,7 @@ test("a confirmed helper runs its first request on the chosen settings", async (
       return spawn
         ? {
             tool: "create_child_thread",
-            args: { prompt: HELPER, model: "scripted-test/other", effort: "high" },
+            args: { prompt: PROMPT, model: "scripted-test/other", effort: "high" },
           }
         : { text: "Lead ok" };
     },
@@ -88,6 +90,7 @@ test("a confirmed helper runs its first request on the chosen settings", async (
     await expect(card).toContainText("Start a helper on scripted-test/other at effort high?", {
       timeout: 60_000,
     });
+    await expect(window.getByTestId("transcript")).toContainText(LAST_LINE);
     expect(await children()).toEqual([]);
     await window.screenshot({ path: test.info().outputPath("confirm-card.png") });
     await answerCard(window, "Confirm", undefined, card);
