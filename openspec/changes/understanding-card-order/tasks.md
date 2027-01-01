@@ -9,7 +9,7 @@
 
 ## 3. Finish
 
-- [ ] 3.1 Run `node plugins/lifecycle/bin/test.mjs plugins/lifecycle/test/prompts.test.ts` and `pnpm check`. Commit and push.
+- [x] 3.1 Run `node plugins/lifecycle/bin/test.mjs plugins/lifecycle/test/prompts.test.ts` and `pnpm check`. Commit and push. `pnpm check` passed in CI on 5e1b0e6e9. The local run stopped on a 60 s spawnSync timeout in `scripts/test-entrypoints.test.mjs` on an overloaded Mac.
 
 ## Scenario checks
 
