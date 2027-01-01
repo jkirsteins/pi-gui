@@ -2,91 +2,170 @@
 
 ## Purpose
 
-TBD - created by archiving change base-branch-sync-chip. Update Purpose after archive.
+Shows how far a project's base branch is ahead of or behind its upstream, and keeps the fetches that ask for it short and quiet. The **base branch** is `base` from `openspec/lifecycle.json`, or else the branch checked out in the project's primary checkout. The **chip** is the topbar marker that shows this state.
 
 ## Requirements
 
-### Requirement: The main process reads the base branch's ahead and behind counts
+### Requirement: The app counts the base branch against its upstream
 
-The app SHALL compare the project's base branch with that branch's own upstream, also when the base is not the checked-out branch. The base branch SHALL be `base` from `openspec/lifecycle.json`, or else the branch checked out in the project's primary checkout. The read SHALL count the local branch `refs/heads/<base>` against its upstream ref, so a tag with the same name changes nothing. The read without a fetch SHALL run only local git commands.
+The app SHALL count how many commits the local base branch is ahead of and behind that branch's own upstream, also when the base is not checked out. A tag with the same name SHALL change nothing. Reading SHALL NOT change the checkout.
 
-#### Scenario: Counts for a pinned base that is not checked out
+#### Scenario: A pinned base is not checked out
 
-- **WHEN** a project is checked out on `main`, `openspec/lifecycle.json` pins the base to `jk`, and local `jk` tracks `origin/jk`; the read without a fetch runs four times: with `jk` equal to `origin/jk`; after another clone pushes a commit to origin's `jk` and the project fetches it; after the project moves `jk` to `origin/jk` and adds two commits on top; and after another clone pushes one more commit to origin's `jk` and the project fetches it
-- **THEN** every result has `base` "jk" and `upstream` "origin/jk", and ahead/behind are 0/0 (in sync), then 0/1 (behind), then 2/0 (ahead), then 2/1 (diverged); after every read the project is still on `main`
-- **AND WHEN** another clone pushes one more commit to origin's `jk` and the read without a fetch runs again
-- **THEN** the result is still 2/1 and the project's `refs/remotes/origin/jk` is unchanged
-- **AND WHEN** the read without a fetch runs on a second project that has no `openspec/lifecycle.json`, is checked out on `jk` tracking `origin/jk`, has one local commit on `jk`, and has a tag named `jk` on `origin/jk`
-- **THEN** the result has `base` "jk", `upstream` "origin/jk" and ahead/behind 1/0
+- **WHEN** the project is on another branch and the base differs from its upstream
+- **THEN** the counts are those of the base branch, and the checked-out branch stays
 
-#### Scenario: No status where there is nothing to compare
+#### Scenario: A tag has the base branch's name
 
-- **WHEN** the read runs on a folder that is not a git repository; on a repository whose base branch `jk` has no upstream; and on a repository whose primary checkout is a detached HEAD and has no `openspec/lifecycle.json`
-- **THEN** each read returns `null`
+- **WHEN** a tag is named like the base branch
+- **THEN** the counts are those of the branch
+
+### Requirement: A project with nothing to compare has no status
+
+A folder that is not a git repository, a base branch without an upstream and a detached HEAD without a pinned base SHALL give no status.
+
+#### Scenario: Nothing to compare
+
+- **WHEN** one of these holds
+- **THEN** there is no status
+
+### Requirement: A read without a fetch stays local
+
+A read without a fetch SHALL run only local git commands.
+
+#### Scenario: The upstream moved on the server
+
+- **WHEN** another clone pushes and no fetch runs
+- **THEN** the counts and the remote-tracking branch stay as they were
+
+### Requirement: The fetch updates only the base branch
+
+A read with a fetch SHALL first fetch the base branch from origin into its remote-tracking branch, with no tags, no submodule fetch and no other configured refspec.
+
+#### Scenario: Origin has new commits, tags and refspecs
+
+- **WHEN** the fetch runs
+- **THEN** only the remote-tracking base branch moves: no tag is added, and no submodule or other branch changes
 
 ### Requirement: The fetch is bounded and never prompts
 
-A read with a fetch SHALL first fetch `+refs/heads/<base>:refs/remotes/origin/<base>` from origin with no tags, no configured refmap, no submodule fetch, no prompt or askpass program, and a timeout (30 s by default). A fetch for a project that already has one running SHALL join it, not start a second. The status SHALL carry the time of the last successful fetch. A failed fetch SHALL return git's message, or "git fetch timed out after <N> s", in `fetchError`, with the local counts.
+The fetch SHALL NOT show a prompt or run an askpass program, and SHALL stop after a timeout, 30 seconds by default.
 
-#### Scenario: A fetch updates the counts and the fetch time
+#### Scenario: The remote hangs
 
-- **WHEN** a pinned-base project is equal to `origin/jk`, has a branch `fixture-backup` at `origin/jk`, and has a second fetch refspec `+refs/heads/jk:refs/heads/fixture-backup` for origin; another clone pushes a commit and a tag `test-release` on it to origin; and the read runs with a fetch
-- **THEN** the result has ahead 0, behind 1, no `fetchError`, and a `fetchedAt` between the times taken just before and just after the call; `refs/remotes/origin/jk` equals origin's `jk`; `fixture-backup` has not moved; and the project has no tag `test-release`
-- **AND WHEN** a second project is a recursive clone of a superproject whose `jk` has an initialized submodule `child`, another clone pushes a new submodule commit and a superproject commit on `jk` that moves `child` to it, and the read runs with a fetch on the second project
-- **THEN** the result has ahead 0 and behind 1, and `refs/remotes/origin/jk` inside `child` has not moved
+- **WHEN** the fetch does not end in time
+- **THEN** it fails with "git fetch timed out after <N> s"
 
-#### Scenario: A hung or unauthorised fetch fails with a message and never prompts
+#### Scenario: The remote asks for a password
 
-- **WHEN** after one successful fetch, the project's origin URL is changed to an ssh remote whose `core.sshCommand` never ends, and the read runs with a fetch and a 1000 ms timeout; then the origin URL is changed to a local HTTP server that answers 401 with a Basic challenge, `credential.helper` is set to empty, `core.askPass` is set to a script that records each run, and the read runs with a fetch and the default timeout
-- **THEN** the first read returns with `fetchError` "git fetch timed out after 1 s"; the second read returns with a `fetchError` that contains "terminal prompts disabled", and the askpass script never ran; both results keep the local counts and the `fetchedAt` of the first successful fetch
+- **WHEN** the remote needs credentials
+- **THEN** the fetch fails without a prompt
+
+### Requirement: A fetch result says when it worked and why it failed
+
+The status SHALL carry the time of the last successful fetch. A failed fetch SHALL give git's message, or the timeout message, together with the local counts.
+
+#### Scenario: A fetch fails after a successful one
+
+- **WHEN** a fetch fails
+- **THEN** the status keeps the local counts and the earlier fetch time, and gives the error
+
+### Requirement: A project has one fetch at a time
+
+A fetch for a project that already has one running SHALL join it, not start a second.
+
+#### Scenario: Two reads ask for a fetch
+
+- **WHEN** a second read asks while the first fetch runs
+- **THEN** one git fetch runs
 
 ### Requirement: The epic-workflow base fetch is bounded
 
-Before it starts a subtask lead, the epic workflow SHALL fetch the base branch with the shared bounded fetch that the chip uses. A fetch that does not finish within the timeout SHALL fail the subtask with "git fetch timed out after <N> s" and SHALL NOT start a lead.
+Before it starts a subtask lead, the epic workflow SHALL fetch the base branch with the same bounded fetch as the chip. A fetch that does not finish in time SHALL fail the subtask with "git fetch timed out after <N> s", and SHALL NOT start a lead.
 
-#### Scenario: A hung remote fails the subtask instead of hanging
+#### Scenario: A hung remote
 
-- **WHEN** a project pins the base to `jk`, its origin URL is an ssh remote whose `core.sshCommand` never ends, and a workflow owner created with a fetch timeout of 1000 ms runs one tick for a workflow with one waiting subtask
-- **THEN** the tick ends, the subtask's status is "failed" with the error "git fetch timed out after 1 s", and `startLead` was not called
+- **WHEN** the remote hangs when a subtask is due
+- **THEN** the subtask is failed with that error and has no lead
 
 ### Requirement: Each state has one plain sentence
 
-The app SHALL describe each state in one sentence. The same sentence SHALL be the chip's accessible label and the popover's main text, so no state is shown by colour or icon alone. A count of 1 SHALL read "1 commit", any other count "<N> commits".
+Each state SHALL have one sentence: "Up to date with <upstream>.", "<base> has <n> not pushed to <upstream>.", "<upstream> has <n> not in your local <base>.", or "<base> and <upstream> have diverged. <base> has <a> not pushed, and <upstream> has <b> not in your local <base>." The counts read "1 commit" or "<N> commits".
 
-#### Scenario: The sentence for each state
+#### Scenario: A state is described
 
-- **WHEN** the sentence is built for base "jk" and upstream "origin/jk" with ahead/behind 0/0, 1/0, 0/3 and 2/1
-- **THEN** the sentences are, in order: "Up to date with origin/jk."; "jk has 1 commit not pushed to origin/jk."; "origin/jk has 3 commits not in your local jk."; "jk and origin/jk have diverged. jk has 2 commits not pushed, and origin/jk has 1 commit not in your local jk."
+- **WHEN** the base is in sync, ahead, behind or diverged
+- **THEN** the sentence for that state is used
+
+### Requirement: No state is shown by colour or icon alone
+
+The state sentence SHALL be the chip's accessible label and the popover's main text.
+
+#### Scenario: A screen reader reads the chip
+
+- **WHEN** the chip is shown
+- **THEN** its accessible name is the state sentence
 
 ### Requirement: An experimental switch shows the topbar chip
 
-Settings > Experimental features SHALL show a switch "Show base branch sync status", off by default. While it is off, there SHALL be no sync chip and no `git rev-list --left-right` or `git fetch` for it. While it is on and the selected project has a status, the topbar SHALL show the chip next to `project / branch`, with a check mark when in sync. Searching Settings for "sync" SHALL find the Experimental features page.
+Settings > Experimental features SHALL show a switch "Show base branch sync status", off by default. Searching Settings for "sync" SHALL find that page.
 
-#### Scenario: With the switch off there is no chip and no sync git command
+#### Scenario: The user searches for it
 
-- **WHEN** on a fresh profile, with a logging `git` shim first on `PATH`, a pinned-base project equal to `origin/jk` is added and selected, the New thread screen shows it, and the user then opens Settings, types "sync" into "Search settings", opens Experimental features, turns on "Show base branch sync status" and closes Settings
-- **THEN** before Settings opens, the topbar has no element with test id `base-sync-chip` and the git log has no line that contains `--left-right` and no line that starts with `fetch`; the search lists the "Experimental features" button; the switch is unchecked before the click and checked after it; after Settings closes, the chip is visible with the accessible name "Up to date with origin/jk.", the chip contains the element `base-sync-check` and no element `base-sync-ahead` or `base-sync-behind`, and the git log has a line that contains `--left-right`
+- **WHEN** the user types "sync" into the Settings search
+- **THEN** Experimental features is listed with the switch
 
-### Requirement: The popover fetches and explains the state
+### Requirement: With the switch off there is no chip and no sync git command
 
-When not in sync, the chip SHALL show an up arrow with the ahead count and a down arrow with the behind count, each only when above 0. Clicking the chip SHALL open a popover named "Base branch sync". Only opening it and its Refresh button SHALL fetch, and never while a fetch runs. The popover SHALL fit in the window. The popover SHALL show the state sentence and the last fetch time. A failed fetch SHALL show "Fetch failed: <git's message>" in the popover, and the chip SHALL keep the last counts.
+While the switch is off, there SHALL be no chip and no `git rev-list --left-right` or `git fetch` for it.
 
-#### Scenario: Opening the popover fetches and shows the diverged state
+#### Scenario: A fresh profile
 
-- **WHEN** the switch is on; a pinned-base project has two local commits on `jk`; another clone has pushed one commit to origin's `jk` that the project has not fetched; the project is selected; and the user clicks the chip
-- **THEN** before the click the chip's accessible name is "jk has 2 commits not pushed to origin/jk.", the chip's `base-sync-ahead` text is "2", the chip has no `base-sync-behind` and no `base-sync-check` element, and `refs/remotes/origin/jk` in the project is still the old commit; after the click the chip's `base-sync-ahead` text is "2" and its `base-sync-behind` text is "1", the dialog "Base branch sync" is visible, `refs/remotes/origin/jk` equals origin's `jk`, the chip's accessible name and the `base-sync-sentence` text are both "jk and origin/jk have diverged. jk has 2 commits not pushed, and origin/jk has 1 commit not in your local jk.", and the `base-sync-fetched` text starts with "Last fetched at "
+- **WHEN** a project is selected and the switch was never turned on
+- **THEN** no chip shows and neither command runs
 
-#### Scenario: A failed refresh shows git's message and keeps the counts
+### Requirement: The topbar shows the chip
 
-- **WHEN** the switch is on, a pinned-base project has one local commit on `jk`, the user opens the popover and waits for its fetch, then the project's origin URL is changed to a path that does not exist, and the user clicks "Refresh"
-- **THEN** after the click the `base-sync-error` text starts with "Fetch failed: " and contains "does not appear to be a git repository"; the chip's accessible name is still "jk has 1 commit not pushed to origin/jk."; and the `base-sync-fetched` text is the same "Last fetched at ..." text it showed before the click
+While the switch is on and the selected project has a status, the topbar SHALL show the chip next to `project / branch`. It SHALL show a check mark when in sync. Else it SHALL show an up arrow with the ahead count and a down arrow with the behind count, each only when above 0.
 
-#### Scenario: Reopening the popover during a fetch starts no second fetch
+#### Scenario: In sync
 
-- **WHEN** the switch is on, a `git` shim on `PATH` logs each `git fetch` and holds it until the test releases it, and the user opens the popover, presses Escape and opens it again while the fetch is held; then presses Escape, turns the switch off and on again in Settings, and opens the popover of the new chip while the fetch is still held
-- **THEN** while the fetch is held, after each open the log has exactly one fetch, the `base-sync-fetched` text is "Fetching..." and "Refresh" is disabled; after the test releases it, the `base-sync-fetched` text starts with "Last fetched at ", "Refresh" is enabled, and the log still has exactly one fetch
+- **WHEN** the switch is on and the base is in sync
+- **THEN** the chip shows a check mark and no arrows
 
-#### Scenario: The popover fits a narrow window
+#### Scenario: Not in sync
 
-- **WHEN** the switch is on, the base is diverged, a thread with a title of more than 80 characters is open, the window is 560 px wide with the sidebar drawer closed, and the user opens the popover and waits for its fetch
-- **THEN** the popover's left edge is at or right of the main area's left edge, and its right edge is at or left of both the main area's right edge and the window's width
+- **WHEN** the base is ahead, behind or both
+- **THEN** the chip shows only the arrows with a count above 0
+
+### Requirement: The popover explains the state
+
+Clicking the chip SHALL open a popover named "Base branch sync" that shows the state sentence and the last fetch time. The popover SHALL fit in the window.
+
+#### Scenario: The user opens it
+
+- **WHEN** the user clicks the chip
+- **THEN** the popover shows the sentence and "Last fetched at ..."
+
+#### Scenario: The window is narrow
+
+- **WHEN** the window is narrow and the thread title is long
+- **THEN** the popover stays inside the main area and the window
+
+### Requirement: Only opening the popover and Refresh fetch
+
+Only opening the popover and its "Refresh" button SHALL fetch, and never while a fetch runs. While a fetch runs, the popover SHALL show "Fetching..." and "Refresh" SHALL be disabled.
+
+#### Scenario: The popover is opened again during a fetch
+
+- **WHEN** the user closes and reopens it, or turns the switch off and on and opens it, while a fetch runs
+- **THEN** no second fetch starts
+
+### Requirement: A failed fetch shows git's message
+
+A failed fetch SHALL show "Fetch failed: <git's message>" in the popover, and the chip SHALL keep the last counts.
+
+#### Scenario: A refresh fails
+
+- **WHEN** "Refresh" fails
+- **THEN** the popover shows the failure and the earlier fetch time, and the chip is unchanged
