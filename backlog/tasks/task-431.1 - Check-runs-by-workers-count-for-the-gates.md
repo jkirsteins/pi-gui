@@ -4,7 +4,7 @@ title: Check runs by workers count for the gates
 status: To Do
 assignee: []
 created_date: '2026-12-17T07:55:02Z'
-updated_date: '2026-12-30T06:17:56Z'
+updated_date: '2027-01-01T10:06:21Z'
 labels:
   - lifecycle
   - gates
@@ -47,4 +47,6 @@ Parent TASK-431 holds the full measurements and causes.
 2026-12-17: first attempt stopped by the user to rethink (PR #183 closed, branch kept; change record-worker-check-runs not merged). What was built: a worker tool run_check that accepts only scenario check commands or suites named in openspec/lifecycle.json, shares one function with the gates, reuses a recorded pass on the same code, and runs with CHECK_TIMEOUT_MS. Why it stopped: the ledger decides 'same code' by git-diffing tree ids outside openspec/, which made recency between equivalent trees (pass on A, failure on openspec-only commit B) hard to specify; review needed two rewrites of the failing-run scenario, and the user found the result overcomplicated. Idea considered but not chosen: key ledger entries by a fingerprint of files outside openspec/, newest result per command and fingerprint wins. The user also said check commands should not live in specs (TASK-305.16).
 
 2026-12-30 status check against origin/jk: still needed. recordRun is still called only from runChecks in src/gates.ts, so a gate re-runs checks a worker just passed on the same commit. Worker runs still have no time limit. The first attempt (change record-worker-check-runs, PR #183) was closed on 2026-12-17; the user chose to stop and rethink, because the tree-diff 'same code' logic got too convoluted. A restart should take the simplest form: one fingerprint of the files outside openspec/, newest result wins. Since PR #185 (TASK-305.16) the check commands live in each change's tasks.md under '## Scenario checks'.
+
+2027-01-01: replaced. Its scenario-check part is delivered by TASK-431.6 (PR #336, merged): the implementer's final pass goes through check_gate, so the gate skips what passed. Its whole-repo suite part is covered by TASK-431.2 (PR #334, merged: suites run once per code version) and TASK-431.4 (skip suites CI runs). TASK-431.3 now depends on TASK-431.6. Its lead thread is stuck in the workflow; archive this task once that thread ends.
 <!-- SECTION:NOTES:END -->
