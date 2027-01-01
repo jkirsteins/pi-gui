@@ -979,3 +979,13 @@ The agents' instructions SHALL treat one-off work as a task in `tasks.md`, never
 - **AND** the designer is told how to mark a change without specs and to give the reason
 - **AND** the implementer is told to do such tasks and report their results
 - **AND** the lead is told to tell the user about a change without specs and its reason, and the reviewer is told that such tasks are part of done
+
+### Requirement: The implementer makes its final pass with check_gate
+
+The implementer's instructions SHALL tell it to make its final pass over the scenario checks in the build stage with `check_gate` into `pr`, not by hand, once every scenario passes and is pushed.
+
+#### Scenario: The final pass goes through check_gate
+
+- **WHEN** `plugins/lifecycle/prompts/implementer.md` is read
+- **THEN** the line right after the one that starts with "- After each scenario passes:" says to make the final pass over the scenario checks in the build stage with `check_gate` and `stage: "pr"`, not by hand, when every scenario passes and is pushed, also when `tasks.md` asks for a final run of every check
+- **AND** the same line says that the gate into `pr` then skips every check that passed on the same code, and to fix, commit, push and call `check_gate` again when something fails
