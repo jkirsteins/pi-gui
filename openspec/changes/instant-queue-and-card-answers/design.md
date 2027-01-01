@@ -148,6 +148,7 @@ Build and merge order: TASK-473.6, this change, TASK-473.24. Read on 2027-01-01 
 **Where the merge of TASK-473.6 needs care**, when the merge queue asks for it:
 
 - `sendComposerSubmit`: its edit guard and our put-back touch the same lines. Keep both. An edit keeps its earlier draft until the queue took or refused it, and only the edit that was open at the send ends.
+- The put-back of a shell command: TASK-473.6 lets the next message go out while the command runs. A command that fails after its start gives back its text and no files, because the next message can have them by then. No file is lost: a shell command never takes files out of the message box. Our put-back must keep this rule.
 - `showSteer`: we remove it. A conflict there must not bring the early transcript row back, or a steered message shows twice.
 - `app.rs`: `pending` of the composer. Sends follow its rule. Card answers and queue actions do not count.
 - `waiting.rs`: a card answer goes before the waiting messages of its thread, also before a message with files.
