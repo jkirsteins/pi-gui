@@ -61,6 +61,7 @@ Otherwise say what the text tells the reader. First list each fact and instructi
 ### Step 5: check
 
 - Go through the list from step 1 with the old text open. Write next to each rule where it is in the new text. A rule without a place is lost. Compare its limits too: a rule that became wider or narrower is changed.
+- Read each scenario alone. The WHEN is enough to make the THEN true, also when several cases hold at once: several cards, a second reason to wait, no free place.
 - Read the new requirements of the file together. No two of them contradict each other.
 - Each rule is in the new text, or it is in `## Proposed rule drops` and the user said yes.
 - The smallest text that keeps every rule wins. There is no word target.
@@ -68,7 +69,9 @@ Otherwise say what the text tells the reader. First list each fact and instructi
 
 ### Why the review found losses
 
-The first review found 63 problems, and 60 of them were right. The method caused most of them. Step 1 did not ask for a written list, so step 5 had nothing to check against, and rules that only a scenario stated were lost. Step 2 said to describe a message, but not to keep each instruction in it, so tool names, parameters and checks were lost. No step compared the limits of a rule, so some rules became wider. No step covered scenarios about instructions, and the left-over search did not look for "as before". Steps 1, 2, 4 and 5 now say this.
+The first review found 63 problems. 62 of them were right, and the user closed one with no change. The method caused most of them. Step 1 did not ask for a written list, so step 5 had nothing to check against, and rules that only a scenario stated were lost. Step 2 said to describe a message, but not to keep each instruction in it, so tool names, parameters and checks were lost. No step compared the limits of a rule, so some rules became wider. No step covered scenarios about instructions, and the left-over search did not look for "as before". Steps 1, 2, 4 and 5 now say this.
+
+The second review found 14 problems. Most of them were a WHEN that was too short for its THEN, or a rule that did not hold when several cases were true at once. Step 5 now has a check for this.
 
 ### When something is wrong
 
@@ -108,7 +111,7 @@ After:
 ````markdown
 ### Requirement: A subtask starts when its dependencies are settled
 
-pi-gui SHALL start a lead for a subtask only when the subtask has no lead, every subtask it waits on is merged or skipped, and the workflow thread is not archived. A dependency that was already done in the backlog SHALL count as merged.
+pi-gui SHALL start a lead for a subtask only when the subtask has no lead, every subtask it waits on is merged or skipped, and the workflow thread is not archived. A dependency that was already done in the backlog when it entered the plan SHALL count as merged.
 
 #### Scenario: Every dependency is settled
 
@@ -136,26 +139,31 @@ At most the plan's concurrency of subtasks SHALL run at once. Free places SHALL 
 
 ### Requirement: A subtask's result comes from its lead's task
 
-A started subtask SHALL be merged when its lead's task is done, with or without a merged pull request, and failed when that task was closed. Until then it SHALL be running. A subtask whose lead cannot start SHALL be failed.
+A started subtask with no saved result SHALL be merged when its lead's task is done, with or without a merged pull request, and failed when that task was closed. Until then it SHALL be running. A subtask whose lead cannot start SHALL be failed.
 
 #### Scenario: The lead's task is completed without a merge
 
-- **WHEN** a lead's task ends with the outcome completed
-- **THEN** its subtask is merged, and the subtasks that wait on it can start
+- **WHEN** the lead's task of a running subtask ends with the outcome completed
+- **THEN** the subtask is merged
 
 #### Scenario: The lead's task is closed
 
-- **WHEN** a lead's task ends with the outcome closed
-- **THEN** its subtask is failed
+- **WHEN** the lead's task of a running subtask ends with the outcome closed
+- **THEN** the subtask is failed
 
 ### Requirement: A saved subtask result is final, except a failed one
 
-pi-gui SHALL save each result. A saved merged or skipped result SHALL never change. A saved failed result SHALL become merged when the lead's task is later done and not closed.
+pi-gui SHALL save each result. A saved merged or skipped result SHALL never change. The lead's task SHALL change a saved failed result only to merged, when that task is later done and not closed.
 
 #### Scenario: A failed subtask's lead finishes after all
 
 - **WHEN** a subtask is saved as failed and its lead's task then ends without being closed
 - **THEN** the subtask is merged
+
+#### Scenario: A failed subtask's lead is open again
+
+- **WHEN** a subtask is saved as failed and its lead's task is then open again or its state is gone
+- **THEN** the subtask stays failed
 
 #### Scenario: The lead's task changes after the merge
 
@@ -173,7 +181,7 @@ What happened to each part:
 | Dependency merged, or skipped | One scenario. |
 | Dependency done in the backlog before the run | Kept as a rule in the body. |
 | Four startable subtasks, concurrency 3, one running | Kept as the case "more can start than there are free places". The numbers are test data. |
-| 13 lead states with 13 results "in order" | Merged into four scenarios and the sentence "Until then it SHALL be running". |
+| 13 lead states with 13 results "in order" | Merged into five scenarios and the sentence "Until then it SHALL be running". |
 | `TASK-1.2` to `TASK-1.5` and "already on the base" | Removed. Test data. |
 | The message text in the last scenario | Kept where it belongs: "The workflow thread is told when a subtask ends without a merge". |
 

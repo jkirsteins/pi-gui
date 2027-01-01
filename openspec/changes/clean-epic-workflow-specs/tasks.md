@@ -1376,3 +1376,380 @@ Refuted, no change:
   - `grep -cFx "#### Scenario: A failed subtask wakes the workflow thread once" openspec/specs/epic-workflow/spec.md`
 - [ ] R13.3 `git diff --name-only $(git merge-base origin/jk HEAD)` shows only the 16 specs and this change folder.
 - [ ] R13.4 Push, and update the numbers of words, requirements and scenarios in the pull request text.
+
+## Review fix round 2
+
+All 14 findings (G1 to G14) are accepted. This is the last round. Each task gives the exact text. Copy it, and change nothing else. "Next to" marks a text that the fix would otherwise contradict. Indentation of the text blocks is not part of the text.
+
+First commit `design.md` and `tasks.md` as they are. Then make one commit per spec file and tick its tasks. In the commit message body, name the finding of each change. Work from top to bottom inside one file, and prove each file with the two commands of R13.1 for that file.
+
+The user decided on the three findings that round 1 refuted: F14 is fixed as G1, F44 is fixed as G5, and F9 is closed with no change.
+
+### S1. `base-branch-sync`
+
+- [ ] S1.1 (G1) The scenario is one state. The body keeps the four sentences.
+
+  In "Each state has one plain sentence", replace:
+
+  ````markdown
+  #### Scenario: A state is described
+
+  - **WHEN** the base is in sync, ahead, behind or diverged
+  - **THEN** the sentence for that state is used
+  ````
+
+  with:
+
+  ````markdown
+  #### Scenario: The base is only ahead
+
+  - **WHEN** the base has commits that its upstream lacks and lacks none of the upstream's
+  - **THEN** the sentence says how many commits of the base are not pushed to the upstream
+  ````
+
+### S2. `task-pull-requests`
+
+- [ ] S2.1 (G2, next to) Unknown is for a folder whose branch was never looked up. A failed lookup later does not make it unknown.
+
+  In "No pull request is reported only when the app is sure", replace:
+
+  ````markdown
+  #### Scenario: A lookup fails or never ran
+
+  - **WHEN** a lookup fails, `gh` is missing or no lookup ran yet
+  - **THEN** the folder reports unknown, never an empty list
+  ````
+
+  with:
+
+  ````markdown
+  #### Scenario: No lookup has succeeded yet
+
+  - **WHEN** no lookup of the folder's branch has succeeded yet, for example because `gh` is missing
+  - **THEN** the folder reports unknown, never an empty list
+  ````
+
+- [ ] S2.2 (G2) The rule is for a refresh in which every lookup fails.
+
+  Replace the requirement "A failed refresh keeps the last known list" with:
+
+  ````markdown
+  ### Requirement: A failed refresh keeps the last known list
+
+  A refresh in which every lookup fails SHALL NOT change what the folder reports. While the state of a created pull request was never read, the folder SHALL report unknown.
+
+  #### Scenario: gh fails later
+
+  - **WHEN** a folder reports a pull request, no other one is recorded for it, and every lookup of the next refresh fails
+  - **THEN** it still reports that pull request
+
+  #### Scenario: A new pull request cannot be looked up
+
+  - **WHEN** a folder reports an empty list, a created pull request whose state was never read is recorded, and its lookup fails
+  - **THEN** the folder reports unknown
+  ````
+
+- [ ] S2.3 (G12) A trigger makes a folder due. While two refreshes run, a due folder waits.
+
+  Replace the requirement "Pull requests are refreshed on clear triggers" with:
+
+  ````markdown
+  ### Requirement: Pull requests are refreshed on clear triggers
+
+  A looked-up folder SHALL be due for a refresh when the app first sees it after launch, right away when a new created URL is recorded for it, when a thread in it finishes a run, and every 10 minutes.
+
+  #### Scenario: A URL is recorded
+
+  - **WHEN** a new created URL is recorded for a looked-up folder
+  - **THEN** the folder is due for a refresh right away
+
+  #### Scenario: Nothing happens
+
+  - **WHEN** 10 minutes pass without another trigger for a looked-up folder
+  - **THEN** the folder is due for a refresh
+  ````
+
+  Replace the requirement "Refreshes by run ends are at most once a minute" with:
+
+  ````markdown
+  ### Requirement: Refreshes by run ends are at most once a minute
+
+  A run end SHALL make its looked-up folder due for a refresh right away, unless the folder's last refresh started less than a minute ago. Then all run ends until that minute is over SHALL make the folder due once, when it is over.
+
+  #### Scenario: The last refresh is older than a minute
+
+  - **WHEN** a run ends in a looked-up folder more than a minute after the folder's last refresh started
+  - **THEN** the folder is due for a refresh right away
+
+  #### Scenario: Several runs end soon after a refresh
+
+  - **WHEN** several runs of a looked-up folder end less than a minute after its last refresh started
+  - **THEN** they make the folder due once, when that minute is over
+  ````
+
+  In "Lookups are bounded", replace:
+
+  ````markdown
+  At most two refreshes SHALL run at the same time. A created
+  ````
+
+  with:
+
+  ````markdown
+  At most two refreshes SHALL run at the same time. While two run, the refresh of a due folder SHALL wait its turn. A created
+  ````
+
+### S3. `silence-watch`
+
+- [ ] S3.1 (G11) Each scenario says which waits hold and that the silent period is long enough.
+
+  In "Work that waits on purpose is not reported", replace:
+
+  ````markdown
+  #### Scenario: The work waits
+
+  - **WHEN** one of these waits lasts
+  - **THEN** nothing is sent, and 45 minutes of silence after it ends one message is sent
+
+  #### Scenario: The merge queue entry is at "fixing"
+
+  - **WHEN** the lead's merge queue entry is at the step "fixing"
+  - **THEN** 45 minutes of silence send a message
+  ````
+
+  with:
+
+  ````markdown
+  #### Scenario: The work waits
+
+  - **WHEN** watched work waits for one or more of these reasons, and then writes nothing for 45 minutes with none of them left
+  - **THEN** nothing is sent during the wait, and one message is sent after those 45 minutes
+
+  #### Scenario: The merge queue entry is at "fixing"
+
+  - **WHEN** the lead's merge queue entry is at the step "fixing", the work has no other reason to wait, and its silent period reaches 45 minutes
+  - **THEN** one message is sent
+  ````
+
+### S4. `project-runs`
+
+- [ ] S4.1 (G10) The WHEN names the three sources.
+
+  In "The Run menu shows the scripts in groups", replace:
+
+  ````markdown
+  - **WHEN** the user opens the menu
+  - **THEN** All scripts has a group for the root, one for each package and one for the `Makefile`
+  ````
+
+  with:
+
+  ````markdown
+  - **WHEN** a project has scripts in its root, in its packages and in its `Makefile`, and the user opens the menu
+  - **THEN** All scripts has a group for the root, one for each of those packages and one for the `Makefile`
+  ````
+
+### S5. `sub-thread-cards`
+
+- [ ] S5.1 (G9) Other cards and text prompts still mark the entry point. The old name said that only its own card does.
+
+  Replace the requirement "The entry point waits for the user only while its own card is open" with:
+
+  ````markdown
+  ### Requirement: A card sent only to the agent does not mark the entry point as waiting
+
+  The entry point's sidebar row SHALL show waiting while the agent's card is open. A sub-thread's choice or confirmation that was only sent to the agent SHALL NOT mark it.
+
+  #### Scenario: The user answers on the sub-thread instead
+
+  - **WHEN** the user answers the sub-thread's own card while the agent's card about it is open, and nothing else in the entry point or under it waits for the user
+  - **THEN** the agent's card closes and the entry point's row does not show waiting
+  ````
+
+### S6. `merge-queue`
+
+- [ ] S6.1 (G5) The re-run goes to the repository of the failed run.
+
+  In "A failed check of the head is re-run once", replace:
+
+  ````markdown
+  with `gh run rerun <run> --failed`, and the old
+  ````
+
+  with:
+
+  ````markdown
+  with `gh run rerun <run> --failed`, in the repository of that run, and the old
+  ````
+
+- [ ] S6.2 (G8) A queued lead and a lead that is not queued are two cases. Only a lead titled Ready has the ready mark.
+
+  In "An approved task's row and thread say it is approved for merge and what it does", replace:
+
+  ````markdown
+  - **WHEN** a queued lead is titled with the stage Ready or Merge
+  - **THEN** it shows "Queued" and is not marked ready, and a lead that is not queued shows the stage of its title and its ready mark
+  ````
+
+  with:
+
+  ````markdown
+  - **WHEN** a lead titled with the stage Ready or Merge is in the queue and its pull request is not merged
+  - **THEN** it shows "Queued" and is not marked ready
+
+  #### Scenario: A lead that is not queued
+
+  - **WHEN** a lead titled with the stage Ready is not in the queue, its pull request is not merged, and its row has no mark that goes before the ready mark
+  - **THEN** it shows "Ready" and is marked ready
+  ````
+
+- [ ] S6.3 (G6) Every lane with tasks has its place in the order. The place of a lane with no task goes out, because the old spec does not give it.
+
+  In "The sidebar has one Merge queue section for all projects", replace:
+
+  ````markdown
+  The lane whose task joined first SHALL be first, and lanes with no task last.
+  ````
+
+  with:
+
+  ````markdown
+  Lanes with tasks SHALL be in the order in which the earliest task of each joined.
+  ````
+
+### S7. `epic-workflow`
+
+- [ ] S7.1 (G13, next to) Only the backlog state at the time a subtask enters the plan counts.
+
+  In "A subtask starts when its dependencies are settled", replace:
+
+  ````markdown
+  A dependency that was already done in the backlog SHALL count as merged.
+  ````
+
+  with:
+
+  ````markdown
+  A dependency that was already done in the backlog when it entered the plan SHALL count as merged.
+  ````
+
+  In "Each started subtask runs as a normal task lead", replace:
+
+  ````markdown
+  The runner SHALL start each subtask not already done in the backlog as a parentless thread in a new project worktree, branched from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name the subtask's backlog ID.
+  ````
+
+  with:
+
+  ````markdown
+  The runner SHALL start each subtask not done in the backlog when it entered the plan as a parentless thread in a new project worktree, from the newest commit of the base branch on `origin` (the lifecycle base), so the lifecycle makes it the lead. Its first message SHALL name its backlog ID.
+  ````
+
+- [ ] S7.2 (G14) A saved failure stays when its lead is open again or its task state is gone. These are also the "After" texts of example 1.
+
+  Replace the requirement "A subtask's result comes from its lead's task" with:
+
+  ````markdown
+  ### Requirement: A subtask's result comes from its lead's task
+
+  A started subtask with no saved result SHALL be merged when its lead's task is done, with or without a merged pull request, and failed when that task was closed. Until then it SHALL be running. A subtask whose lead cannot start SHALL be failed.
+
+  #### Scenario: The lead's task is completed without a merge
+
+  - **WHEN** the lead's task of a running subtask ends with the outcome completed
+  - **THEN** the subtask is merged
+
+  #### Scenario: The lead's task is closed
+
+  - **WHEN** the lead's task of a running subtask ends with the outcome closed
+  - **THEN** the subtask is failed
+  ````
+
+  Replace the requirement "A saved subtask result is final, except a failed one" with:
+
+  ````markdown
+  ### Requirement: A saved subtask result is final, except a failed one
+
+  pi-gui SHALL save each result. A saved merged or skipped result SHALL never change. The lead's task SHALL change a saved failed result only to merged, when that task is later done and not closed.
+
+  #### Scenario: A failed subtask's lead finishes after all
+
+  - **WHEN** a subtask is saved as failed and its lead's task then ends without being closed
+  - **THEN** the subtask is merged
+
+  #### Scenario: A failed subtask's lead is open again
+
+  - **WHEN** a subtask is saved as failed and its lead's task is then open again or its state is gone
+  - **THEN** the subtask stays failed
+
+  #### Scenario: The lead's task changes after the merge
+
+  - **WHEN** a subtask is saved as merged or skipped and its lead's task state then changes or is gone
+  - **THEN** the saved result stays
+  ````
+
+- [ ] S7.3 (G3) The whole header ends above the rows, not only its hint.
+
+  In "A step header shows its progress", replace:
+
+  ````markdown
+  In a narrow board the hint SHALL stay visible and SHALL NOT cover the rows.
+  ````
+
+  with:
+
+  ````markdown
+  In a narrow board the hint SHALL stay visible inside the header, and the whole header SHALL end above the step's first row.
+  ````
+
+- [ ] S7.4 (G7) The card keeps the possibility of a reply in text. The pick adds nothing to the thread, and it does not clear other cards or messages.
+
+  In "The agent's own card keeps its link after a launch", replace:
+
+  ````markdown
+  its options, the reply in text, its decision type,
+  ````
+
+  with:
+
+  ````markdown
+  its options, the possibility to reply in text, its decision type,
+  ````
+
+  In "The agent's own card keeps its link after a launch", replace:
+
+  ````markdown
+  - **WHEN** the user picks an option on the agent's card after a launch
+  - **THEN** the card it is about gets that option's answer
+  - **AND** the agent's question record shows the picked label, and its thread has no open question, no queued message and no new run
+  ````
+
+  with:
+
+  ````markdown
+  - **WHEN** the user picks an option on the agent's card after a launch, while the card it is about is open
+  - **THEN** the card it is about gets that option's answer
+  - **AND** the agent's card closes, its question record shows the picked label, and the pick queues no message and starts no run in the agent's thread
+  ````
+
+- [ ] S7.5 (G4) An archived thread or an empty workflow is not marked as told. The rule for a thread at done leaves these two out.
+
+  Replace the requirement "Some workflows get no such message" with:
+
+  ````markdown
+  ### Requirement: Some workflows get no such message
+
+  An archived workflow thread, a thread whose own task is at stage done, and a workflow with no subtask SHALL get no message. The workflow of an archived thread, and one with no subtask, SHALL NOT be marked as told. The workflow of a thread at done SHALL be marked as told when the thread is not archived, the workflow has subtasks and none is left to run.
+
+  #### Scenario: The thread is archived or done
+
+  - **WHEN** no subtask is left to run, and the workflow thread is archived or its own task is at stage done
+  - **THEN** no message is sent
+  ````
+
+### S8. Prove the round
+
+- [ ] S8.1 The command of R13.1 exits 0 and prints only "is valid" lines.
+- [ ] S8.2 The commands of R13.2 each print 1.
+- [ ] S8.3 The command of R13.3 shows only the 16 specs and this change folder.
+- [ ] S8.4 Push, and update the numbers of words, requirements and scenarios in the pull request text.
