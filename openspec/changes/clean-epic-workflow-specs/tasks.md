@@ -267,7 +267,7 @@ Refuted, no change:
 
 ### R3. `base-branch-sync`
 
-- [ ] R3.1 (F12) The fetch target is exact.
+- [x] R3.1 (F12) The fetch target is exact.
 
   In "The fetch updates only the base branch", replace:
 
@@ -293,7 +293,7 @@ Refuted, no change:
   only `origin/<base>` moves
   ````
 
-- [ ] R3.2 (F13) The behaviour, not the git arguments.
+- [x] R3.2 (F13) The behaviour, not the git arguments.
 
   In "With the switch off there is no chip and no sync git command", replace:
 
@@ -319,7 +319,7 @@ Refuted, no change:
   no chip shows, and nothing is counted or fetched for it
   ````
 
-- [ ] R3.3 (next to F57) Name the cases.
+- [x] R3.3 (next to F57) Name the cases.
 
   In "A project with nothing to compare has no status", replace:
 

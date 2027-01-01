@@ -26,7 +26,7 @@ A folder that is not a git repository, a base branch without an upstream and a d
 
 #### Scenario: Nothing to compare
 
-- **WHEN** one of these holds
+- **WHEN** the folder is no git repository, its base has no upstream, or its HEAD is detached with no pinned base
 - **THEN** there is no status
 
 ### Requirement: A read without a fetch stays local
@@ -40,12 +40,12 @@ A read without a fetch SHALL run only local git commands.
 
 ### Requirement: The fetch updates only the base branch
 
-A read with a fetch SHALL first fetch the base branch from origin into its remote-tracking branch, with no tags, no submodule fetch and no other configured refspec.
+A read with a fetch SHALL first fetch the base branch from `origin` into `origin/<base>`, also when the base has another upstream, with no tags, no submodule fetch and no other configured refspec.
 
 #### Scenario: Origin has new commits, tags and refspecs
 
 - **WHEN** the fetch runs
-- **THEN** only the remote-tracking base branch moves: no tag is added, and no submodule or other branch changes
+- **THEN** only `origin/<base>` moves: no tag is added, and no submodule or other branch changes
 
 ### Requirement: The fetch is bounded and never prompts
 
@@ -117,12 +117,12 @@ Settings > Experimental features SHALL show a switch "Show base branch sync stat
 
 ### Requirement: With the switch off there is no chip and no sync git command
 
-While the switch is off, there SHALL be no chip and no `git rev-list --left-right` or `git fetch` for it.
+While the switch is off, there SHALL be no chip, and the app SHALL NOT count or fetch the base branch for it.
 
 #### Scenario: A fresh profile
 
 - **WHEN** a project is selected and the switch was never turned on
-- **THEN** no chip shows and neither command runs
+- **THEN** no chip shows, and nothing is counted or fetched for it
 
 ### Requirement: The topbar shows the chip
 
