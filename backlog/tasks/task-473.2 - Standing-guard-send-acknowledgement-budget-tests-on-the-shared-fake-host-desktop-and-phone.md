@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2027-01-01T02:55:03Z'
+updated_date: '2027-01-01T02:55:09Z'
 labels:
   - desktop
   - ios
@@ -32,7 +32,7 @@ Scope: a spec capability (for example "local-feel") that states principles P1 to
 <!-- AC:BEGIN -->
 - [x] #1 A desktop test fails when the sent message is not visible within 150 ms while main holds the send
 - [x] #2 A phone core test fails when a send shows no message while its reply is held
-- [ ] #3 The shared core test runs in CI on every pull request
+- [x] #3 The shared core test runs in CI on every pull request
 <!-- AC:END -->
 
 ## Implementation Notes
