@@ -365,7 +365,7 @@ Refuted, no change:
 
 ### R5. `same-project-threads`
 
-- [ ] R5.1 (F16, F18) The title part is for messages inside one project, and holds the title at send time.
+- [x] R5.1 (F16, F18) The title part is for messages inside one project, and holds the title at send time.
 
   In "A message to another thread starts with an origin header", replace:
 
@@ -379,7 +379,7 @@ Refuted, no change:
   `[Message from project "<project>" in thread "<listed id>"]`, then a blank line. Inside one project the header SHALL also hold ` titled "<title>"` before the `]`, with the title the sender has when it sends.
   ````
 
-- [ ] R5.2 (F17) What the omitted count covers.
+- [x] R5.2 (F17) What the omitted count covers.
 
   In "The caller's project is listed before other projects", replace:
 

@@ -31,7 +31,7 @@ Threads in the caller's own worktree SHALL keep the relationships `current`, `ch
 
 ### Requirement: The caller's project is listed before other projects
 
-`list_threads` SHALL order `other_worktree` threads after the threads of the caller's own worktree and before every `other_project` thread, and the 200-thread cut for `*` SHALL keep them.
+`list_threads` SHALL order `other_worktree` threads after the threads of the caller's own worktree and before every `other_project` thread, and the 200-thread cut for `*` SHALL keep them. The count of omitted threads SHALL cover only threads of other projects.
 
 #### Scenario: Another project has newer threads
 
@@ -73,7 +73,7 @@ Threads in the caller's own worktree SHALL keep the relationships `current`, `ch
 
 ### Requirement: A message to another thread starts with an origin header
 
-A message that `send_message_to_thread` delivers SHALL start with the app-written origin header `[Message from project "<project>" in thread "<listed id>" titled "<title>"]`, then a blank line. Headers without the `titled` part SHALL still be read. The receiver SHALL be able to reply to the header's thread id.
+A message that `send_message_to_thread` delivers SHALL start with the app-written origin header `[Message from project "<project>" in thread "<listed id>"]`, then a blank line. Inside one project the header SHALL also hold ` titled "<title>"` before the `]`, with the title the sender has when it sends. Headers without the `titled` part SHALL still be read. The receiver SHALL be able to reply to the header's thread id.
 
 #### Scenario: A parent and its child write to each other
 
