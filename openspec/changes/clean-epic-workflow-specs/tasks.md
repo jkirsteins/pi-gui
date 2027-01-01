@@ -577,7 +577,7 @@ Refuted, no change:
 
 ### R10. `thread-messages`
 
-- [ ] R10.1 (F63) The event counts for a queued user message too.
+- [x] R10.1 (F63) The event counts for a queued user message too.
 
   In "Each queued thread message is taken once", replace:
 

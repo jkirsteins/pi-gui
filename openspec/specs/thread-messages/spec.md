@@ -67,7 +67,7 @@ The type and details of a thread message SHALL survive reopening the session.
 
 ### Requirement: Each queued thread message is taken once
 
-Thread messages queued as steer or follow-up on a running thread SHALL each reach the model once, in one run, steers before follow-ups and follow-ups in queue order, also when the queue is set again before the turn ends. Each SHALL cause one `queuedMessageStarted` event, and the queue SHALL end empty.
+Thread messages queued as steer or follow-up on a running thread SHALL each reach the model once, in one run, steers before follow-ups and follow-ups in queue order, also when the queue is set again before the turn ends. Each queued message, a user follow-up included, SHALL cause one `queuedMessageStarted` event, and the queue SHALL end empty.
 
 #### Scenario: A steer and follow-ups are queued
 
