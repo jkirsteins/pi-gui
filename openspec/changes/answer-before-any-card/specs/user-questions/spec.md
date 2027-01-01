@@ -10,7 +10,7 @@
 
 ### Requirement: A typed reply is answered before the next card
 
-After the user types text in reply to a card, pi-gui SHALL refuse every card that the agent's run raises until the agent has answered. A refused call SHALL fail with a text that names the card the user replied to, says that it is not a "no" from the user, and says how to answer. The rule SHALL NOT depend on the name of the tool or the kind of card. The agent answers with the tool `answer_user` or with plain text that ends its turn.
+After the user types text in reply to a card, pi-gui SHALL refuse every card that a tool call of the agent raises until the agent has answered. A refused call SHALL fail with a text that names the card the user replied to, says that it is not a "no" from the user, and says how to answer. The rule SHALL NOT depend on the name of the tool or the kind of card. The agent answers with the tool `answer_user` or with plain text that ends its turn.
 
 #### Scenario: Every kind of card is refused after every kind of typed reply
 

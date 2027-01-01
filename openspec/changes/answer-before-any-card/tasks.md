@@ -42,6 +42,28 @@ Write each test first and see it fail. Names of files are from the repository ro
 
 - [x] 5.1 Search the repository without `openspec/` and `backlog/` for `answer_to_reply`, `answerReplyFirst` and `armReply`. None is left. Run `pnpm check`, the plugin tests, the driver tests and the scenario checks. Commit and push.
 
+## Review fix round 1
+
+Findings of the review at `ff88b790d`. All accepted fixes were built and run in a clone at that commit. The patch is `fix-round-1.patch` in the task's scratch folder. Read it before you start; it needs formatting.
+
+Refuted, no change:
+
+- **5, a note that a tool returns to the model.** The app has no such tool. Only the merge card uses `onNote`. It shows outside a tool call, and its note goes to the agent as a separate custom message, which counts as arrived.
+- **8, Fork after compaction picks an older answer with the same text.** Ordinary assistant messages do the same on unmodified code: a fork from the visible "Yes." opened with the old question. It is an older fault of the text match, and this change does not make it worse.
+
+Tasks:
+
+- [ ] 6.1 (findings 1 and 2) In `createDialogPromise`, check only while `session.agent.state.pendingToolCalls` is not empty, and not for a card of the user's slash command. Mark the command with an `AsyncLocalStorage` around `sendCheckedMessage`, and end the mark at `agent_start` (Decision 2).
+- [ ] 6.2 (findings 3 and 4) Add `byUser` to the `cancelled` and `confirmed` responses in `types.ts` and to a pick in `transcript.ts`. Send it from `closeCardAs` only. In `owedReply`, a close with no mark and a pick by an agent change nothing (Decision 1).
+- [ ] 6.3 (finding 7) In `forkSession`, "after" also stops before the next `answer_user` result (Decision 4).
+- [ ] 6.4 (finding 6) In `set_stage` to Done with an approval saved by the user, when a reply waits and the user decides Done, read the merged pull request first. Return the refusal when its number is not the approved one (Decision 5).
+- [ ] 6.5 Tests in `reply-owed.test.mts`. Under "Every kind of card is refused after every kind of typed reply": "closed, then another card times out, then typed", "while a slash command of the user is open", "in a run that a slash command started". Under "What needs no answer": "Stop or the app closed the card and the user types later", "a hook's card before the first model call", "a slash command's own card while a tool runs". New test: "Fork from one of two answers in one agent message".
+- [ ] 6.6 In `card-answer-race.spec.ts`, write "a card the user closes says so to the runtime" for the window and the phone. In `question-records.test.mts` and `restored-questions.test.mts`, send `byUser: true` where the test plays the user closing a card. No expectation changes.
+- [ ] 6.7 In the plugin's `reply-owed.test.ts`, write "set_stage stops before the merged gate when the saved approval is for another PR". It also shows that Done goes on when the approval is for the merged pull request.
+- [ ] 6.8 (finding 9) In "The guidance and the tools name one way to answer", take the picked and the closed text from real `ask_user` calls.
+- [ ] 6.9 (finding 10) In `answer-reply.live.mjs`, fail a run in Q1 to Q3 when the next card is the wrong one, and fail P1 when its card has an "Answer to your ..." heading. Check it with the reviewer's `eval-mock`: the command must exit 1. Do not run the live check again for this: all 32 recorded runs of the final code also pass the stricter rule.
+- [ ] 6.10 Run `pnpm check`, the plugin tests, the driver tests and the scenario checks except the live one. Commit and push.
+
 ## Scenario checks
 
 ### user-questions
