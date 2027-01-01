@@ -522,7 +522,7 @@ impl Surface for Phone {
             .unwrap_or_default()
     }
 
-    fn shows(&self, text: &str) -> Vec<Shows> {
+    fn shows(&mut self, text: &str) -> Vec<Shows> {
         let Some(thread) = self.shell.view().thread else {
             return Vec::new();
         };

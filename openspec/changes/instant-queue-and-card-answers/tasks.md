@@ -19,9 +19,9 @@
 
 ## 3. The shared core
 
-- [ ] 3.1 `outgoing.rs`: all rows after the transcript, as Decision 1 says.
-- [ ] 3.2 `queue_changes.rs`, and the draft from before an edit in `drafts.rs`, as Decision 3 says.
-- [ ] 3.3 `card_answers.rs`, as Decision 6 says.
+- [x] 3.1 `outgoing.rs`: all rows after the transcript, as Decision 1 says.
+- [x] 3.2 `queue_changes.rs`, and the draft from before an edit in `drafts.rs`, as Decision 3 says.
+- [x] 3.3 `card_answers.rs`, as Decision 6 says.
 - [ ] 3.4 `testing/suite.rs`, the `Surface` trait and `testing/host.rs`: request kinds for queue changes and card answers, and the new cases.
 
 ## 4. The window

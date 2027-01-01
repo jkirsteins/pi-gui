@@ -114,7 +114,7 @@ pub trait Surface {
     /// The thinking level shown for the open thread.
     fn shown_level(&self) -> String;
     /// Every place the view shows a message with this text.
-    fn shows(&self, text: &str) -> Vec<Shows>;
+    fn shows(&mut self, text: &str) -> Vec<Shows>;
     /// The host publishes where it lists the message sent last.
     fn host_lists_sent(&mut self, listed: Listed);
     /// The message id of the message sent last.

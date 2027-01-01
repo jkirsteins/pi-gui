@@ -264,10 +264,10 @@ impl Window {
         }
     }
 
-    fn failed_id(&self, text: &str) -> Option<String> {
+    fn failed_id(&mut self, text: &str) -> Option<String> {
         let (workspace, session) = self.ask();
         self.client
-            .rows(&workspace, &session, &[], &self.kept)
+            .rows(&workspace, &session, &[], Vec::new(), &[], &self.kept)
             .into_iter()
             .find(|row| row.text == text && matches!(row.state, RowState::Failed(_)))
             .map(|row| row.id)
@@ -532,7 +532,7 @@ impl Surface for Window {
             .value_shown(&self.level_key(), self.level.clone())
     }
 
-    fn shows(&self, text: &str) -> Vec<Shows> {
+    fn shows(&mut self, text: &str) -> Vec<Shows> {
         let mut shows: Vec<Shows> = self
             .shown_rows()
             .into_iter()
@@ -550,7 +550,7 @@ impl Surface for Window {
         listed.extend(self.sent_rows.iter().cloned());
         shows.extend(
             self.client
-                .rows(&workspace, &session, &listed, &self.kept)
+                .rows(&workspace, &session, &listed, Vec::new(), &[], &self.kept)
                 .into_iter()
                 .filter(|row| row.text == text)
                 .map(|row| match row.state {

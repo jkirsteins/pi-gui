@@ -15,9 +15,11 @@ pub use thread_list::{build_thread_list, folder_activity, mark_facts, thread_mar
 
 pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Shown, patch_tokens};
 
+use pi_client_core::card_answers::CardAnswer;
 use pi_client_core::image_paths::{ImageShow, NamedImages, PathText};
 use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::outgoing::{Failed, Row, RowState};
+use pi_client_core::queue_changes::Queued;
 use pi_client_core::viewport::JumpButton;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::{JsError, JsValue, prelude::wasm_bindgen};
@@ -34,13 +36,35 @@ struct HostMessages {
     /// The message ids in the host's transcript.
     shown: Vec<String>,
     queued: Vec<HostQueued>,
+    /// The messages pi took from the queue that the transcript does not show yet.
+    started: Vec<HostQueued>,
     failed: Vec<HostFailed>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 struct HostQueued {
     id: String,
     mode: String,
+    text: String,
+    attachment_ids: Vec<String>,
+    can_steer: bool,
+    can_edit: bool,
+}
+
+impl HostQueued {
+    fn queued(&self) -> Queued {
+        Queued {
+            id: self.id.clone(),
+            text: self.text.clone(),
+            attachments: self.attachment_ids.clone(),
+            steering: self.mode == "steer",
+            can_steer: self.can_steer,
+            can_edit: self.can_edit,
+            can_delete: true,
+            ..Queued::default()
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -61,15 +85,12 @@ impl HostMessages {
         serde_json::from_str(host).unwrap_or_default()
     }
 
-    /// The ids that need no row of their own. A steer is not in the list above the composer; the
-    /// host puts it in the transcript.
-    fn shown_ids(&self) -> Vec<String> {
-        self.queued
-            .iter()
-            .filter(|queued| queued.mode == "followUp")
-            .map(|queued| queued.id.clone())
-            .chain(self.shown.iter().cloned())
-            .collect()
+    fn queue(&self) -> Vec<Queued> {
+        self.queued.iter().map(HostQueued::queued).collect()
+    }
+
+    fn started(&self) -> Vec<Queued> {
+        self.started.iter().map(HostQueued::queued).collect()
     }
 
     fn failed(&self, workspace: &str, session: &str) -> Vec<Failed> {
@@ -94,13 +115,16 @@ struct MessageRow {
     id: String,
     text: String,
     attachment_ids: Vec<String>,
-    /// The line under the message. A list, so the window draws it without a branch.
-    status: [SendStatus; 1],
+    /// The picked option of a card answer.
+    option: Option<String>,
+    /// The line under the message. A list, so the window draws it without a branch; a message pi
+    /// took from the queue has none.
+    status: Vec<SendStatus>,
 }
 
 #[derive(Serialize)]
 struct SendStatus {
-    /// "sending" or "failed".
+    /// "sending", "queued", "steering" or "failed".
     state: &'static str,
     label: &'static str,
     reasons: Vec<String>,
@@ -109,20 +133,25 @@ struct SendStatus {
 
 #[derive(Serialize)]
 struct SendAction {
-    /// "retry" or "edit".
+    /// "retry", "edit", "steer" or "delete".
     kind: &'static str,
     label: &'static str,
 }
 
 impl From<Row> for MessageRow {
     fn from(row: Row) -> Self {
-        let (state, label, reason) = match row.state {
-            RowState::Failed(reason) => ("failed", "Failed to send", Some(reason)),
-            RowState::Sending | RowState::Waiting { .. } => ("sending", "Sending", None),
+        let line = match row.state {
+            RowState::Failed(reason) => Some(("failed", "Failed to send", Some(reason))),
+            RowState::Sending | RowState::Waiting { .. } => Some(("sending", "Sending", None)),
+            RowState::Queued => Some(("queued", "Queued", row.error)),
+            RowState::Steering => Some(("steering", "Steering", row.error)),
+            RowState::Started => None,
         };
-        let actions = [
+        let actions: Vec<SendAction> = [
+            (row.can_steer, "steer", "Steer"),
             (row.can_retry, "retry", "Retry"),
             (row.can_edit, "edit", "Edit"),
+            (row.can_delete, "delete", "Delete"),
         ]
         .into_iter()
         .filter(|(offered, ..)| *offered)
@@ -132,12 +161,16 @@ impl From<Row> for MessageRow {
             id: row.id,
             text: row.text,
             attachment_ids: row.attachments,
-            status: [SendStatus {
-                state,
-                label,
-                reasons: reason.into_iter().filter(|r| !r.is_empty()).collect(),
-                actions,
-            }],
+            option: row.option,
+            status: line
+                .map(|(state, label, reason)| SendStatus {
+                    state,
+                    label,
+                    reasons: reason.into_iter().filter(|r| !r.is_empty()).collect(),
+                    actions,
+                })
+                .into_iter()
+                .collect(),
         }
     }
 }
@@ -627,7 +660,7 @@ impl ClientCore {
         reason = "wasm-bindgen passes an optional string by value"
     )]
     pub fn message_rows(
-        &self,
+        &mut self,
         workspace_id: Option<String>,
         session_id: Option<String>,
         host: &str,
@@ -638,7 +671,9 @@ impl ClientCore {
                 self.client.rows(
                     workspace,
                     session,
-                    &host.shown_ids(),
+                    &host.shown,
+                    host.queue(),
+                    &host.started(),
                     &host.failed(workspace, session),
                 )
             })
@@ -695,10 +730,119 @@ impl ClientCore {
         )
     }
 
-    /// A card answer from the composer starts; returns the effects to run.
+    /// The user pressed Steer or Delete on a queued message; the id of the change to settle, or
+    /// undefined when it must not be sent.
+    #[wasm_bindgen(js_name = queueChangeBegin)]
+    pub fn queue_change_begin(
+        &mut self,
+        workspace_id: &str,
+        session_id: &str,
+        message_id: &str,
+        delete: bool,
+    ) -> Option<String> {
+        self.client
+            .queue_change_begin(workspace_id, session_id, message_id, delete)
+    }
+
+    /// The host answered a queue change; false when `error` is for the line under the composer.
+    #[wasm_bindgen(js_name = queueChangeSettled)]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes an optional string by value"
+    )]
+    pub fn queue_change_settled(&mut self, request: &str, error: Option<String>) -> bool {
+        self.client.queue_change_settled(request, error.as_deref())
+    }
+
+    /// The user pressed Edit on a queued message; returns the composer text and the effects.
+    #[wasm_bindgen(js_name = queuedEditBegin)]
+    pub fn queued_edit_begin(
+        &mut self,
+        workspace_id: &str,
+        session_id: &str,
+        message_id: &str,
+    ) -> String {
+        json(
+            &self
+                .client
+                .queued_edit_begin(workspace_id, session_id, message_id),
+        )
+    }
+
+    /// The host refused to open the edit; returns the composer text and the effects.
+    #[wasm_bindgen(js_name = queuedEditRefused)]
+    pub fn queued_edit_refused(
+        &mut self,
+        workspace_id: &str,
+        session_id: &str,
+        message_id: &str,
+        error: &str,
+    ) -> String {
+        json(
+            &self
+                .client
+                .queued_edit_refused(workspace_id, session_id, message_id, error),
+        )
+    }
+
+    /// Whether the card has an answer on its way, so it does not show.
+    #[wasm_bindgen(js_name = cardAnswered)]
+    #[must_use]
+    pub fn card_answered(&self, workspace_id: &str, session_id: &str, card: &str) -> bool {
+        self.client.card_answered(workspace_id, session_id, card)
+    }
+
+    /// Why the last answer of a card failed, or undefined.
+    #[wasm_bindgen(js_name = cardError)]
+    #[must_use]
+    pub fn card_error(&self, workspace_id: &str, session_id: &str, card: &str) -> Option<String> {
+        self.client
+            .card_error(workspace_id, session_id, card)
+            .map(str::to_owned)
+    }
+
+    /// The composer sends a card answer. `answer` is its JSON; returns the answer id and the
+    /// effects, or undefined while the card has an answer.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `random` is not 16 bytes, or `answer` does not have its form.
     #[wasm_bindgen(js_name = cardAnswerBegin)]
-    pub fn card_answer_begin(&mut self) -> String {
-        json(&self.client.card_answer_begin())
+    pub fn card_answer_begin(
+        &mut self,
+        answer: &str,
+        random: &[u8],
+    ) -> Result<Option<String>, JsError> {
+        let random: [u8; 16] = random
+            .try_into()
+            .map_err(|_| JsError::new("an answer needs 16 random bytes"))?;
+        let answer: AnswerInput =
+            serde_json::from_str(answer).map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(self
+            .client
+            .card_answer_begin(answer.into(), random)
+            .map(|(id, out)| json(&AnswerOut { id, out })))
+    }
+
+    /// The host answered a card answer; `error` is undefined when it took it.
+    #[wasm_bindgen(js_name = cardAnswerSettled)]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes an optional value by value"
+    )]
+    pub fn card_answer_settled(
+        &mut self,
+        id: &str,
+        error: Option<String>,
+        card_open: bool,
+        failed_ids: Option<Vec<String>>,
+    ) -> String {
+        json(&self.client.card_answer_settled(
+            id,
+            error.as_deref(),
+            card_open,
+            &failed_ids.unwrap_or_default(),
+        ))
     }
 
     /// The jump button for the view: "hidden", "latest" or "new-activity".
@@ -929,6 +1073,50 @@ struct HydratedOut {
 #[derive(Serialize)]
 struct SendOut {
     send: u32,
+    #[serde(flatten)]
+    out: Out,
+}
+
+/// A card answer as the window's composer sends it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnswerInput {
+    card: String,
+    /// The thread that raised the card.
+    card_workspace_id: String,
+    card_session_id: String,
+    /// The thread whose composer the answer comes from.
+    workspace_id: String,
+    session_id: String,
+    option: Option<u32>,
+    #[serde(default)]
+    option_label: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    draft: String,
+    #[serde(default)]
+    attachment_ids: Vec<String>,
+}
+
+impl From<AnswerInput> for CardAnswer {
+    fn from(input: AnswerInput) -> Self {
+        Self {
+            card: input.card,
+            card_thread: format!("{}:{}", input.card_workspace_id, input.card_session_id),
+            thread: format!("{}:{}", input.workspace_id, input.session_id),
+            option: input.option.map(|at| (at, input.option_label)),
+            text: input.text,
+            draft: input.draft,
+            attachments: input.attachment_ids,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct AnswerOut {
+    id: String,
     #[serde(flatten)]
     out: Out,
 }

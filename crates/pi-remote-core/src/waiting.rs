@@ -7,7 +7,7 @@ use crate::effects::{Event, TimerOperation, WaitingStoreOperation, WaitingStoreO
 use crate::uploads::Draft;
 use crate::view::{FailedMessageView, WaitingMessageView};
 use crux_core::Command;
-use pi_client_core::outgoing::{Failed, RowState, Waiting, WaitingAction, above};
+use pi_client_core::outgoing::{Failed, Listing, RowState, Waiting, WaitingAction, above};
 use pi_remote_protocol::{FrameError, MESSAGE_ID_SINCE_VERSION, Message, ThreadAction};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -531,11 +531,17 @@ impl Model {
     ) -> (Vec<FailedMessageView>, Vec<WaitingMessageView>) {
         let mut failed = Vec::new();
         let mut waiting = Vec::new();
+        // The queue has its own view, so a queued message needs no row here.
         let rows = self.outgoing.rows(
             thread,
-            |id| self.shown_by_desktop(id),
-            &[],
-            self.open_edit().is_some(),
+            Listing {
+                shown: &|id| self.shown_by_desktop(id),
+                queue: &[],
+                started: &[],
+                failed: &[],
+                answers: Vec::new(),
+                editing: self.open_edit().is_some(),
+            },
         );
         for row in rows {
             let attachments = self.attachment_names(&row.id);
@@ -551,6 +557,7 @@ impl Model {
                     });
                     continue;
                 }
+                RowState::Started | RowState::Queued | RowState::Steering => continue,
                 RowState::Sending => "Sending",
                 RowState::Waiting { left: true } => "Not confirmed. Checks when connected",
                 RowState::Waiting { left: false } => "Sends when connected",
