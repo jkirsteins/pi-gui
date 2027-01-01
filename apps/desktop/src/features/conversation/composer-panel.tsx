@@ -326,6 +326,7 @@ export function ComposerPanel({
                   provider={provider}
                   modelId={modelId}
                   billing={billing}
+                  lockedBilling={selectedSession.config?.lockedBilling}
                   thinkingLevel={thinkingLevel}
                   disabled
                   modelBusy={false}
@@ -416,6 +417,7 @@ export function ComposerPanel({
                       provider={provider}
                       modelId={modelId}
                       billing={billing}
+                      lockedBilling={selectedSession.config?.lockedBilling}
                       thinkingLevel={thinkingLevel}
                       disabled={selectedSession.status === "running"}
                       modelBusy={pickerPending.has(modelKey)}

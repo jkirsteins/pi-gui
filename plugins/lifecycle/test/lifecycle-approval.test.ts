@@ -69,6 +69,7 @@ async function approve(options: { spec?: string; lifecycleJson?: string } = {}) 
     },
     modelRegistry: {
       find: () => ({ id: "gate" }),
+      hasConfiguredAuth: () => true,
       complete: async () => ({ content: [{ type: "text", text: '{"pass":true,"failures":[]}' }] }),
     },
     ui: {

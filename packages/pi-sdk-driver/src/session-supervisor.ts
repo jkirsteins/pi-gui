@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { missingCredentialMessage } from "@pi-gui/session-driver/billing";
+import { BILLING_LABELS, missingCredentialMessage } from "@pi-gui/session-driver/billing";
 import { access, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -362,6 +362,8 @@ function refusedWhileArchived(
 
 const BILLING_CUSTOM_TYPE = "pi-gui-billing";
 const BILLING_STOP_CUSTOM_TYPE = "pi-gui-billing-stop";
+/** Written by the bundled lifecycle plugin; a thread whose last one names a role keeps its billing type. */
+const ROLE_CUSTOM_TYPE = "lifecycle-role";
 const BRANCH_SWITCH_CUSTOM_TYPE = "pi-gui-branch-switch";
 
 /** pi reopens a file at its last entry, so a switch that wrote nothing is saved as one. */
@@ -522,6 +524,16 @@ function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
   return found;
 }
 
+function lockedBillingOf(manager: SessionManager, stored: ThreadBilling | undefined) {
+  if (!stored) return undefined;
+  let kind: unknown;
+  for (const entry of manager.getBranch()) {
+    if (entry.type !== "custom" || entry.customType !== ROLE_CUSTOM_TYPE) continue;
+    kind = (entry.data as { kind?: unknown } | undefined)?.kind;
+  }
+  return kind === "role" ? stored.billing : undefined;
+}
+
 /** The stop belongs to the thread, not to a branch: the newest entry of the whole file counts. */
 function readBillingStop(manager: SessionManager): string | undefined {
   let found: string | undefined;
@@ -549,9 +561,11 @@ function sessionConfigOf(manager: SessionManager): SessionConfig | undefined {
   if (!config) return config;
   const stored = readBillingEntry(manager);
   const billingStop = readBillingStop(manager);
+  const lockedBilling = lockedBillingOf(manager, stored);
   return {
     ...config,
     ...(stored && stored.provider === config.provider ? { billing: stored.billing } : {}),
+    ...(lockedBilling ? { lockedBilling } : {}),
     ...(billingStop ? { billingStop } : {}),
   };
 }
@@ -933,10 +947,22 @@ export class SessionSupervisor {
     };
   }
 
+  /** A role thread an extension moved to another provider with billing types keeps its type there. */
+  private keepLockedBilling(record: ManagedSessionRecord): void {
+    const session = record.session;
+    const provider = session?.model?.provider;
+    if (!session || !provider || !BILLING_PROVIDER_IDS.has(provider)) return;
+    const stored = record.billingHolder.billing;
+    if (!stored || stored.provider === provider) return;
+    const locked = lockedBillingOf(session.sessionManager, stored);
+    if (locked) this.storeBilling(record, { provider, billing: locked });
+  }
+
   /** Sets the billing type by the default rule on a first send or a new provider, and refuses a plan thread without its sign-in. */
   private ensureSendBilling(record: ManagedSessionRecord): void {
     const model = this.requireSession(record).model;
     if (!model || !BILLING_PROVIDER_IDS.has(model.provider)) return;
+    this.keepLockedBilling(record);
     if (record.billingHolder.billing?.provider !== model.provider) {
       this.storeBilling(record, {
         provider: model.provider,
@@ -949,6 +975,9 @@ export class SessionSupervisor {
 
   /** Reads the credential files only, never a live session's view. */
   private requireBillingCredential(provider: string, billing: BillingType): void {
+    if (provider === "openai-codex" && billing === "api") {
+      throw new Error("openai-codex models cannot bill to an API key.");
+    }
     if (
       (billing !== "api" && (provider === "openai" || !hasPlanSignIn(provider, this.authPath))) ||
       (billing === "api" &&
@@ -3187,8 +3216,10 @@ export class SessionSupervisor {
     );
     // A pick without a billing type, from the phone, must not leave an openai thread stopped.
     const stored = record.billingHolder.billing;
+    const locked = lockedBillingOf(session.sessionManager, stored);
     const billing =
       selection.billing ??
+      (locked && BILLING_PROVIDER_IDS.has(model.provider) ? locked : undefined) ??
       (model.provider === "openai" && stored?.provider === "openai" && stored.billing !== "api"
         ? "api"
         : undefined);
@@ -3196,6 +3227,16 @@ export class SessionSupervisor {
       billing && BILLING_PROVIDER_IDS.has(model.provider)
         ? { provider: model.provider, billing }
         : undefined;
+    if (picked?.provider === "openai-codex" && picked.billing === "api") {
+      this.requireBillingCredential(picked.provider, picked.billing);
+    }
+    if (locked && picked?.billing !== locked) {
+      const name = BILLING_LABELS[locked];
+      const under = locked === "api" ? "an API key" : `${name}`;
+      throw new Error(
+        `This thread bills to ${under}. A lifecycle thread keeps its billing type. Pick a model under ${name}, or start a new thread.`,
+      );
+    }
     // A send during this call must keep the stored billing type, so the pick is not put in the holder to check it.
     if (picked) {
       this.requireBillingCredential(picked.provider, picked.billing);
@@ -4808,6 +4849,7 @@ export class SessionSupervisor {
     if (!session) return;
     const name = session.sessionName?.trim();
     if (name) record.title = name;
+    this.keepLockedBilling(record);
     record.config = sessionConfigOf(session.sessionManager);
   }
 

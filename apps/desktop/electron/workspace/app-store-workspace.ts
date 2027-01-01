@@ -158,6 +158,7 @@ export interface WorkspaceOwnerHost {
   roleStartModel(
     workspaceId: string,
     workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform">,
+    folder?: string,
   ): Promise<SessionModelSelection | undefined>;
   /** Check a new thread's flag choices against the flags this workspace's extensions registered. */
   resolveExtensionFlags(

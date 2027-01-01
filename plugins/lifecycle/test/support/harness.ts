@@ -27,6 +27,10 @@ export interface Options {
   /** Runs every command the plugin runs, in place of the real one. */
   exec?: Exec;
   state?: TaskState;
+  /** Session entries after the role entry. */
+  entries?: unknown[];
+  /** The model registry knows every model but has no credential. */
+  noAuth?: boolean;
   /** The role saved in the session: lead by default; "none" saves nothing. */
   role?: "lead" | "designer" | "implementer" | "none";
   hasUI?: boolean;
@@ -231,13 +235,16 @@ export function harness(options: Options = {}) {
       getEntries: () =>
         role === "none"
           ? []
-          : [{ type: "custom", customType: "lifecycle-role", data: { kind: "role", role } }],
+          : [
+              { type: "custom", customType: "lifecycle-role", data: { kind: "role", role } },
+              ...(options.entries ?? []),
+            ],
       getSessionId: () => "s",
       buildSessionProjection: () => ({ messages: sessionMessages }),
     },
     modelRegistry: {
       find: (provider: string, id: string) => ({ provider, id }),
-      hasConfiguredAuth: () => true,
+      hasConfiguredAuth: () => !options.noAuth,
       complete: async (
         model: unknown,
         request: { messages: { content: { text: string }[] }[] },

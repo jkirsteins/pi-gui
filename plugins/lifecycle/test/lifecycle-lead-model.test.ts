@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 
-const OPUS = "claude-bridge/claude-opus-5-6";
+const OPUS = "anthropic/claude-opus-5-6";
 
 interface Opts {
   flags?: Record<string, unknown>;

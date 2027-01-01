@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
     reason = "independent facts the window sends; no two exclude each other"
 )]
 struct Input {
+    provider: Option<String>,
+    billing: Option<String>,
     model_label: Option<String>,
     thinking_level: Option<String>,
     model_is_default: bool,
@@ -28,7 +30,7 @@ struct Input {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PickerOutput<'a> {
-    badge: &'a str,
+    badge: std::borrow::Cow<'a, str>,
     is_default: bool,
     default_value: Option<&'a str>,
 }
@@ -56,6 +58,8 @@ struct Output<'a> {
 pub(crate) fn view_json(input: &str) -> String {
     let input: Input = serde_json::from_str(input).unwrap_or_default();
     let view = picker::view(&picker::Facts {
+        provider: input.provider.as_deref(),
+        billing: input.billing.as_deref(),
         model_label: input.model_label.as_deref(),
         thinking_level: input.thinking_level.as_deref(),
         model_is_default: input.model_is_default,

@@ -294,6 +294,7 @@ export function buildModelOptions(
 export function slashOptionsForCommand(
   command: ComposerSlashCommand | undefined,
   runtime?: RuntimeSnapshot,
+  current?: ModelSelection,
 ): readonly ComposerSlashOption[] {
   if (!command) {
     return [];
@@ -303,7 +304,7 @@ export function slashOptionsForCommand(
     return THINKING_OPTIONS;
   }
   if (command.kind === "model") {
-    return buildModelOptions(runtime);
+    return buildModelOptions(runtime, current);
   }
   if (command.kind === "login") {
     return buildProviderOptions(runtime?.providers ?? [], (provider) => provider.oauthSupported);
@@ -321,12 +322,13 @@ export function slashOptionsForCommand(
 export function slashOptionEmptyState(
   command: ComposerSlashCommand | undefined,
   runtime?: RuntimeSnapshot,
+  current?: ModelSelection,
 ): ComposerSlashOptionEmptyState | undefined {
   if (!command) {
     return undefined;
   }
 
-  if (command.kind === "model" && buildModelOptions(runtime).length === 0) {
+  if (command.kind === "model" && buildModelOptions(runtime, current).length === 0) {
     return {
       title: MODEL_OPTIONS_EMPTY_TITLE,
       description: MODEL_OPTIONS_EMPTY_DESCRIPTION,

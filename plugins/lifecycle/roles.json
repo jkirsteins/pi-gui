@@ -1,12 +1,12 @@
 {
-  "lead": { "model": "claude-bridge/claude-opus-5-6", "effort": "medium" },
-  "designer": { "model": "claude-bridge/claude-opus-5-6", "effort": "medium" },
-  "implementer": { "model": "claude-bridge/claude-sonnet-5-6", "effort": "low" },
+  "lead": { "model": "anthropic/claude-opus-5-6", "effort": "medium" },
+  "designer": { "model": "anthropic/claude-opus-5-6", "effort": "medium" },
+  "implementer": { "model": "anthropic/claude-sonnet-5-6", "effort": "low" },
   "reviewer": {
     "model": "openai-codex/gpt-6.2-sol",
     "effort": "high",
-    "fallback": "claude-bridge/claude-opus-5-6"
+    "fallback": "anthropic/claude-opus-5-6"
   },
-  "babysitter": { "model": "claude-bridge/claude-sonnet-5-6", "effort": "medium" },
-  "gate": { "model": "claude-bridge/claude-sonnet-5-6", "effort": "low" }
+  "babysitter": { "model": "anthropic/claude-sonnet-5-6", "effort": "medium" },
+  "gate": { "model": "anthropic/claude-sonnet-5-6", "effort": "low" }
 }

@@ -19,6 +19,8 @@ interface ModelSelectorProps {
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
   readonly billing: BillingType | undefined;
+  /** A lifecycle role thread keeps this billing type. */
+  readonly lockedBilling?: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
   readonly modelIsDefault: boolean;
   /** There is no usable default model, so the model button asks for one. */
@@ -47,6 +49,7 @@ export function ModelSelector({
   provider,
   modelId,
   billing,
+  lockedBilling,
   thinkingLevel,
   modelIsDefault,
   asksForModel = false,
@@ -70,8 +73,8 @@ export function ModelSelector({
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const modelOptions = useMemo(
-    () => buildModelOptions(runtime, { provider, modelId, billing }),
-    [runtime, provider, modelId, billing],
+    () => buildModelOptions(runtime, { provider, modelId, billing, lockedBilling }),
+    [runtime, provider, modelId, billing, lockedBilling],
   );
   const filteredModels = useMemo(() => {
     if (!modelFilter) return modelOptions;
@@ -91,6 +94,8 @@ export function ModelSelector({
     billing: shownBilling(runtime, { provider, billing }),
   };
   const view = pickerView({
+    provider,
+    billing: selection.billing,
     modelLabel:
       provider && modelId ? modelLabel(runtime, { provider, modelId, billing }) : undefined,
     thinkingLevel,

@@ -19,7 +19,6 @@ import type {
   WorkspaceRecord,
 } from "../../../../contracts/desktop-state";
 import {
-  buildModelOptions,
   isExactSlashCommand,
   buildSlashCommandSections,
   flattenSlashSections,
@@ -182,13 +181,15 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
   const selectedSlashCommand = showSlashMenu
     ? slashSuggestions[slashIndex % slashSuggestions.length]
     : undefined;
-  const slashOptions =
-    activeSlashOptionCommand?.kind === "model"
-      ? buildModelOptions(selectedModelRuntime, selectedSession?.config)
-      : slashOptionsForCommand(activeSlashOptionCommand, selectedRuntime);
+  const slashOptions = slashOptionsForCommand(
+    activeSlashOptionCommand,
+    activeSlashOptionCommand?.kind === "model" ? selectedModelRuntime : selectedRuntime,
+    selectedSession?.config,
+  );
   const activeSlashOptionEmptyState = slashOptionEmptyState(
     activeSlashOptionCommand,
     activeSlashOptionCommand?.kind === "model" ? undefined : selectedRuntime,
+    selectedSession?.config,
   );
   const modelSlashEmptyState =
     activeSlashOptionCommand?.kind === "model" && slashOptions.length === 0
