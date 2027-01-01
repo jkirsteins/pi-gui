@@ -9,8 +9,10 @@ use std::borrow::Cow;
     reason = "independent facts the window sends; no two exclude each other"
 )]
 pub struct Facts<'a> {
-    /// How the model in use is billed, when that can be said.
-    pub billing_label: Option<&'a str>,
+    /// The provider of the model in use.
+    pub provider: Option<&'a str>,
+    /// How the model in use is billed: `plan`, `extra_usage` or `api`.
+    pub billing: Option<&'a str>,
     /// The name of the model in use, when there is one.
     pub model_label: Option<&'a str>,
     /// The thread's effort; none for a model without thinking levels.
@@ -67,6 +69,17 @@ pub struct View<'a> {
 
 const DEFAULT: &str = "Default";
 
+fn billing_label(provider: Option<&str>, billing: Option<&str>) -> Option<&'static str> {
+    // No plan is claimed for "Sign in with ChatGPT" on openai.
+    match billing? {
+        "api" => Some("API key"),
+        _ if provider == Some("openai") => None,
+        "plan" => Some("Plan"),
+        "extra_usage" => Some("Extra usage"),
+        _ => None,
+    }
+}
+
 #[must_use]
 /// What the pickers show for these facts.
 pub fn view<'a>(facts: &Facts<'a>) -> View<'a> {
@@ -80,10 +93,9 @@ pub fn view<'a>(facts: &Facts<'a>) -> View<'a> {
         };
         Picker {
             badge: if model_is_default {
-                facts
-                    .billing_label
-                    .map_or(Cow::Borrowed(DEFAULT), |billing| {
-                        Cow::Owned(format!("{DEFAULT} - {billing}"))
+                billing_label(facts.provider, facts.billing)
+                    .map_or(Cow::Borrowed(DEFAULT), |label| {
+                        Cow::Owned(format!("{DEFAULT} - {label}"))
                     })
             } else {
                 Cow::Borrowed(facts.model_label.unwrap_or(fallback))
@@ -162,7 +174,7 @@ mod tests {
     #[test]
     fn a_model_on_default_names_its_billing() {
         let shown = view(&Facts {
-            billing_label: Some("API key"),
+            billing: Some("api"),
             model_is_default: true,
             ..facts()
         });

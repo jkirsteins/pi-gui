@@ -643,8 +643,9 @@ export function stageBadgeView(
 }
 
 export interface PickerFacts {
-  /** How the model is billed; named on the model button on Default. */
-  readonly billingLabel?: string | undefined;
+  /** The model's provider and billing type; the button on Default names the billing. */
+  readonly provider?: string | undefined;
+  readonly billing?: string | undefined;
   readonly modelLabel: string | undefined;
   readonly thinkingLevel: string | undefined;
   readonly modelIsDefault: boolean;

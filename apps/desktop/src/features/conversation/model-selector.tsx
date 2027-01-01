@@ -1,4 +1,4 @@
-import { BILLING_LABELS, type BillingType } from "@pi-gui/session-driver/billing";
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
@@ -93,13 +93,9 @@ export function ModelSelector({
     modelId,
     billing: shownBilling(runtime, { provider, billing }),
   };
-  // No plan is claimed for "Sign in with ChatGPT" on openai.
-  const shownType = selection.billing;
   const view = pickerView({
-    billingLabel:
-      shownType && !(provider === "openai" && shownType !== "api")
-        ? BILLING_LABELS[shownType]
-        : undefined,
+    provider,
+    billing: selection.billing,
     modelLabel:
       provider && modelId ? modelLabel(runtime, { provider, modelId, billing }) : undefined,
     thinkingLevel,
