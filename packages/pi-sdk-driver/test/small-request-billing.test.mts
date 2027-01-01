@@ -55,8 +55,7 @@ async function setup(auth: object, keys: Record<string, string>) {
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       const raw = Buffer.concat(chunks);
-      const body =
-        request.headers["content-encoding"] === "zstd" ? zstdDecompressSync(raw) : raw;
+      const body = request.headers["content-encoding"] === "zstd" ? zstdDecompressSync(raw) : raw;
       requests.push({
         path: request.url ?? "",
         model: String((JSON.parse(body.toString() || "{}") as { model?: unknown }).model),
