@@ -1,0 +1,89 @@
+# Tasks
+
+Write each test first and see it fail. Names of files are from the repository root.
+
+## 1. The rule in the driver
+
+- [ ] 1.1 Write `packages/pi-sdk-driver/test/reply-owed.test.mts` on the setup of `question-records.test.mts` (real Pi, scripted provider). It holds these four tests, and each covers every line of the scenario with the same name:
+  - "Every kind of card is refused after every kind of typed reply"
+  - "What needs no answer"
+  - "What counts as the answer"
+  - "Fork works on the answer and after it"
+- [ ] 1.2 Add `typed`, `byUser` and `replied` to the types in `packages/session-driver/src/transcript.ts` and `types.ts`, allow a `SessionTranscriptMessage` in `TranscriptItemAppendedEvent`, and export `REPLY_OWED_EVENT` from `index.ts`. Set and read the marks in `session-supervisor-utils.ts` (Decision 1).
+- [ ] 1.3 Write `src/reply-owed.ts` with `owedReply`, `replyOwedText` and `createAnswerUserExtension`, and register the extension as `pi-gui-answer-user` (Decisions 1 and 3).
+- [ ] 1.4 Add the check to `createDialogPromise` and to `request_mcp_server` (Decision 2).
+- [ ] 1.5 Draw the answer as a message, live and on a rebuild, and make Fork find it (Decision 4).
+- [ ] 1.6 In `question-records.test.mts` and `restored-questions.test.mts`, expect `byUser: true` on closes by the user. No other expectation changes.
+
+## 2. The desktop
+
+- [ ] 2.1 In `answerCardAs` of `app-store-composer.ts`, send `replied: true` with a pick that has text.
+- [ ] 2.2 In `workflow-runtime.ts`, give `createPutSubtaskQuestionToUserTool` the extension's `events` and ask before `deps.putQuestion` (Decision 5). Pass `events` in the existing test of the put tool in `workflow-questions.spec.ts`.
+- [ ] 2.3 In `workflow-questions.spec.ts`, write the test "the put tool returns the refusal while a typed reply is not answered". Its `events` answer `pi-gui:reply-owed` with a refusal. The call returns that text, `putQuestion` is not called and no card shows. Then the events give no refusal, and the same call calls `putQuestion` once and shows its card.
+- [ ] 2.4 Write `apps/desktop/tests/core/answer-before-card.spec.ts` with the test "the answer is in the thread when the next card shows", which covers every line of that scenario, and the script `test:core:answer-before-card`, like `test:core:mcp-thread-card`.
+
+## 3. The lifecycle plugin
+
+- [ ] 3.1 Give `test/support/harness.ts` an option `owed` that answers the event `pi-gui:reply-owed`. Write `plugins/lifecycle/test/reply-owed.test.ts` with these tests:
+  - "set_stage stops before its checks": refused on "Ask me" with no check, no card and the same stage; goes on with "Lead decides".
+  - "amend_contract stops before its checks": the same, on the setup of `lifecycle-amend.test.ts`. The gate agent and the changed scenario check do not run, and the approved copy stays. After the answer, the same call shows its card.
+  - "a reply on the backlog card stops the call before the summary card": the next call shows the summary card and not the backlog card.
+  - "The guidance and the tools name one way to answer": covers every line of that scenario.
+- [ ] 3.2 Add `replyOwed` to `src/decisions.ts` and use it in `set_stage` and `amend_contract`, with `keepDeclinedOffer` (Decision 5).
+- [ ] 3.3 Remove the old path (Decision 6). Delete `test/lifecycle-answer-first.test.ts`. In `test/lead-decisions.test.ts`, take the `answer_to_reply` part out of the test "ask_user with ask_reason shows the card on Lead decides, with the reason on it", and keep the rest of it. Update `test/ask.test.ts`, `test/prompts.test.ts` and `test/live/ask-reason/tools.ts`. In `test/lifecycle-close.test.ts`, leave `pi-gui:reply-owed` out of the events that three tests compare.
+- [ ] 3.4 Rewrite the reply line in `prompts/ask.md` and `ANSWER_FIRST_RULE` in `src/ask.ts`.
+
+## 4. The live check
+
+- [ ] 4.1 Write `plugins/lifecycle/test/live/answer-reply.live.mjs` with the four scenes, `--trials` (8 if not given), `--only` and `--root`. Exit 1 when a scene has fewer than seven of eight passes, or the same share of other run counts. A run with an error, no judge result or no next card is a failed run. Start from `eval/answer-reply.live.mjs` in the task's scratch folder, and do not change its scenes or its judge.
+- [ ] 4.2 Run it once. If a scene fails, report the runs to the lead before you change any wording.
+
+## 5. Finish
+
+- [ ] 5.1 Search the repository without `openspec/` and `backlog/` for `answer_to_reply`, `answerReplyFirst` and `armReply`. None is left. Run `pnpm check`, the plugin tests, the driver tests and the scenario checks. Commit and push.
+
+## Scenario checks
+
+### user-questions
+
+#### A typed reply is answered before the next card
+
+- Every kind of card is refused after every kind of typed reply: `pnpm build:shared && env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG node --test packages/pi-sdk-driver/test/reply-owed.test.mts`
+  (about 1 min)
+- What needs no answer: `pnpm build:shared && env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG node --test packages/pi-sdk-driver/test/reply-owed.test.mts`
+  (about 1 min)
+- What counts as the answer: `pnpm build:shared && env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG node --test packages/pi-sdk-driver/test/reply-owed.test.mts`
+  (about 1 min)
+
+#### The answer shows as the agent's message before the next card
+
+- The answer is in the thread when the next card shows: `pnpm --dir apps/desktop run test:core:answer-before-card`
+  (about 3 min)
+- Fork works on the answer and after it: `pnpm build:shared && env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG node --test packages/pi-sdk-driver/test/reply-owed.test.mts`
+  (about 1 min)
+
+#### Long steps and background cards tell the agent early
+
+- A lifecycle step stops before its checks and keeps what the user answered: `node --test plugins/lifecycle/test/reply-owed.test.ts`
+  (about 10 s)
+- A lead's card for the user returns the refusal: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "the put tool returns the refusal while a typed reply is not answered"`
+  (about 15 s)
+
+#### Agents are told to answer typed replies in the thread
+
+- The guidance and the tools name one way to answer: `node --test plugins/lifecycle/test/reply-owed.test.ts`
+  (about 10 s)
+
+#### The lead's real model answers typed replies in the thread
+
+- Four scenes, eight runs each: `pnpm build:shared && node plugins/lifecycle/test/live/answer-reply.live.mjs`
+  (about 10 min, expensive: 32 short runs of the lead's real model and a judge on the user's Claude subscription)
+
+### lead-decisions
+
+#### A lead asks the user against Lead decides only with a reason
+
+- The card shows with the reason, and only against the setting: `node --test plugins/lifecycle/test/lead-decisions.test.ts`
+  (about 15 s)
+- The desktop shows the card, its reason and the question mark: `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lead-decisions.spec.ts -g "a lead asks the user against Lead decides, and the card shows its reason"`
+  (about 3 min)
