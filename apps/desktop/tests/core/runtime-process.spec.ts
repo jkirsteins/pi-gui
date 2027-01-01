@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -175,6 +175,16 @@ async function familyPid(rig: Rig, title: string): Promise<number> {
 async function send(window: Page, text: string): Promise<void> {
   await window.getByTestId("composer").fill(text);
   await window.getByTestId("send").click();
+}
+
+/**
+ * With an empty composer, Send reads "Send message" only once the window shows the thread idle.
+ * A reply shows, and a message is saved, while the run that did so is still ending.
+ */
+async function expectIdle(window: Page): Promise<void> {
+  await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Send message", {
+    timeout: 30_000,
+  });
 }
 
 function reply(window: Page, text: string) {
@@ -662,20 +672,121 @@ test("a runtime crash stops the family until its next use and the running turn e
   }
 });
 
-test("a send cut off before pi took it gives the text back and shows the error", async () => {
-  test.setTimeout(150_000);
+/**
+ * A project extension whose hooks run after pi accepted or started a message and before pi saved
+ * it. While `switchFile` exists, they end pi's process there.
+ */
+async function installKillBeforeSave(workspacePath: string, switchFile: string): Promise<void> {
+  const extension = join(workspacePath, ".pi", "extensions", "kill-before-save");
+  await mkdir(extension, { recursive: true });
+  await writeFile(
+    join(extension, "index.ts"),
+    `import { existsSync } from "node:fs";
+export default function (pi) {
+  let last = "";
+  // Long enough for what pi already reported to reach the app.
+  const die = async () => {
+    if (!existsSync(${JSON.stringify(switchFile)})) return;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    process.kill(process.pid, "SIGKILL");
+  };
+  pi.on("input", (event) => {
+    last = event.text;
+  });
+  pi.on("agent_start", async () => {
+    if (last === "die after accept") await die();
+  });
+  pi.on("message_end", async (event) => {
+    if (event.message.role !== "user") return;
+    if (JSON.stringify(event.message.content).includes("die queued")) await die();
+    // Kills in the first turn of the loop after pi's append; any later, pi-gui hears of the save.
+    if (JSON.stringify(event.message.content).includes("die saved") && existsSync(${JSON.stringify(switchFile)})) {
+      setImmediate(() => process.kill(process.pid, "SIGKILL"));
+    }
+  });
+}
+`,
+  );
+  await writeFile(switchFile, "");
+}
+
+/** How often pi saved a user message with this text. */
+async function savedCount(rig: Rig, text: string): Promise<number> {
+  const files = await readdir(rig.agentDir, { recursive: true });
+  let count = 0;
+  for (const file of files.filter((name) => name.endsWith(".jsonl"))) {
+    count += (await readLines(join(rig.agentDir, file))).filter(
+      (line) => line.includes('"role":"user"') && line.includes(text),
+    ).length;
+  }
+  return count;
+}
+
+test("a message pi accepted but did not save becomes a failed message", async () => {
+  test.setTimeout(240_000);
   const rig = await setUp();
   try {
-    await installSendGateExtension(rig.workspacePath, rig.file("send-gate"));
+    const switchFile = rig.file("kill-switch");
+    await installKillBeforeSave(rig.workspacePath, switchFile);
     await withDraft(rig, "Cut off");
-    await send(rig.window, "crash me");
-    await expect(rig.window.getByTestId("composer")).toHaveValue("crash me");
-    await expect(
-      rig.window.getByRole("alert").filter({ hasText: "The pi runtime process exited" }),
-    ).toBeVisible();
-    await expect(rig.window.locator(".timeline-item--user", { hasText: "crash me" })).toHaveCount(
-      0,
+    const composer = rig.window.getByTestId("composer");
+    const rows = (text: string) => rig.window.locator(".timeline-item--user", { hasText: text });
+    const failedStatus = rig.window.getByTestId("send-status");
+
+    await expectIdle(rig.window);
+    await send(rig.window, "die after accept");
+    await expect(failedStatus).toContainText("Failed to send", { timeout: 30_000 });
+    await expect(failedStatus).toContainText("The pi runtime process exited");
+    await expect(rows("die after accept")).toHaveCount(1);
+    await expect(composer).toHaveValue("");
+    expect(await savedCount(rig, "die after accept")).toBe(0);
+
+    await rm(switchFile);
+    await failedStatus.getByRole("button", { name: "Retry" }).click();
+    await expect(failedStatus).toHaveCount(0, { timeout: 30_000 });
+    await expect(rows("die after accept")).toHaveCount(1);
+    await expect.poll(() => savedCount(rig, "die after accept")).toBe(1);
+    await expect(reply(rig.window, "Thread title")).toBeVisible({ timeout: 30_000 });
+    await expectIdle(rig.window);
+
+    await writeFile(switchFile, "");
+    const go = rig.file("reply-go");
+    await send(rig.window, `tool spin_on_signal ${JSON.stringify({ go, gate: rig.file("gate") })}`);
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run", {
+      timeout: 30_000,
+    });
+    await send(rig.window, "die queued");
+    await expect(rig.window.getByTestId("queued-composer-messages")).toContainText("die queued", {
+      timeout: 30_000,
+    });
+    await writeFile(go, "");
+    await expect(composer).toHaveValue("die queued", { timeout: 30_000 });
+    await expect(rows("die queued").filter({ hasNotText: "spin_on_signal" })).toHaveCount(0);
+    expect(await savedCount(rig, "die queued")).toBe(0);
+
+    const goSaved = rig.file("saved-go");
+    await composer.fill("");
+    await send(
+      rig.window,
+      `tool spin_on_signal ${JSON.stringify({ go: goSaved, gate: rig.file("gate") })}`,
     );
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run", {
+      timeout: 30_000,
+    });
+    await send(rig.window, "die saved");
+    await send(rig.window, "still waiting");
+    await expect(rig.window.getByTestId("queued-composer-messages")).toContainText(
+      "still waiting",
+      {
+        timeout: 30_000,
+      },
+    );
+    await writeFile(goSaved, "");
+    await expect(rig.window.getByTestId("queued-composer-messages")).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    await expect(composer).toHaveValue("still waiting", { timeout: 30_000 });
+    expect(await savedCount(rig, "die saved")).toBe(1);
   } finally {
     await tearDown(rig);
   }
@@ -1675,7 +1786,7 @@ test("a thread message steers past a queued shell command", async () => {
   }
 });
 
-test("a follow-up that Restart pi cut off goes back to the composer", async () => {
+test("a follow-up that Restart pi cut off becomes a failed message", async () => {
   test.setTimeout(150_000);
   let gate = "";
   const rig = await setUp({
@@ -1705,8 +1816,9 @@ test("a follow-up that Restart pi cut off goes back to the composer", async () =
     await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
     await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
     await starter.catch(() => undefined);
-    await expect(rig.window.getByTestId("composer")).toHaveValue(unsent);
-    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(unsent);
+    const row = rig.window.locator(".timeline-item--user", { hasText: unsent });
+    await expect(row.getByTestId("send-status")).toContainText("Failed to send");
+    await expect(rig.window.getByTestId("composer")).toHaveValue("");
   } finally {
     await rm(gate, { force: true });
     await tearDown(rig);
@@ -1757,14 +1869,18 @@ test("a refused follow-up and the moved queue both stay in the composer after Re
         const draft = (await getDesktopState(rig.window)).composerDraft;
         return [accepted, refused].map((text) => draft.split(text).length - 1);
       })
-      .toEqual([1, 1]);
+      .toEqual([1, 0]);
+    // The refused one stays as a failed row instead.
+    const row = rig.window.locator(".timeline-item--user", { hasText: refused });
+    await expect(row).toHaveCount(1);
+    await expect(rig.window.getByTestId("send-status")).toContainText("Failed to send");
   } finally {
     await rm(gate, { force: true });
     await tearDown(rig);
   }
 });
 
-test("two identical follow-ups both stay in the composer after Restart pi", async () => {
+test("two identical follow-ups are both kept after Restart pi", async () => {
   test.setTimeout(150_000);
   let gate = "";
   let go = "";
@@ -1803,9 +1919,12 @@ test("two identical follow-ups both stay in the composer after Restart pi", asyn
     await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
     await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
     await starter.catch(() => undefined);
-    await expect
-      .poll(async () => (await getDesktopState(rig.window)).composerDraft)
-      .toBe(`${accepted}\n\n${refused}`);
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(accepted);
+    const row = rig.window.locator(".timeline-item--user", { hasText: refused });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByTestId("send-status")).toContainText("Failed to send", {
+      timeout: 30_000,
+    });
   } finally {
     await rm(gate, { force: true });
     await tearDown(rig);

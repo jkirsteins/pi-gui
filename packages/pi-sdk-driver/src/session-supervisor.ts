@@ -617,10 +617,10 @@ interface ManagedSessionRecord {
   startingQueuedMessage: SessionQueuedMessage | undefined;
   /** The phone mark for the user message the next prompt starts. */
   nextUserSentFrom: "phone" | undefined;
-  /** The phone mark for the user message pi is persisting now. */
-  userSentFrom: "phone" | undefined;
   /** The id of the user message pi is on, written back before pi saves it. */
   userMessageId: string | undefined;
+  /** Tells the sender that pi took its message, once pi has saved it. */
+  promptSave: PromptSave | undefined;
   queuedStartScheduled: boolean;
   /** The latest rebuild of pi's queue from queuedMessages (see changeQueue). */
   piQueueSync: Promise<void>;
@@ -751,6 +751,15 @@ function cardOriginOf(opts: unknown): { subtask?: QuestionRecordSubtask; from?: 
 function decisionTypeOf(opts: unknown): { decisionType?: string } {
   const type = (opts as { decisionType?: unknown } | undefined)?.decisionType;
   return typeof type === "string" && type ? { decisionType: type } : {};
+}
+
+const MESSAGE_NOT_SAVED_ERROR = "pi could not save the message.";
+
+/** Whether pi saved the message of one prompt; the first save tried for that message decides. */
+interface PromptSave {
+  readonly messageId: string | undefined;
+  readonly report: () => void;
+  saved: boolean | undefined;
 }
 
 export class SessionSupervisor {
@@ -1267,14 +1276,7 @@ export class SessionSupervisor {
       if (!sessionFile) return false;
       sessionManager = SessionManager.open(sessionFile);
     }
-    return sessionManager
-      .getEntries()
-      .some(
-        (entry) =>
-          entry.type === "message" &&
-          entry.message.role === "user" &&
-          messageIdOf(entry.message) === messageId,
-      );
+    return hasSavedUserMessage(sessionManager, messageId);
   }
 
   async getTranscript(sessionRef: SessionRef): Promise<SessionTranscriptItem[]> {
@@ -2279,6 +2281,7 @@ export class SessionSupervisor {
       throw await undoRefusedSend(sessionBusyError());
     }
     let refused: Error | undefined;
+    let accepted = false;
 
     try {
       const images = input.attachments?.flatMap(
@@ -2295,8 +2298,16 @@ export class SessionSupervisor {
       );
       const promptText = injectFileAttachmentPreamble(input.text, input.attachments);
       // Over the runtime process the callback returns a promise, which rejects when main is gone.
-      const preflightResult = (): void => {
+      const reportAccepted = (): void => {
+        accepted = true;
         Promise.resolve(input.onAccepted?.()).catch(() => undefined);
+      };
+      let promptSave: PromptSave | undefined;
+      const preflightResult = (result?: string): void => {
+        if (result === "started") {
+          promptSave = { messageId: input.messageId, report: reportAccepted, saved: undefined };
+          record.promptSave = promptSave;
+        } else reportAccepted();
       };
       if (isQueuedMessage) {
         // The queued-vs-prompt decision was made before the persistSnapshot/emit
@@ -2376,8 +2387,10 @@ export class SessionSupervisor {
               },
               input.messageId,
             );
+            if (promptSave && !promptSave.saved) throw new Error(MESSAGE_NOT_SAVED_ERROR);
           }
         } finally {
+          record.promptSave = undefined;
           record.nextUserSentFrom = undefined;
           record.promptStarting = false;
           // No run started for this prompt, so a pause asked for meanwhile has nothing to end.
@@ -2423,6 +2436,7 @@ export class SessionSupervisor {
         sessionRef: record.ref,
         timestamp: nowIso(),
         error: toSessionErrorInfo(error, "SEND_FAILED"),
+        ...(input.messageId && !accepted ? { unsentMessageId: input.messageId } : {}),
         ...(runId ? { runId } : {}),
         ...(record.handQueueOnRunStart ? { resumeNotStarted: true as const } : {}),
       });
@@ -2493,7 +2507,7 @@ export class SessionSupervisor {
           .filter(
             (message) =>
               !record.startedQueuedMessageIds.has(message.id) &&
-              !takenThreadMessage(record, session, message),
+              !alreadyTaken(record, session, message),
           )
           .map((message) => {
             const taken = record.taken.find((item) => item.id === message.id);
@@ -2521,7 +2535,7 @@ export class SessionSupervisor {
           record.queuedMessages = previous.filter(
             (message) =>
               !record.startedQueuedMessageIds.has(message.id) &&
-              !takenThreadMessage(record, session, message),
+              !alreadyTaken(record, session, message),
           );
           for (const id of record.acceptedQueuedMessageIds) {
             if (!acceptedBefore.has(id)) record.acceptedQueuedMessageIds.delete(id);
@@ -2695,6 +2709,7 @@ export class SessionSupervisor {
       .then(async () => {
         await this.settleReloadsBeforeSend(record);
         let first: SessionQueuedMessage | undefined;
+        let dropped = false;
         let sent: Promise<void> | undefined;
         const gate = this.queuedStartGate;
         let candidate: SessionQueuedMessage | undefined;
@@ -2730,7 +2745,9 @@ export class SessionSupervisor {
             record.queuedStartRecheck = true;
             return false;
           }
+          const listed = record.queuedMessages.length;
           const pending = forgetDeliveredQueuedMessages(record, session);
+          dropped = pending.length < listed;
           // pi delivers steering before follow-ups, so a steer goes first, unless a shell command
           // is ahead of it.
           first = heldByPi(pending).find((message) => message.mode === "steer") ?? pending[0];
@@ -2765,11 +2782,18 @@ export class SessionSupervisor {
         });
         if (!first || !sent) {
           if (granted && candidate) gate?.release(record.ref, candidate.id);
+          if (dropped) await this.saveQueueChange(record);
           return;
         }
         const starting = first;
         try {
           await sent;
+          if (record.startingQueuedMessage === starting) {
+            // An extension handled it, so pi saves no message.
+            record.startingQueuedMessage = undefined;
+            record.updatedAt = nowIso();
+            await this.saveQueueChange(record);
+          }
           const answer = starting.threadMessage?.restoredAnswer;
           if (answer) {
             await this.catalogs.sessions
@@ -2787,6 +2811,7 @@ export class SessionSupervisor {
               record.startedQueuedMessageIds.delete(starting.id);
               record.queuedStartFailed = true;
               record.queuedMessages = [starting, ...record.queuedMessages];
+              record.startingQueuedMessage = undefined;
             });
             record.updatedAt = nowIso();
             await this.persistSnapshot(record);
@@ -3629,8 +3654,8 @@ export class SessionSupervisor {
       heldThreadMessages: [],
       startingQueuedMessage: undefined,
       nextUserSentFrom: undefined,
-      userSentFrom: undefined,
       userMessageId: undefined,
+      promptSave: undefined,
       queuedStartScheduled: false,
       piQueueSync: Promise.resolve(),
       queuedStartRecheck: false,
@@ -4681,6 +4706,36 @@ export class SessionSupervisor {
     }
   }
 
+  /** Runs right after pi's append. pi takes a message it could not write out of the session again. */
+  private noteUserMessageSaved(
+    record: ManagedSessionRecord,
+    message: unknown,
+    queued: SessionQueuedMessage | undefined,
+  ): void {
+    const entry = record.session?.sessionManager.getLeafEntry();
+    const saved = entry?.type === "message" && entry.message === message;
+    const prompt = record.promptSave;
+    if (
+      prompt?.saved === undefined &&
+      (prompt?.messageId === undefined || prompt.messageId === messageIdOf(message))
+    ) {
+      if (prompt) prompt.saved = saved;
+      if (saved) prompt?.report();
+    }
+    if (!saved || !queued) return;
+    if (record.startingQueuedMessage === queued) record.startingQueuedMessage = undefined;
+    record.updatedAt = nowIso();
+    this.queueDriverEvents(record, [
+      {
+        type: "queuedMessageStarted",
+        sessionRef: record.ref,
+        timestamp: record.updatedAt,
+        message: queued,
+      },
+      sessionUpdatedEvent(record),
+    ]);
+  }
+
   private queueDriverEvents(
     record: ManagedSessionRecord,
     events: readonly SessionDriverEvent[],
@@ -4794,24 +4849,18 @@ export class SessionSupervisor {
         // pi emits both for a user message; only the start may match, or a second queued
         // message with the same text would count as started too.
         if (event.type === "message_start" && event.message.role === "user") {
-          const queuedMessage =
-            takeStartingQueuedMessage(record, timestamp) ??
-            reconcileQueuedMessagesForStartedUserMessage(record, event.message, timestamp);
-          record.userSentFrom = queuedMessage?.sentFrom ?? record.nextUserSentFrom;
-          record.nextUserSentFrom = undefined;
           record.userMessageId = messageIdOf(event.message);
-          if (queuedMessage) {
-            record.startedQueuedMessageIds.add(queuedMessage.id);
-            this.updatePreviewFromMessage(record, event.message);
-            return [
-              {
-                type: "queuedMessageStarted" as const,
-                sessionRef: record.ref,
-                timestamp,
-                message: queuedMessage,
-              },
-              sessionUpdatedEvent(record),
-            ];
+          if (record.userMessageId && record.startingQueuedMessage?.id !== record.userMessageId) {
+            putBackUnsaved(record);
+          }
+          if (!record.startingQueuedMessage) {
+            record.startingQueuedMessage = reconcileQueuedMessagesForStartedUserMessage(
+              record,
+              event.message,
+              timestamp,
+            );
+            if (record.startingQueuedMessage)
+              record.startedQueuedMessageIds.add(record.startingQueuedMessage.id);
           }
         }
         if (event.type === "message_start" && event.message.role === "custom") {
@@ -4843,12 +4892,19 @@ export class SessionSupervisor {
           // An extension's message_end hook can replace the message, which drops the field.
           if (record.userMessageId) setMessageId(event.message, record.userMessageId);
           record.userMessageId = undefined;
-          if (record.userSentFrom === "phone") {
+          const starting = record.startingQueuedMessage;
+          const queued =
+            starting && starting.id === messageIdOf(event.message) ? starting : undefined;
+          if ((queued?.sentFrom ?? record.nextUserSentFrom) === "phone") {
             record.session?.sessionManager.appendCustomEntry(SENT_FROM_CUSTOM_TYPE, {
               device: "phone",
             });
           }
-          record.userSentFrom = undefined;
+          record.nextUserSentFrom = undefined;
+          const { message } = event;
+          // The message stays queued until then, so a process that dies before the save loses nothing.
+          queueMicrotask(() => this.noteUserMessageSaved(record, message, queued));
+          if (queued) return [];
         }
         if (event.type === "message_end" && event.message.role === "custom") {
           this.appendCustomMessageItem(record, event.message);
@@ -4973,6 +5029,7 @@ export class SessionSupervisor {
       case "agent_settled": {
         // pi announced none of these: they are plain queued messages again.
         record.taken = [];
+        putBackUnsaved(record);
         const outcome = record.cancellationRequested
           ? { status: "cancelled" as const }
           : record.pendingRunOutcome;
@@ -5972,14 +6029,25 @@ function queuedMessageFromInput(
  * holds is the last of each kind, as many as it counts; the rest count as started. Call it only
  * when pi's queue was built from the list (no rebuild in flight).
  */
-/** A thread message pi already holds for its next run, or already has in the session. */
-function takenThreadMessage(
+function hasSavedUserMessage(sessionManager: SessionManager, messageId: string): boolean {
+  return sessionManager
+    .getEntries()
+    .some(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.role === "user" &&
+        messageIdOf(entry.message) === messageId,
+    );
+}
+
+/** A message the session already has, or a thread message pi holds for its next run. */
+function alreadyTaken(
   record: ManagedSessionRecord,
   session: AgentSession,
   message: SessionQueuedMessage,
 ): boolean {
   const id = message.threadMessage?.id;
-  if (id === undefined) return false;
+  if (id === undefined) return hasSavedUserMessage(session.sessionManager, message.id);
   return (
     record.heldThreadMessages.some((held) => held.threadMessage?.id === id) ||
     sessionHasThreadMessage(session, id)
@@ -6037,16 +6105,14 @@ function threadMessagesBeforeShell(
   ];
 }
 
-/** pi's first user message after a queued message started a turn is that message. */
-function takeStartingQueuedMessage(
-  record: ManagedSessionRecord,
-  timestamp: string,
-): SessionQueuedMessage | undefined {
-  const started = record.startingQueuedMessage;
-  if (!started || started.threadMessage) return undefined;
+/** A started message that pi did not save goes back to the front, and waits for the person. */
+function putBackUnsaved(record: ManagedSessionRecord): void {
+  const starting = record.startingQueuedMessage;
+  if (!starting || starting.threadMessage) return;
   record.startingQueuedMessage = undefined;
-  record.updatedAt = timestamp;
-  return started;
+  record.startedQueuedMessageIds.delete(starting.id);
+  record.queuedStartFailed = true;
+  record.queuedMessages = [starting, ...record.queuedMessages];
 }
 
 /** pi announces a thread message's start by the id in its details. */
@@ -6169,7 +6235,10 @@ function withCurrentQueue(
     ...event,
     snapshot: {
       ...rest,
-      ...snapshotQueuedMessages(record.queuedMessages),
+      ...snapshotQueuedMessages([
+        ...(record.startingQueuedMessage ? [record.startingQueuedMessage] : []),
+        ...record.queuedMessages,
+      ]),
       ...snapshotHeldThreadMessages(record.heldThreadMessages),
     },
   };

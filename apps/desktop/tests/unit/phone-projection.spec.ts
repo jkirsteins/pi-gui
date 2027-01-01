@@ -1900,3 +1900,38 @@ test("each row carries its pause and its pause action", () => {
   });
   expect([...rows.values()].filter((row) => row.needs_you).map((row) => row.title)).toEqual(["Q"]);
 });
+
+test("a workflow thread is projected without a working stage", () => {
+  const merged = {
+    url: "https://github.com/acme/widgets/pull/7",
+    repository: "acme/widgets",
+    number: 7,
+    state: "merged" as const,
+  };
+  const base = flowFixture([flowNode("TASK-9.1", 1, ["wt1", "S"])], { wt1: ["S"] });
+  const stages = (title: string, pullRequests?: (typeof merged)[]) => {
+    const state = {
+      ...base,
+      workspaces: base.workspaces.map((entry) =>
+        entry.id === "main"
+          ? {
+              ...entry,
+              sessions: [
+                session("F", title, 1, { pullRequests }),
+                session("P", "[Discuss] Plain", 9),
+              ],
+            }
+          : { ...entry, sessions: [session("S", "[Build] TASK-9.1: First", 2)] },
+      ),
+    } as DesktopAppState;
+    const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+    return ["main:F", "wt1:S", "main:P"].map((id) => [byId.get(id)?.title, byId.get(id)?.stage]);
+  };
+  const others = [
+    ["First", "build"],
+    ["Plain", "discuss"],
+  ];
+  expect(stages("[Discuss] Epic")).toEqual([["Epic", undefined], ...others]);
+  expect(stages("[Discuss] Epic", [merged])).toEqual([["Epic", undefined], ...others]);
+  expect(stages("[Done] Epic")).toEqual([["Epic", "done"], ...others]);
+});

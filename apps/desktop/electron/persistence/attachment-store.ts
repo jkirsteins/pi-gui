@@ -1,6 +1,11 @@
 import { readdir, unlink } from "node:fs/promises";
-import { join } from "node:path";
-import { readJsonWithBackup, writeFileAtomicQueued } from "./atomic-file-write";
+import { basename, dirname, join } from "node:path";
+import {
+  enqueueWrite,
+  pathsBeingWritten,
+  readJsonWithBackup,
+  writeFileAtomicQueued,
+} from "./atomic-file-write";
 import type { ComposerAttachment } from "../../contracts/desktop-state";
 
 export class AttachmentStore {
@@ -27,26 +32,40 @@ export class AttachmentStore {
   }
 
   async write(sessionKey: string, data: readonly ComposerAttachment[]): Promise<void> {
-    decodeAttachments(data);
+    const kept = new Set(decodeAttachments(data).map((attachment) => attachment.id));
     await writeFileAtomicQueued(
       this.filePath(sessionKey),
       `${JSON.stringify(data, null, 2)}\n`,
       decodeAttachments,
+      {
+        removeBackupWhen: (saved) =>
+          (saved as ComposerAttachment[]).some(
+            (attachment) => attachment.kind === "image" && !kept.has(attachment.id),
+          ),
+      },
     );
   }
 
+  /** Also the keys whose first write still runs, so a removal does not miss them. */
   async listKeys(): Promise<string[]> {
-    let entries: string[];
+    // Taken before the directory is read: a write that ends meanwhile is in one of the two.
+    const names = pathsBeingWritten()
+      .filter((path) => dirname(path) === this.rootDir)
+      .map((path) => basename(path));
     try {
-      entries = await readdir(this.rootDir);
+      names.push(...(await readdir(this.rootDir)));
     } catch (error) {
-      if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")
-        return [];
-      throw error;
+      if (!(
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ))
+        throw error;
     }
 
     const keys: string[] = [];
-    for (const name of entries) {
+    for (const name of new Set(names)) {
       if (!name.endsWith(".json")) {
         continue;
       }
@@ -64,16 +83,28 @@ export class AttachmentStore {
     return keys;
   }
 
+  /** A kill during a write leaves its images in a temporary file. Call before the first write. */
+  async removeUnfinishedWrites(): Promise<void> {
+    const names = await readdir(this.rootDir).catch(() => []);
+    await Promise.all(
+      names
+        .filter((name) => name.endsWith(".tmp"))
+        .map((name) => this.unlinkIfPresent(join(this.rootDir, name))),
+    );
+  }
+
   async remove(sessionKey: string): Promise<void> {
-    // Never prune an entry whose contents we cannot understand.
-    if ((await readJsonWithBackup(this.filePath(sessionKey))).corrupted) {
-      throw new Error(
-        `Cannot prune corrupt saved attachments at ${this.filePath(sessionKey)}; original data was retained.`,
-      );
-    }
-    await this.read(sessionKey);
-    await this.unlinkIfPresent(this.filePath(sessionKey));
-    await this.unlinkIfPresent(`${this.filePath(sessionKey)}.bak`);
+    await enqueueWrite(this.filePath(sessionKey), async () => {
+      // Never prune an entry whose contents we cannot understand.
+      if ((await readJsonWithBackup(this.filePath(sessionKey))).corrupted) {
+        throw new Error(
+          `Cannot prune corrupt saved attachments at ${this.filePath(sessionKey)}; original data was retained.`,
+        );
+      }
+      await this.read(sessionKey);
+      await this.unlinkIfPresent(this.filePath(sessionKey));
+      await this.unlinkIfPresent(`${this.filePath(sessionKey)}.bak`);
+    });
   }
 
   private async unlinkIfPresent(path: string): Promise<void> {

@@ -2,7 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import type { Assignment } from "./assign.ts";
 import { checkCost, formatDuration } from "./check-cost.ts";
-import { parseChange, reviewBar, scenarioChecks, specFiles } from "./spec.ts";
+import {
+  noSpecsReason,
+  parseChange,
+  reviewBar,
+  scenarioChecks,
+  skipsSpecs,
+  specFiles,
+} from "./spec.ts";
 
 const PROPOSAL_LIMIT = 900;
 
@@ -289,6 +296,8 @@ export function costSection(
   changeDir: string,
   projectList: string[],
 ): { markdown: string; expensive: number } {
+  if (skipsSpecs(changeDir))
+    return { markdown: "**Checks:** none. This change has no specs.", expensive: 0 };
   const { requirements } = parseChange(changeDir);
   const cost = checkCost(
     requirements.flatMap((requirement) => requirement.scenarios),
@@ -339,12 +348,15 @@ export function designSummary(
   const { requirements } = parseChange(changeDir);
   const count = requirements.reduce((sum, requirement) => sum + requirement.scenarios.length, 0);
   const parts: string[] = [costSection(changeDir, projectList).markdown];
+  const noSpecs = skipsSpecs(changeDir);
+  if (noSpecs) parts.push(`**No specs**\n\n${noSpecsReason(changeDir) ?? "no reason given"}`);
   if (changes) parts.push(`**What changes**\n\n${changes}`);
   const bar = reviewBar(changeDir);
   if (bar) parts.push(`**Review bar**\n\n${bar}`);
-  parts.push(
-    `**Acceptance criteria** (${count} ${count === 1 ? "scenario" : "scenarios"}, each with the command that proves it)`,
-  );
+  if (!noSpecs)
+    parts.push(
+      `**Acceptance criteria** (${count} ${count === 1 ? "scenario" : "scenarios"}, each with the command that proves it)`,
+    );
   for (const requirement of requirements) {
     const scenarios = requirement.scenarios.map(
       (scenario) => `- ${scenario.name}  \n  ${codeSpan(scenario.verifiedBy ?? "no check")}`,

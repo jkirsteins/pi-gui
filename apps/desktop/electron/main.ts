@@ -1566,6 +1566,7 @@ app
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
             getThreadTranscript: (sessionRef) => store.getThreadTranscript(sessionRef),
             threadIntent: (sessionRef) => threadIntents.read(sessionRef),
+            loadModels: (workspaceId) => store.loadWorkspaceRuntime(workspaceId),
             send: (message) => bridgeOwner.sendToPhone(message),
             uploads: {
               root: path.join(configuredUserDataDir, "remote-uploads"),

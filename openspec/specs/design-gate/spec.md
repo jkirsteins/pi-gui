@@ -24,7 +24,7 @@ The system SHALL refuse to start building while a scenario of the change has no 
 
 ### Requirement: The change must validate
 
-The system SHALL refuse to start building when `openspec validate <change> --strict` fails, when the change does not exist, or when it has no scenarios.
+The system SHALL refuse to start building when `openspec validate <change> --strict` fails, or when the change does not exist. It SHALL also refuse a change that has no scenarios, unless the change is marked as having no specs and its proposal says why. The mark is OpenSpec's `skip_specs: true`. The reason is the text under the `## No specs` heading of `proposal.md`.
 
 #### Scenario: Validation failure is reported
 
@@ -33,8 +33,18 @@ The system SHALL refuse to start building when `openspec validate <change> --str
 
 #### Scenario: Missing or empty change
 
-- **WHEN** the change folder does not exist, or it has no scenarios
+- **WHEN** the change folder does not exist, or it has no scenarios and is not marked as having no specs
 - **THEN** the gate fails
+
+#### Scenario: A change without specs that says why
+
+- **WHEN** a change is marked as having no specs and its proposal gives the reason
+- **THEN** the gate passes without any scenario
+
+#### Scenario: A change without specs that does not say why
+
+- **WHEN** a change is marked as having no specs and its proposal gives no reason
+- **THEN** the gate fails and asks for the reason in `proposal.md`
 
 ### Requirement: Independent checklist check
 
@@ -312,6 +322,23 @@ The main specs under `openspec/specs` SHALL contain no `Verified by` line. The p
 - **THEN** no file under `openspec/specs` has a line that starts with `- **Verified by:**`
 - **AND** neither `plugins/lifecycle/bin/check-specs.mjs` nor `plugins/lifecycle/test/check-specs.test.ts` exists
 
+### Requirement: The design check rejects scenarios that read as tests
+
+The independent design check SHALL fail a new or reworded scenario that reads as a test description, and a regression scenario that stands in for an amended rule. The failure SHALL name the scenario and the reason. Exact product or protocol values, important edge cases and scenarios that the main specs already hold unchanged SHALL NOT fail for this.
+
+#### Scenario: The check asks about test descriptions
+
+- **WHEN** the independent design check runs
+- **THEN** it asks about arbitrary fixture values, listed input variants, assertions on internal calls or code structure, and unrelated cases joined with AND
+- **AND** it asks whether a regression scenario stands in for an amended rule
+- **AND** it says that exact product or protocol values and important edge cases pass
+
+#### Scenario: A change carries old scenarios along
+
+- **WHEN** a change repeats an unchanged scenario from the main specs next to new and reworded ones
+- **THEN** the check is told to judge the new and the reworded scenarios
+- **AND** the unchanged scenario is not among them
+
 ### Requirement: Every scenario check states how long it takes
 
 A check line in the `## Scenario checks` section of `tasks.md` MAY be followed by a cost line, indented, in brackets: `(about <number> <unit>)` or `(about <number> <unit>, expensive: <why>)`, where the unit is `s`, `min` or `h`. The check line itself SHALL not change. The design gate SHALL refuse to start building while a mapped scenario has no valid duration. Each failure SHALL name the `tasks.md` line and the expected format.
@@ -385,3 +412,28 @@ The code that finds expensive checks and the designer's instructions SHALL name 
 
 - **WHEN** `plugins/lifecycle/src/check-cost.ts` and `plugins/lifecycle/prompts/designer.md` are read
 - **THEN** neither matches, ignoring case, any of the words "pi-gui", "iOS", "iPhone", "Xcode", "xcodebuild", "simctl", "Playwright" or "Electron"
+
+### Requirement: The approval request says that a change has no specs
+
+For a change marked as having no specs, the request to approve the design SHALL say that the change has no specs and no checks, and SHALL show the reason. It SHALL show no acceptance criteria.
+
+#### Scenario: Approving a change without specs
+
+- **WHEN** the user is asked to approve a change that is marked as having no specs
+- **THEN** the request says that the change has no specs and shows the reason from the proposal
+- **AND** it lists no acceptance criteria
+
+### Requirement: The design check keeps specs to product behaviour
+
+One-off work is work that is done once and changes no product behaviour, such as a release or a documentation edit. The independent design check SHALL refuse one-off work that is written as a requirement or a scenario. It SHALL refuse a change to product behaviour that no scenario covers, also in a change marked as having no specs. It SHALL NOT ask for a scenario for one-off work.
+
+#### Scenario: One-off work written as a scenario
+
+- **WHEN** the independent design check runs
+- **THEN** it asks whether a new or reworded scenario, or its requirement, describes one-off work instead of lasting product behaviour
+
+#### Scenario: A behaviour change without a scenario
+
+- **WHEN** the independent design check runs
+- **THEN** it asks whether a scenario covers every change to product behaviour, and says that a reason for having no specs does not excuse one
+- **AND** it says that one-off work needs no scenario

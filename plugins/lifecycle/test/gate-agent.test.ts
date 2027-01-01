@@ -123,3 +123,50 @@ test("an independent check that times out or is stopped fails", async () => {
   assert.match(JSON.stringify(stopped.failures), /stopped/);
   assert.equal(seen[1].aborted, true);
 });
+
+test("both checklists reject scenarios that read as tests", () => {
+  for (const [kind, scenarios] of [
+    ["design", "the scenarios that new-scenarios.md lists"],
+    ["amendment", "the added or changed scenarios"],
+  ] as const) {
+    const prompt = buildGatePrompt(kind, files);
+    const items = prompt
+      .slice(prompt.indexOf("Checklist:\n"), prompt.indexOf("\nReply with one JSON object"))
+      .split("\n")
+      .filter((l) => /^\d+\. /.test(l))
+      .map((l) => l.replace(/^\d+\. /, ""));
+    for (const item of [
+      `None of ${scenarios} reads as a test description instead of one behavioural case. A scenario fails this item when it sets up arbitrary fixture values, lists input variants one by one, asserts internal calls or code structure, or uses AND to add an unrelated case. An exact value that is itself a product or protocol rule passes, and so does an important edge case. Name the scenario in the reason.`,
+      `None of ${scenarios} is a regression test added for a bug fix in place of an amended rule. It fails this item when it replays how a bug happened and no requirement text states the corrected rule. Name the scenario in the reason.`,
+    ]) {
+      assert.ok(items.includes(item), `missing checklist item in ${kind}: ${item.slice(0, 80)}`);
+    }
+  }
+});
+
+const items = (kind: "design" | "amendment") =>
+  buildGatePrompt(kind, files)
+    .split("\n")
+    .filter((l) => /^\d+\. /.test(l))
+    .map((l) => l.replace(/^\d+\. /, ""));
+
+test("both checklists keep one-off work out of the scenarios", () => {
+  for (const [kind, scenarios] of [
+    ["design", "the scenarios that new-scenarios.md lists"],
+    ["amendment", "the added or changed scenarios"],
+  ] as const) {
+    assert.ok(
+      items(kind).includes(
+        `None of ${scenarios}, and none of their requirements, describes one-off work instead of lasting product behaviour. It fails this item when it describes something that is done once and is then over, such as publishing a release, deploying, editing documentation or getting a person's confirmation. A rule that the product follows every time passes, also when the product itself handles releases, deployments or documents. Name the scenario in the reason.`,
+      ),
+    );
+  }
+});
+
+test("the design checklist asks for a scenario for every behaviour change, also without specs", () => {
+  assert.ok(
+    items("design").includes(
+      "Every change to product behaviour that the proposal, design.md or tasks.md describes is covered by at least one scenario. Product behaviour is what a user or another system can observe when the product runs. This holds also when the proposal says that the change has no specs: the stated reason does not excuse a behaviour change. Work that changes no product behaviour, such as a release, a deployment, a documentation edit, a refactor or a one-time confirmation, needs no scenario and passes this item.",
+    ),
+  );
+});

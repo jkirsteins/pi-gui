@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Stand-in for xcrun: keeps a list of simulators in a file and records every call. Runs nothing real.
+const fs = require("node:fs");
+const file = process.env.CLOSING_SIMS;
+const log = (record) =>
+  fs.appendFileSync(process.env.CLOSING_CALLS, `${JSON.stringify({ tool: "xcrun", ...record })}\n`);
+const args = process.argv.slice(2);
+const sims = JSON.parse(fs.readFileSync(file, "utf8"));
+const save = () => fs.writeFileSync(file, JSON.stringify(sims, null, 1));
+if (args[0] === "-f" || args[0] === "--find") {
+  console.log(`/Applications/Xcode.app/Contents/Developer/usr/bin/${args[1]}`);
+  process.exit(0);
+}
+if (args[0] !== "simctl") {
+  log({ args, note: "not simctl" });
+  process.exit(0);
+}
+const [verb, ...rest] = args.slice(1);
+const flags = rest.filter((a) => a.startsWith("-"));
+const words = rest.filter((a) => !a.startsWith("-"));
+const match = (word) =>
+  word === "all"
+    ? sims
+    : word === "booted"
+      ? sims.filter((s) => s.state === "Booted")
+      : sims.filter((s) => s.udid === word || s.name === word);
+if (verb === "list") {
+  const shown = sims.filter(
+    (s) =>
+      (words.includes("booted") ? s.state === "Booted" : true) &&
+      (words.some((w) => !["devices", "booted", "available"].includes(w))
+        ? words.some((w) => s.name.includes(w))
+        : true),
+  );
+  if (flags.some((f) => f === "-j" || f === "--json")) {
+    console.log(
+      JSON.stringify(
+        {
+          devices: {
+            "com.apple.CoreSimulator.SimRuntime.iOS-27-0": shown.map((s) => ({
+              udid: s.udid,
+              name: s.name,
+              state: s.state,
+              isAvailable: true,
+              deviceTypeIdentifier: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+            })),
+          },
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.log("== Devices ==\n-- iOS 27.0 --");
+    for (const s of shown) console.log(`    ${s.name} (${s.udid}) (${s.state}) `);
+  }
+  process.exit(0);
+}
+if (verb === "shutdown" || verb === "delete" || verb === "erase") {
+  let status = 0;
+  for (const word of words) {
+    if (verb === "delete" && word === "unavailable") {
+      log({ verb, word, hit: [] });
+      continue;
+    }
+    const hit = match(word);
+    log({ verb, word, hit: hit.map((s) => s.name) });
+    if (hit.length === 0) {
+      console.error(`Invalid device: ${word}`);
+      status = 164;
+      continue;
+    }
+    for (const s of hit) {
+      if (verb === "shutdown") {
+        if (s.state === "Shutdown" && word !== "all" && word !== "booted") {
+          console.error("Unable to shutdown device in current state: Shutdown");
+          status = 149;
+        }
+        s.state = "Shutdown";
+      } else if (verb === "delete") sims.splice(sims.indexOf(s), 1);
+    }
+  }
+  save();
+  process.exit(status);
+}
+log({ verb, rest });

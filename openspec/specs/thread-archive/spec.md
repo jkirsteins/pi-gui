@@ -8,7 +8,7 @@ Makes archiving a thread mean that nothing in it keeps going: no run, no queued 
 
 ### Requirement: Archiving stops the thread's work
 
-When the user archives a thread, directly or because an ancestor was archived, the system SHALL stop a run in progress in that thread, drop its queued messages so none is delivered afterwards, and delete its scheduled tasks as the requirement "Archiving deletes the thread's scheduled tasks" says, in the same action.
+When the user archives a thread, directly or because an ancestor was archived, the system SHALL stop a run in progress in that thread, drop its queued messages so none is delivered afterwards, and delete its scheduled tasks as the requirement "Archiving deletes the thread's scheduled tasks" says, in the same action. The one turn that follows the stop is the closing turn of a thread that owns task folders, as the `task-closing` capability says; nothing else runs in the thread.
 
 #### Scenario: Parent archived while its child is busy
 

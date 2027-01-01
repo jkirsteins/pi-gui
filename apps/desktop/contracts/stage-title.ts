@@ -1,4 +1,7 @@
-import { isFinishedStage as coreIsFinishedStage } from "./client-core";
+import {
+  isFinishedStage as coreIsFinishedStage,
+  shownStage as coreShownStage,
+} from "./client-core";
 import type { PullRequestRecord } from "./pull-requests";
 
 /** Stages the lifecycle plugin puts in front of a lead thread's title, as `[Stage] title`. */
@@ -64,16 +67,14 @@ export function isFinishedStage(stage: ThreadStage | undefined): boolean {
 /** A stage as a row shows it: a title tag, or "Queued" while the task is in the merge queue. */
 export type ShownStage = ThreadStage | "Queued";
 
-/**
- * The stage a thread's row shows. A merged pull request shows "Merged"; a task in the merge queue
- * shows "Queued", because "Ready" would say that it waits for the user.
- */
+/** The stage a thread's row shows, as the shared core decides it. */
 export function shownStage(
   stage: ThreadStage | undefined,
   pullRequests: readonly PullRequestRecord[] | undefined,
   queued = false,
+  isWorkflow = false,
 ): ShownStage | undefined {
-  if (!stage || isFinishedStage(stage)) return stage;
-  if (pullRequests?.some((pullRequest) => pullRequest.state === "merged")) return "Merged";
-  return queued ? "Queued" : stage;
+  if (!stage) return undefined;
+  const merged = Boolean(pullRequests?.some((pullRequest) => pullRequest.state === "merged"));
+  return coreShownStage(stage, merged, queued, isWorkflow) as ShownStage | undefined;
 }

@@ -73,6 +73,8 @@ export interface PhoneViewHost {
   subscribeToExtensionUi(listener: (update: SessionExtensionUiUpdate) => void): () => void;
   getThreadTranscript(sessionRef: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
   threadIntent(sessionRef: SessionRef): Promise<IntentOfThread>;
+  /** Loads a workspace's models into the state. */
+  loadModels(workspaceId: string): Promise<void>;
   send(message: Message): void;
   readonly uploads: {
     readonly root: string;
@@ -195,6 +197,8 @@ export class PhoneView {
   private openKey: string | undefined;
   private lastProjection: PhoneProjection | undefined;
   private refreshId = 0;
+  /** Settles when the newest projection is with the scheduler. */
+  private refreshing: Promise<unknown> = Promise.resolve();
   private readonly uploads: PhoneUploads;
   private readonly runWatch: PhoneRunWatch;
   private readonly backlog: PhoneBacklog;
@@ -328,8 +332,12 @@ export class PhoneView {
           dropAttachments: (command) => this.uploads.drop(command),
         });
         if (result instanceof Promise) {
+          const { type } = (message.content as { action?: { type?: unknown } }).action ?? {};
+          const isMessage = type === "send" || type === "steer" || type === "queue";
           result
-            .then((answer) => {
+            .then(async (answer) => {
+              // The phone drops its sending row at the answer, so the message goes out first.
+              if (isMessage) await this.pushDueUpdate();
               if (!this.disposed) this.host.send(answer);
             })
             .catch((error: unknown) => console.error("[phone] command result failed", error));
@@ -339,13 +347,19 @@ export class PhoneView {
         return;
       }
       case "new_thread_options_request": {
-        const answer = newThreadOptionsMessage(message.content, this.host.snapshot());
-        if (answer) this.host.send(answer);
+        const content = message.content;
+        this.answerModelOptions(
+          () => newThreadOptionsMessage(content, this.host.snapshot()),
+          () => content.project,
+        );
         return;
       }
       case "thread_model_options_request": {
-        const answer = threadModelOptionsMessage(message.content, this.host.snapshot());
-        if (answer) this.host.send(answer);
+        const content = message.content;
+        this.answerModelOptions(
+          () => threadModelOptionsMessage(content, this.host.snapshot()),
+          () => findSessionByKey(this.host.snapshot(), content.thread)?.ref.workspaceId,
+        );
         return;
       }
       case "new_project_options_request":
@@ -414,11 +428,31 @@ export class PhoneView {
     }
   }
 
-  private answer(result: Message | Promise<Message> | undefined): void {
+  /** Loads the workspace's models first when the desktop has not loaded them yet. */
+  private answerModelOptions(
+    build: () => Message | undefined,
+    workspaceOf: () => string | undefined,
+  ): void {
+    const known = build();
+    if (!known) return;
+    const workspaceId = workspaceOf();
+    if (!workspaceId || this.host.snapshot().runtimeByWorkspace[workspaceId]) {
+      this.host.send(known);
+      return;
+    }
+    this.answer(
+      this.host
+        .loadModels(workspaceId)
+        .catch((error: unknown) => console.error("[phone] model load failed", error))
+        .then(build),
+    );
+  }
+
+  private answer(result: Message | Promise<Message | undefined> | undefined): void {
     if (result instanceof Promise) {
       result
         .then((answer) => {
-          if (!this.disposed) this.host.send(answer);
+          if (answer && !this.disposed) this.host.send(answer);
         })
         .catch((error: unknown) => console.error("[phone] project answer failed", error));
     } else if (result) {
@@ -437,6 +471,16 @@ export class PhoneView {
     this.uploads
       .dispose()
       .catch((error: unknown) => console.error("[phone] uploads dispose failed", error));
+  }
+
+  private async pushDueUpdate(): Promise<void> {
+    this.refresh();
+    let awaited: Promise<unknown>;
+    do {
+      awaited = this.refreshing;
+      await awaited;
+    } while (awaited !== this.refreshing);
+    if (!this.disposed) this.scheduler.flushNow();
   }
 
   private push(projection: PhoneProjection): void {
@@ -516,7 +560,7 @@ export class PhoneView {
         return undefined;
       },
     );
-    Promise.all([this.host.getThreadTranscript(open), intent])
+    this.refreshing = Promise.all([this.host.getThreadTranscript(open), intent])
       .then(([transcript, projectedIntent]) => {
         if (id !== this.refreshId || this.disposed) return;
         this.push({

@@ -25,6 +25,7 @@ interface SelectCall {
   title: string;
   options: string[];
   signal: AbortSignal | undefined;
+  decisionType: string | undefined;
   onNote: ((note: string) => void) | undefined;
   /**
    * Like the host: the note reaches `onNote`, and an agent's mark `onAgentAnswer`, before
@@ -144,6 +145,7 @@ async function setUp(
           signal?: AbortSignal;
           onNote?: (note: string) => void;
           onAgentAnswer?: () => void;
+          decisionType?: string;
         },
       ) =>
         new Promise<string | undefined>((resolve) => {
@@ -151,6 +153,7 @@ async function setUp(
             title,
             options: opts,
             signal: dialog?.signal,
+            decisionType: dialog?.decisionType,
             onNote: dialog?.onNote,
             answer: (choice, note, byAgent) => {
               if (note) dialog?.onNote?.(note);
@@ -183,7 +186,8 @@ async function setUp(
     lifecycle(fakePi as never);
     await fire("session_start");
   };
-  const setReply = (json: string) => writeReplies(bin, json);
+  const setReply = (json: string, required?: readonly string[]) =>
+    writeReplies(bin, json, required);
   const sessionName = () => name;
   const joins = () =>
     events.filter((e) => e.channel === "pi-gui:merge-queue-join").map((e) => e.data);
@@ -536,5 +540,59 @@ test("screenshots in the summary do not count toward its limit and reach the mer
     assert.equal(t.selects[0]?.title, `${TITLE}\n\n${summary(800)}`);
   } finally {
     t.restore();
+  }
+});
+
+/** PR #21 conflicting with its base, with the required check `ci` not reported unless told. */
+const conflicting = (over: Record<string, unknown> = {}) =>
+  JSON.stringify({ ...(JSON.parse(prJson(false)) as object), mergeable: "CONFLICTING", ...over });
+
+test("a conflicting pull request whose checks did not run gets the merge card", async () => {
+  for (const flags of [{}, { "pi-gui-workflow-lead": "wf-1" }]) {
+    const t = await setUp({ flags, state: { summary: "Ships it." } });
+    try {
+      t.setReply(conflicting(), ["ci"]);
+      await t.fire("agent_settled");
+      assert.equal(t.selects.length, 1);
+      assert.equal(t.selects[0]?.decisionType, "merge");
+      const [first, ...rest] = (t.selects[0]?.title ?? "").split("\n");
+      assert.equal(first, TITLE);
+      assert.equal(
+        rest.join("\n").trim(),
+        "This pull request conflicts with its base branch, and its required checks have not passed on this commit.\n\nShips it.",
+      );
+      assert.equal(t.sessionName(), "[CI] ship it");
+      assert.deepEqual(t.joins(), []);
+      t.selects[0]?.answer("Merge, keep open");
+      await tick();
+      assert.deepEqual(t.joins(), [JOIN]);
+      assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
+    } finally {
+      t.restore();
+    }
+  }
+});
+
+test("without a known conflict, or with a failed check, the card waits", async () => {
+  const failed = [{ name: "ci", status: "COMPLETED", conclusion: "FAILURE" }];
+  const cases = {
+    failed: conflicting({ statusCheckRollup: failed }),
+    draft: conflicting({ isDraft: true }),
+    unreadable: conflicting({ baseRefName: "" }),
+    mergeable: conflicting({ mergeable: "MERGEABLE" }),
+    unknown: conflicting({ mergeable: "UNKNOWN" }),
+  };
+  for (const [label, reply] of Object.entries(cases)) {
+    const t = await setUp();
+    try {
+      t.setReply(reply, label === "failed" ? ["ci", "lint"] : ["ci"]);
+      await t.fire("agent_settled");
+      assert.equal(t.selects.length, 0, label);
+      t.setReply(conflicting(), ["ci"]);
+      await t.runCommand("lifecycle-merge-check", "");
+      assert.equal(t.selects.length, 1, label);
+    } finally {
+      t.restore();
+    }
   }
 });

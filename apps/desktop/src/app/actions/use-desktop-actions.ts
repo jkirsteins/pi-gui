@@ -19,7 +19,7 @@ export const desktopActionTracker: ActionTracker = createActionTracker();
 
 export type ActionOutcome =
   | { readonly kind: "skipped" }
-  | { readonly kind: "succeeded"; readonly state: DesktopAppState }
+  | { readonly kind: "succeeded"; readonly state: DesktopAppState; readonly error?: undefined }
   | { readonly kind: "failed"; readonly error: string; readonly state?: DesktopAppState };
 
 export interface StateActionRequest {

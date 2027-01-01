@@ -19,6 +19,7 @@ Apply these rules under `apps/desktop/tests/`.
 - `pasteTinyPng()` proves the renderer paste handler and is suitable for background/core coverage.
 - `pasteTinyPngViaClipboard()` writes an image to the Electron clipboard and sends the paste shortcut through main with `webContents.sendInputEvent`. It belongs in background core coverage; Playwright `press` does not reach main's `before-input-event`.
 - Native failures can be environmental. Before treating a native failure as a product regression, rerun with a clean foreground window and no competing keyboard or mouse input.
+- `pnpm --dir apps/desktop run eval:mcp-request` asks real models whether they request the MCP servers they need. Run it after a change to the attention note, the `request_mcp_server` description or the bundled servers' descriptions. It uses real accounts from `~/.pi/agent`, and CI does not run it.
 - Report which evidence actually ran: fixture-backed Electron, deterministic runtime integration, real-provider conversation, native OS, or packaged artifact. For visible conversation proof without injected events, use the checked-in [verify-pi-gui skill](../../../.agents/skills/verify-pi-gui/SKILL.md); its settings smoke is not conversation proof.
 - Real-auth `live` specs must opt in explicitly via `PI_APP_REAL_AUTH=1` plus `PI_APP_REAL_AUTH_SOURCE_DIR=/absolute/path/to/agent`; raw spec discovery may skip without these, but an explicitly requested live lane must fail preflight rather than report an all-skipped success.
 

@@ -90,7 +90,7 @@ struct ThreadScreen<Header: View>: View {
                         .id(card.wait)
                 }
                 if let readOnly {
-                    ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
+                    ReadOnlyBox(core: core, readOnly: readOnly, card: card, composer: composer)
                 } else {
                     if let place = thread.mergeQueue {
                         MergeQueueStatus(core: core, thread: thread.id, place: place)
@@ -177,6 +177,9 @@ struct ThreadScreen<Header: View>: View {
                     if let card {
                         CardBar(core: core, card: card, stale: composer.stale)
                             .id(card.id)
+                    }
+                    ForEach(thread.failed, id: \.id) { message in
+                        FailedRow(core: core, message: message)
                     }
                     ForEach(thread.waiting, id: \.id) { message in
                         WaitingRow(core: core, message: message)

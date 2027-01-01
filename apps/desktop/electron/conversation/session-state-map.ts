@@ -20,6 +20,7 @@ import type {
   SessionExtensionUiStateRecord,
   TranscriptMessage,
 } from "../../contracts/desktop-state";
+import type { UnsentMessages } from "./unsent-messages";
 import type { McpSessionCards } from "../mcp/mcp-thread-cards";
 import type { RunMetrics } from "./app-store-timeline";
 
@@ -60,6 +61,7 @@ export class SessionStateMap {
   readonly transcriptCache = new Map<string, readonly TranscriptMessage[]>();
   readonly composerDraftsBySession = new Map<string, string>();
   readonly composerAttachmentsBySession = new Map<string, ComposerAttachment[]>();
+  readonly unsentMessagesBySession: UnsentMessages = new Map();
   readonly queuedComposerMessagesBySession = new Map<string, QueuedComposerMessage[]>();
   /** Thread messages the driver holds for a thread's next run; never shown. */
   readonly heldThreadMessagesBySession = new Map<string, SessionQueuedMessage[]>();
@@ -121,6 +123,7 @@ export class SessionStateMap {
       this.transcriptCache,
       this.composerDraftsBySession,
       this.composerAttachmentsBySession,
+      this.unsentMessagesBySession,
       this.queuedComposerMessagesBySession,
       this.heldThreadMessagesBySession,
       this.queuedComposerEditsBySession,
@@ -163,6 +166,7 @@ export class SessionStateMap {
     let changed = false;
     for (const map of [
       this.composerDraftsBySession,
+      this.unsentMessagesBySession,
       this.lastViewedAtBySession,
       this.lastInteractedAtBySession,
       this.pinnedAtBySession,
@@ -194,6 +198,7 @@ export class SessionStateMap {
     this.runMetricsBySession.delete(key);
     this.composerDraftsBySession.delete(key);
     this.composerAttachmentsBySession.delete(key);
+    this.unsentMessagesBySession.delete(key);
     this.queuedComposerMessagesBySession.delete(key);
     this.heldThreadMessagesBySession.delete(key);
     this.queuedComposerEditsBySession.delete(key);

@@ -11,6 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
@@ -28,7 +29,11 @@ import {
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
-import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
+import {
+  startScriptedOpenAiServer,
+  type ScriptedChatRequest,
+  type ScriptedReply,
+} from "../helpers/scripted-openai-server";
 
 const execFileAsync = promisify(execFile);
 const git = async (cwd: string, ...args: string[]) =>
@@ -71,7 +76,22 @@ async function findFile(dir: string, includes: string): Promise<string | undefin
   return undefined;
 }
 
-async function setup(options: { remote?: boolean } = {}) {
+const CLOSING = "pi-gui is archiving this task";
+
+/** The model's requests that came after the closing message reached the thread. */
+function closingRequests(requests: readonly ScriptedChatRequest[]) {
+  return requests.filter((request) =>
+    request.messages.some((message) => message.content.includes(CLOSING)),
+  );
+}
+
+async function setup(
+  options: {
+    remote?: boolean;
+    reply?: (request: ScriptedChatRequest) => ScriptedReply;
+    env?: Readonly<Record<string, string>>;
+  } = {},
+) {
   const userDataDir = await makeUserDataDir();
   const project = await makeGitWorkspace("cleanup-project");
   await writeFile(join(project, ".gitignore"), "target/\n");
@@ -84,7 +104,7 @@ async function setup(options: { remote?: boolean } = {}) {
     await execFileAsync("git", ["init", "--bare", remote]);
     await git(project, "remote", "add", "origin", remote);
   }
-  const server = await startScriptedOpenAiServer(() => ({ text: "ok" }));
+  const server = await startScriptedOpenAiServer(options.reply ?? (() => ({ text: "ok" })));
   const agentDir = await seedScriptedModelAgentDir(userDataDir, server.baseUrl);
   const launch = () =>
     launchDesktop(userDataDir, {
@@ -92,6 +112,7 @@ async function setup(options: { remote?: boolean } = {}) {
       initialWorkspaces: [project],
       scrubProviderEnv: true,
       testMode: "background",
+      ...(options.env ? { envOverrides: options.env } : {}),
     });
   let harness = await launch();
   let window = await harness.firstWindow();
@@ -102,6 +123,7 @@ async function setup(options: { remote?: boolean } = {}) {
     project,
     remote,
     root,
+    server,
     get harness() {
       return harness;
     },
@@ -334,6 +356,137 @@ test("archiving the owner removes its folder and local branch even with unsaved 
     );
     expect(await pathExists(sessionFile!)).toBe(true);
     await expectTotals(rig, 1, 1);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("archiving a task gives its thread one turn to clean up while its folders still exist", async () => {
+  test.setTimeout(150_000);
+  const marker = join(tmpdir(), `closing-marker-${process.pid}-${Date.now()}`);
+  const rig = await setup({
+    reply: (request) => {
+      if (!request.messages.some((message) => message.content.includes(CLOSING)))
+        return { text: "ok" };
+      if (request.messages.at(-1)?.role === "tool") return { text: "Stopped the dev server." };
+      // Fails when the worktree is already gone: the command runs in it.
+      return { tool: "bash", args: { command: `ls README.md && pwd -P > "${marker}"` } };
+    },
+  });
+  try {
+    const { ref, state } = await startThread(rig, "worktree", "Say something");
+    await waitForReply(rig, ref);
+    const worktree = workspaceOf(state, ref);
+    const folder = await realpath(worktree.path);
+    expect(closingRequests(rig.server.requests)).toHaveLength(0);
+
+    await archive(rig, ref);
+
+    await expect.poll(() => pathExists(worktree.path)).toBe(false);
+    expect((await readFile(marker, "utf8")).trim()).toBe(folder);
+    const closing = closingRequests(rig.server.requests)[0]!.messages.find((message) =>
+      message.content.includes(CLOSING),
+    )!.content;
+    expect(closing).toContain(`- ${worktree.path}\n`);
+    expect(closing).toMatch(/\n- .*\/scratch\/.*\n/);
+    // One closing turn: the tool call and the answer after it.
+    expect(closingRequests(rig.server.requests)).toHaveLength(2);
+  } finally {
+    await rig.close();
+    await rm(marker, { force: true });
+  }
+});
+
+test("a closed task leaves a report: a note in its thread and a saved record", async () => {
+  test.setTimeout(150_000);
+  const rig = await setup({
+    reply: (request) =>
+      request.messages.some((message) => message.content.includes(CLOSING))
+        ? { text: "Stopped the dev server." }
+        : { text: "ok" },
+  });
+  try {
+    const { ref, state } = await startThread(rig, "worktree", "Say something");
+    await waitForReply(rig, ref);
+    const worktree = workspaceOf(state, ref);
+    const sessionFile = await findFile(rig.agentDir, ref.sessionId);
+
+    await archive(rig, ref);
+
+    await expect.poll(() => pathExists(worktree.path)).toBe(false);
+    const { reports } = JSON.parse(
+      await readFile(join(rig.userDataDir, "task-reports.json"), "utf8"),
+    ) as { reports: Record<string, unknown>[] };
+    expect(reports).toHaveLength(1);
+    const report = reports[0]!;
+    expect(report).toMatchObject({
+      workspaceId: ref.workspaceId,
+      sessionId: ref.sessionId,
+      project: rig.project.split("/").at(-1),
+      threads: 1,
+      cleanup: "Stopped the dev server.",
+    });
+    // This project does not use the task lifecycle, so the thread has no stages.
+    expect(report.stages).toEqual([]);
+    expect(Date.parse(String(report.closedAt))).toBeGreaterThan(
+      Date.parse(String(report.startedAt)),
+    );
+    // The folders of a new task keep a running total on this file system.
+    if (process.platform === "darwin") expect(report.bytes as number).toBeGreaterThan(0);
+    const saved = await readFile(sessionFile!, "utf8");
+    expect(saved).toContain("Task closed after");
+    expect(saved).toContain("- Disk space freed: ");
+    // The note comes after the thread's own cleanup answer.
+    expect(saved.indexOf("Task closed after")).toBeGreaterThan(
+      saved.indexOf("Stopped the dev server."),
+    );
+  } finally {
+    await rig.close();
+  }
+});
+
+test("a closing turn that does not end is stopped and the task is archived anyway", async () => {
+  test.setTimeout(150_000);
+  const rig = await setup({
+    env: { PI_APP_TEST_CLOSING_LIMIT_MS: "3000" },
+    reply: (request) =>
+      request.messages.some((message) => message.content.includes(CLOSING))
+        ? { hang: true }
+        : { text: "ok" },
+  });
+  try {
+    const { ref, state } = await startThread(rig, "worktree", "Say something");
+    await waitForReply(rig, ref);
+    const worktree = workspaceOf(state, ref);
+
+    await archive(rig, ref);
+
+    await expect.poll(() => pathExists(worktree.path), { timeout: 30_000 }).toBe(false);
+    expect(closingRequests(rig.server.requests)).toHaveLength(1);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("a thread in the project's own folder gets no closing turn when it is archived", async () => {
+  test.setTimeout(150_000);
+  const rig = await setup();
+  try {
+    const { ref } = await startThread(rig, "local", "Say something");
+    await waitForReply(rig, ref);
+    const before = rig.server.requests.length;
+
+    await archive(rig, ref);
+
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(rig.window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((entry) => entry.id === ref.sessionId)?.archivedAt,
+      )
+      .toBeTruthy();
+    expect(rig.server.requests).toHaveLength(before);
   } finally {
     await rig.close();
   }

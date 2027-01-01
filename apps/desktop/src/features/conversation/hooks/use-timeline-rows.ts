@@ -1,7 +1,11 @@
 import { useMemo } from "react";
-import type { DesktopAppState } from "../../../../contracts/desktop-state";
+import { windowCore, type MessageRow } from "../../../../contracts/client-core";
+import type { ComposerAttachment, DesktopAppState } from "../../../../contracts/desktop-state";
 import { openQuestionIds as openQuestions } from "../../../../contracts/workflow-cards";
-import type { TimelineTranscriptItem } from "../../../../contracts/timeline-types";
+import type {
+  TimelineOutgoingMessage,
+  TimelineTranscriptItem,
+} from "../../../../contracts/timeline-types";
 import type { TurnChangeSummary } from "../../../../contracts/review";
 import { buildDisplayTimelineItems } from "../timeline-turns";
 
@@ -16,6 +20,7 @@ export function useTimelineRows(input: {
   readonly snapshot: DesktopAppState | null | undefined;
 }) {
   const { transcript, running, runningSince, turnChanges, snapshot } = input;
+  const outgoing = useOutgoingRows(transcript, snapshot);
   const openQuestionIds = useMemo(
     () =>
       snapshot?.selectedWorkspaceId && snapshot.selectedSessionId
@@ -26,7 +31,7 @@ export function useTimelineRows(input: {
         : NO_QUESTIONS,
     [snapshot],
   );
-  return useMemo(
+  const turns = useMemo(
     () =>
       buildDisplayTimelineItems(transcript, {
         openQuestionIds,
@@ -35,5 +40,71 @@ export function useTimelineRows(input: {
         turnChanges,
       }),
     [transcript, openQuestionIds, running, runningSince, turnChanges],
+  );
+  // After the turns are built: pi has not read these messages, so they are part of none.
+  return useMemo(() => [...turns, ...outgoing], [turns, outgoing]);
+}
+
+/** The attachments seen in the state: main takes them out of the composer before it shows the message. */
+const seenAttachments = new Map<string, ComposerAttachment>();
+const MAX_REMEMBERED_ATTACHMENTS = 100;
+
+/** What the host shows of the open thread's messages, for the core to read. */
+export function hostMessages(
+  snapshot: DesktopAppState | null | undefined,
+  transcript: readonly TimelineTranscriptItem[] = [],
+): string {
+  return JSON.stringify({
+    shown: transcript
+      .map((item) => (item as { readonly messageId?: string }).messageId)
+      .filter(Boolean),
+    queued: snapshot?.queuedComposerMessages.map(({ id, mode }) => ({ id, mode })),
+    failed: snapshot?.failedMessages.map(({ id, text, reason, attachments, lost }) => ({
+      id,
+      text,
+      reason,
+      attachmentIds: attachments.map((attachment) => attachment.id),
+      lost,
+    })),
+  });
+}
+
+/** The core's rows after the transcript, drawn with the attachments the window has seen. */
+function useOutgoingRows(
+  transcript: readonly TimelineTranscriptItem[],
+  snapshot: DesktopAppState | null | undefined,
+): readonly TimelineOutgoingMessage[] {
+  snapshot?.composerAttachments.forEach((item) => seenAttachments.set(item.id, item));
+  snapshot?.failedMessages.forEach((message) =>
+    message.attachments.forEach((item) => seenAttachments.set(item.id, item)),
+  );
+  [...seenAttachments.keys()]
+    .slice(0, -MAX_REMEMBERED_ATTACHMENTS)
+    .forEach((id) => seenAttachments.delete(id));
+
+  const key = JSON.stringify(
+    windowCore.messageRows(
+      snapshot?.selectedWorkspaceId,
+      snapshot?.selectedSessionId,
+      hostMessages(snapshot, transcript),
+    ),
+  );
+  // The rows change only when what the core answers changes.
+  return useMemo(
+    () =>
+      (JSON.parse(key) as readonly MessageRow[]).map((row): TimelineOutgoingMessage => ({
+        kind: "message",
+        role: "user",
+        id: row.id,
+        messageId: row.id,
+        text: row.text,
+        createdAt: "",
+        attachments: row.attachmentIds
+          .map((id) => seenAttachments.get(id))
+          .filter((item) => item !== undefined),
+        attachmentIds: row.attachmentIds,
+        sendStatus: row.status,
+      })),
+    [key],
   );
 }

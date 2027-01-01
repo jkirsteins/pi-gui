@@ -270,15 +270,13 @@ The implementer's instructions SHALL tell it to make review fixes by the designe
 
 ### Requirement: The designer writes a minimum contract in simplified technical English
 
-The designer's instructions SHALL tell it to write the minimum viable contract: the fewest requirements and scenarios that cover the change, and one test per behaviour. They SHALL tell it to write everything it produces in simplified technical English. This covers the proposal, the design, the tasks, and the specs and their scenarios.
+The designer's instructions SHALL tell it to add no scenario for behaviour that is already covered or for a guard nobody asked for, and to give each behaviour one test. They SHALL tell it to write everything it produces in simplified technical English. This covers the proposal, the design, the tasks, and the specs and their scenarios.
 
 #### Scenario: The writing rules in the designer's instructions
 
-- **WHEN** `plugins/lifecycle/prompts/designer.md` is read
-- **THEN** one line says to write the minimum viable contract with the fewest requirements and scenarios, one scenario per behaviour and not one per sentence of a prompt
-- **AND** the same line says to merge scenarios that check the same behaviour, to add no scenario for behaviour that is already covered or for a guard nobody asked for, and to give each behaviour one test, not a unit test plus a thread-level test of the same rule
-- **AND** another line says to write everything in simplified technical English, names the proposal, the design, the tasks, the specs and the scenarios, and asks for short sentences, common words, one idea per sentence and the active voice
-- **AND** that line says never to use em dashes and to use only characters you can type on a standard keyboard, and the file contains no em dash character
+- **WHEN** a designer gets its instructions
+- **THEN** they limit it to scenarios and tests that the change needs
+- **AND** they ask for simplified technical English in everything it writes
 
 ### Requirement: The designer cuts scope to the MVP and reports every cut
 
@@ -457,28 +455,63 @@ When the task state holds an `understanding`, the system prompt of a designer th
 
 ### Requirement: The lead's prompts describe the understanding summary
 
-The lead's instructions SHALL tell the lead to pass a sectioned understanding summary as `understanding` when leaving discuss, and what to do after a no on the confirm card. The summary SHALL state the need, and compare the named solution with the cheapest different one. The instructions SHALL say the designer gets the confirmed summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
+The lead's instructions SHALL tell the lead to pass an understanding summary as `understanding` when leaving discuss, and what to do after a no on the card. The summary SHALL state the need, requirements that name no solution, the proposed solution, the alternatives, and what is left out and why, in that order. The instructions SHALL say the designer gets the summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
 
 #### Scenario: Lead and workflow lead prompts describe the summary and its card
 
 - **WHEN** the prompt files `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/workflow-lead.md` are read
-- **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "**Problem**", "**Requirements**", "**Simpler options considered**", "**MVP scope**", "Not changing:", "mermaid", "**Dropped or deferred**", "back when", "**Assumptions**", "**Backlog suggestions**", "**Validation**", "2 to 4", "no commands, file paths or scenario syntax", "not a second spec", "`understanding`", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
-- **AND** its Problem and Simpler options sections are these, word for word, with nothing added:
+- **THEN** the Discuss section of `lead.md` has this line, word for word:
 
 ```
+- The summary is concise, high level and user-facing: no file paths or commands. Keep each section to a few lines; the designer turns the summary into the proposal, so it is not a second spec. Put each title on its own line, with a blank line after it. Leave out Assumptions, Validation and Backlog suggestions when they have nothing. Use this shape (the Mermaid diagram shows the proposed solution, such as a user flow, a lifecycle or state change, or an architecture or data flow; leave it out when it does not help):
+```
+
+- **AND** the block in four backticks after that line is this, word for word, with nothing added:
+
+````
+**Here's my understanding of what you want:**
+
 **Problem**
+
 For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>
-```
 
-```
-**Simpler options considered**
+**Requirements**
+
+- <What must be true after the change, as an observable result: 2 to 5 bullets. Name no solution: each one must still hold if a different solution were picked.>
+
+**Proposed solution**
+
+<The smallest solution that meets the requirements: say what will be done, in one to three direct sentences in plain words. Add short bullets when they help. Anything beyond the smallest solution goes under "Left out and why".>
+
+<A Mermaid diagram in a ```mermaid block, only when it helps>
+
+**Alternatives considered**
+
 - <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">
-- <The solution the user named: its code, its setup and admin work, and who can use it>
-- <The cheapest different solution: the same three points>
-- <The chosen one, and why it wins against the problem, not against the features of the named solution>
-```
+- <Each other solution, also the one the user named if it lost: compare the code to write, the setup and admin work, and who can use it>. Pro: <its main pro>. Con: <its main con>. It lost because <why, judged against the problem and the requirements, not against the features of the named solution>.
+- <Only when there is no real alternative: say so, in place of the lines above>
 
-- **AND** the Discuss section of `lead.md` does not contain "Why:"
+**Left out and why**
+
+- <What is left out>: <why the problem is solved without it>. Back when <the trigger that would bring it back>.
+
+Not changing: <one sentence naming what stays as it is>.
+
+**Assumptions**
+
+- <A default you picked instead of asking: one line each>
+
+**Validation**
+
+- <2 to 4 high-level checks in plain words, with no commands, file paths or scenario syntax>
+
+**Backlog suggestions**
+
+- <A rare, impactful, non-obvious concern, at most 3, filed only if the user agrees>
+````
+
+- **AND** the Discuss section contains "`understanding`", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
+- **AND** `lead.md` does not contain "MVP scope", "Simpler options considered" or "Dropped or deferred"
 - **AND** the Design section of `lead.md` contains "word for word", and `workflow-lead.md` contains "Does this capture what you want?"
 
 ### Requirement: Threads that talk to the user offer out-of-scope findings on a card
@@ -530,15 +563,15 @@ The lead's instructions SHALL tell the lead to start a designer at `medium` by d
 
 ### Requirement: The prompts and checklists put scenario checks in tasks.md
 
-Rule 2 of the shared rules (`plugins/lifecycle/prompts/always.md`) SHALL say that specs carry no check commands, and that the change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section. The implementer and babysitter instructions and the design and amendment checklists SHALL name that section. No prompt or checklist SHALL mention `Verified by` lines.
+Rule 2 of the shared rules (`plugins/lifecycle/prompts/always.md`) SHALL say that specs carry no check commands, and that the change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section. The implementer and babysitter instructions and the design checklist SHALL name that section. The amendment checklist SHALL ask about the "Check:" line of each scenario. No prompt or checklist SHALL mention `Verified by` lines.
 
 #### Scenario: Rule 2, the role lines and the checklists name the mapping
 
-- **WHEN** `plugins/lifecycle/prompts/always.md` and every file under `plugins/lifecycle/prompts` and `plugins/lifecycle/src` are read
-- **THEN** rule 2 of `always.md` says that specs carry no check commands, and that `tasks.md` maps each scenario in a `## Scenario checks` section under a `###` capability heading and a `####` requirement heading, one line per scenario
-- **AND** `implementer.md` and `babysitter.md` each have a line that names the `## Scenario checks` section of the change's `tasks.md`
-- **AND** the prompt that `buildGatePrompt` builds for the design check names the `## Scenario checks` section of tasks.md, and the one it builds for the amendment check names each scenario's "Check:" line
-- **AND** no file under `plugins/lifecycle/prompts` or `plugins/lifecycle/src` contains the text "Verified by"
+- **WHEN** an agent gets the shared rules, the implementer or babysitter instructions, or the design checklist
+- **THEN** they point it to the `## Scenario checks` section of the change's `tasks.md` for the check of each scenario
+- **AND** the shared rules say that specs carry no check commands
+- **AND** the amendment checklist asks about the "Check:" line of each scenario
+- **AND** no prompt or checklist mentions `Verified by` lines
 
 ### Requirement: The lead keeps a merge approval until the pull request is merged
 
@@ -694,7 +727,7 @@ The instructions SHALL treat a backlog task, an epic's subtask and a brief from 
 
 ### Requirement: A side remark of the user gets no contract of its own
 
-The instructions SHALL tell the lead to do a side remark of the user the cheapest way, with one line under MVP scope and no requirement, scenario or check unless the user asks to protect it. They SHALL tell the designer to make such a remark a task, with no requirement, scenario or check.
+The instructions SHALL tell the lead to do a side remark of the user the cheapest way, with one line under Proposed solution and no requirement, scenario or check unless the user asks to protect it. They SHALL tell the designer to make such a remark a task, with no requirement, scenario or check.
 
 #### Scenario: The lead's and the designer's instructions hold the rule
 
@@ -702,7 +735,7 @@ The instructions SHALL tell the lead to do a side remark of the user the cheapes
 - **THEN** the Discuss section has this line, word for word:
 
 ```
-- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under MVP scope. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer's brief.
+- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under Proposed solution. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer's brief.
 ```
 
 - **AND** `designer.md` has this line, word for word:
@@ -776,6 +809,18 @@ The lead's instructions SHALL give a rule for an implementer's effort: `low` by 
 - **WHEN** the lead's instructions are read
 - **THEN** they no longer say "Choose the effort from the difficulty of the work"
 
+### Requirement: The designer writes specs as concise behavioural contracts
+
+The designer's instructions SHALL tell it to write specs as durable, concise behavioural contracts, not as descriptions of automated tests.
+
+#### Scenario: The writing rules in the designer's instructions
+
+- **WHEN** a designer gets its instructions
+- **THEN** they ask for one observable behaviour per requirement, one coherent case per scenario, and AND only to extend the line before it
+- **AND** they tell it to avoid arbitrary fixture values, exhaustive input permutations, internal call assertions and test commands, and to give exact limits only for real product or protocol constraints
+- **AND** they tell it to define shared constraints once, to keep important edge cases without their test mechanics, and to prefer the smallest unambiguous specification
+- **AND** they tell it to amend the underlying contract when it fixes a bug, not to append a regression test description
+
 ### Requirement: The designer prefers cheap checks and states their cost
 
 Rule 2 of the shared rules SHALL show the cost line under each scenario check line. The designer instructions SHALL tell the designer to give every check a rough duration, to prefer one cheap check per behaviour, to let checks that share a slow setup share one run, and to mark a check expensive when it runs a device or appearance matrix, compares pixels or runs a full UI suite.
@@ -797,3 +842,15 @@ The lead's instructions SHALL say that `create_child_thread` takes `model` and `
 - **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
 - **THEN** one line names `create_child_thread`, `model`, `effort` and a helper, and says to give them only when the user asks and to leave them out otherwise
 - **AND** the line about "You decide" names `create_child_thread` as a tool that takes `lead_decisions`
+
+### Requirement: The instructions make one-off work a task
+
+The agents' instructions SHALL treat one-off work as a task in `tasks.md`, never as a requirement or a scenario. They SHALL say how a change is marked as having no specs, and that every change to product behaviour still needs a scenario.
+
+#### Scenario: One-off work in the instructions
+
+- **WHEN** the agents of a task get their instructions
+- **THEN** all are told that one-off work is a task and not a scenario
+- **AND** the designer is told how to mark a change without specs and to give the reason
+- **AND** the implementer is told to do such tasks and report their results
+- **AND** the lead is told to tell the user about a change without specs and its reason, and the reviewer is told that such tasks are part of done

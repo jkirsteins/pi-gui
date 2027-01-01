@@ -557,3 +557,17 @@ test("the approval summary shows the checks total and no expensive section when 
   assert.ok(summary.includes("**Checks:** 3 checks, about 63 minutes for one pass."));
   assert.ok(!summary.includes("Expensive checks"));
 });
+
+test("the approval summary says that a change has no specs and why", () => {
+  const dir = change({
+    ".openspec.yaml": "schema: spec-driven\nskip_specs: true\n",
+    "proposal.md": "## What Changes\n\n- README\n\n## No specs\n\nOnly the README changes.\n",
+  });
+  const summary = designSummary(dir, "readme");
+  assert.ok(
+    summary.startsWith(
+      "**Checks:** none. This change has no specs.\n\n**No specs**\n\nOnly the README changes.",
+    ),
+  );
+  assert.doesNotMatch(summary, /Acceptance criteria/);
+});

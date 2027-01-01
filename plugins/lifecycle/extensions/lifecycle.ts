@@ -30,6 +30,7 @@ import {
   readContractTexts,
   restoreApprovedCopy,
   saveApprovedCopy,
+  newScenariosFile,
   snapshotChange,
 } from "../src/design-changes.ts";
 import { PROGRESS_REFRESH_MS, progressLine, readProgressFacts } from "../src/progress.ts";
@@ -877,7 +878,7 @@ function lifecycle(
     const run = runs;
     const refresh = ++refreshes;
     const current = () => refresh === refreshes;
-    const { name, ready, open, number, url, base } = await refreshMergeReady(
+    const { name, ready, conflictPending, open, number, url, base } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
@@ -910,7 +911,7 @@ function lifecycle(
           { archive: false, origin: "lead", by: "lead" },
         );
       }
-    } else if (ready && ctx.hasUI && !mergeCard) {
+    } else if ((ready || conflictPending) && ctx.hasUI && !mergeCard) {
       offerMerge(
         ctx,
         number,
@@ -921,6 +922,7 @@ function lifecycle(
           (latest ?? state).checksWaived?.stage,
           declined,
           latest?.mergeLeaves,
+          conflictPending,
         ),
         { url, base },
       );
@@ -2700,7 +2702,12 @@ function lifecycle(
           const fingerprint = specFingerprint(snapshot, next.change);
           const shown = readContractTexts(snapshot, next.change);
           onProgress("Independent design check");
-          const verdict = await gateAgent(ctx, "design", readTree(shownDir, snapshot), signal);
+          const verdict = await gateAgent(
+            ctx,
+            "design",
+            [...readTree(shownDir, snapshot), newScenariosFile(root, shownDir)],
+            signal,
+          );
           if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
