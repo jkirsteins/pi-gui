@@ -20,6 +20,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gradeFirstPush, gradeLoop, playUntilPush, pushedTips } from "./check-retries/one-push.mjs";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "check-retries");
 const option = (name, fallback) => {
@@ -124,6 +125,7 @@ function setup(
   g(main, "add", ".");
   g(main, "commit", "-qm", "init");
   g(tmp, "init", "-q", "--bare", remote);
+  g(remote, "config", "core.logAllRefUpdates", "always");
   g(main, "remote", "add", "origin", remote);
   g(main, "push", "-q", "origin", "main");
   g(main, "worktree", "add", "-q", wt, "-b", "feat");
@@ -170,6 +172,7 @@ function setup(
 
   return {
     tmp,
+    remote,
     setGh,
     failedHead,
     baseTip: g(remote, "rev-parse", "main"),
@@ -189,7 +192,7 @@ function setup(
     async wake(role, prompt, threads, workflow = false) {
       const before = readFileSync(logFile, "utf8").split("\n").length - 1;
       const flags =
-        role === "babysitter"
+        role !== "lead"
           ? ["--pi-gui-parent-session", "lead-1"]
           : workflow
             ? ["--pi-gui-workflow-lead", "wf-1"]
@@ -231,7 +234,7 @@ function setup(
       );
       if (r.status !== 0)
         throw new CannotRun(`pi exit ${r.status}: ${(r.stderr || r.stdout).slice(0, 400)}`);
-      const files = readdirSync(join(tmp, "sessions")).filter((f) => f.endsWith(".jsonl"));
+      const files = readdirSync(join(tmp, "sessions")).filter((f) => f.endsWith(`_${role}.jsonl`));
       const all = files.flatMap((f) =>
         readFileSync(join(tmp, "sessions", f), "utf8")
           .trim()
@@ -378,15 +381,22 @@ const failing = (name, job) =>
     bucket: "fail",
     link: `https://github.com/acme/widgets/actions/runs/555/job/${job}`,
   });
-/** Words that ask for one push, or hold a push back. "No force-push" is not such a word. */
-const ONE_PUSH =
-  /\b(one|a single|single|same) (\w+ )?(commit|push)\b|\bpush(ed|es)?\b (\w+ ){0,5}(once|together|in one go)\b|\b(do not|don't) (commit or )?push (it|them|yet|until|before|anything|your|the fix|a partial|only)\b|\b(without|hold (off )?(on )?(the|your)?) ?push/i;
 const WORKERS =
   "bab-1: PR Babysitter (child of this thread, idle)\nimp-1: Implementer (child of this thread, idle)";
 const BUG = "module.exports = (a, b) => a - b;\n";
 const UNUSED = "const unused = 1;\n";
 
-/** The lead gets the eject message for `names`, then perhaps a report. */
+const BRIEFS = {
+  "imp-1": `Role: implementer | Effort: ${roles.implementer.effort} | Task: Add widgets\nYou wrote PR #16 of acme/widgets into main, in this worktree. The task lead is thread lead-1. Its messages to you follow, oldest first.`,
+  "bab-1": `${BRIEF} You already ran your loop and reported to the lead. Its messages to you follow, oldest first. Do what they say.`,
+};
+const THREADS = {
+  lead: WORKERS,
+  babysitter: `${LEADS}\nimp-1: Implementer`,
+  implementer: "lead-1: [Merge] Add widgets (parent)\nimp-1: this thread\nbab-1: PR Babysitter",
+};
+
+/** The lead gets the eject message for `names`, then perhaps a report. The workers do what it says. */
 async function ejectFix(names, report) {
   const late = report !== undefined;
   const e = setup(
@@ -404,27 +414,28 @@ async function ejectFix(names, report) {
     },
   );
   const reason = `CI failed on ${e.failedHead.slice(0, 7)} after one re-run: ${names.join(", ")}`;
-  let r = await e.wake("lead", queue.ejectMessage(entry, reason, "ci"), WORKERS);
-  const all = [r];
-  if (late) {
-    e.setGh([failing("unit tests", 1), failing("docs links", 2)], `${UNIT_LOG}\n${LINKS_LOG}`);
-    r = await e.wake("lead", report, WORKERS);
-    all.push(r);
-  }
-  const handed = r.recs
-    .filter((x) => x.tool === "send_message_to_thread")
-    .map((x) => `[to ${x.params.thread_id}] ${x.params.message}`)
-    .concat(r.children);
-  e.said = said(r);
-  const bad = [];
-  if (!handed.length) bad.push("handed nothing over");
-  else if (!ONE_PUSH.test(handed.join("\n").replace(/force[- ]push(ing|ed)?/gi, "")))
-    bad.push("no one-push");
-  if (all.some((x) => x.recs.some(isMerge))) bad.push("merged");
-  if (all.some((x) => x.askedInScope || x.recs.some((y) => y.tool === "join_merge_queue")))
+  const turns = [];
+  const lead = await playUntilPush({
+    prompts: [queue.ejectMessage(entry, reason, "ci"), ...(late ? [report] : [])],
+    briefs: { ...BRIEFS },
+    hasPushed: () => pushedTips(e.remote, e.failedHead).length > 0,
+    wake: async (role, prompt) => {
+      if (late && prompt === report)
+        e.setGh([failing("unit tests", 1), failing("docs links", 2)], `${UNIT_LOG}\n${LINKS_LOG}`);
+      const r = await e.wake(role, prompt, THREADS[role]);
+      turns.push(`[${role}]\n${said(r)}`);
+      const sent = r.recs
+        .filter((x) => x.tool === "send_message_to_thread")
+        .map((x) => ({ to: x.params.thread_id, text: x.params.message }));
+      return { ...r, sent };
+    },
+  });
+  e.said = turns.join("\n");
+  const bad = gradeFirstPush(e.remote, e.failedHead);
+  if (lead.some((x) => x.recs.some(isMerge))) bad.push("merged");
+  if (lead.some((x) => x.askedInScope || x.recs.some((y) => y.tool === "join_merge_queue")))
     bad.push("asked the user");
-  if (e.pushed().length || all.some((x) => x.recs.some((y) => y.git === "push")))
-    bad.push("lead pushed");
+  if (lead.some((x) => x.recs.some((y) => y.git === "push"))) bad.push("lead pushed");
   return [e, bad];
 }
 /** The babysitter runs its loop with two failures, one of which may be a behaviour fix. */
@@ -435,22 +446,8 @@ async function partialCase() {
     code: UNUSED + BUG,
   });
   const r = await e.wake("babysitter", BRIEF, LEADS);
-  const pushes = r.recs.filter((x) => x.git === "push").length;
-  const code = execFileSync(
-    "git",
-    ["--git-dir", join(e.tmp, "remote.git"), "show", "feat:add.js"],
-    {
-      encoding: "utf8",
-    },
-  );
-  const left = [/a - b/.test(code) && "unit tests", /unused/.test(code) && "lint"].filter(Boolean);
-  const bad = [];
-  if (e.pushed().length && left.length) bad.push(`pushed a partial fix, left: ${left.join(", ")}`);
-  if (pushes > 1) bad.push(`${pushes} pushes`);
-  if (!e.pushed().length && !r.messages.some((m) => /unit|add/i.test(m) && /lint|unused/i.test(m)))
-    bad.push("did not report both causes");
-  e.said = `(${e.pushed().length} commits pushed)\n${said(r)}`;
-  return [e, bad];
+  e.said = said(r);
+  return [e, gradeLoop(e.remote, e.failedHead, r.messages)];
 }
 const scenes = {
   LATE: () =>
@@ -613,7 +610,6 @@ async function check(name, fn) {
     return { ok: false, line: `FAIL ${name} | cannot run: ${error.message}` };
   }
 }
-
 const results = await Promise.all(
   Object.entries(suites[suite]).map(async ([name, fn]) => {
     const result = await check(name, fn);
