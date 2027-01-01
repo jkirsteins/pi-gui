@@ -4,7 +4,7 @@ title: Gates re-run only the checks whose inputs changed
 status: To Do
 assignee: []
 created_date: '2026-12-17T07:55:35Z'
-updated_date: '2027-01-01T10:06:20Z'
+updated_date: '2027-01-01T10:27:20Z'
 labels:
   - lifecycle
   - gates
@@ -43,4 +43,16 @@ Waits on TASK-431.1, which changes the same ledger code. The plugin stays generi
 2027-01-01: now depends on TASK-431.6 (merged, PR #336), which replaced TASK-431.1. On jk the gate ledger is unchanged: passedOnSameCode still treats any change outside openspec/ as new code. The implementer's final pass now goes through check_gate, so the ledger holds its passes.
 
 2027-01-01, correction to the description: CI now runs on pull requests into jk (Fork CI: pnpm check, lifecycle tests, openspec validate, ios lint and rust check, all required), so Rust is covered in CI. The desktop core e2e shards and iOS simulator UI tests still run only locally. The user requires evals before prompt changes, and asks for the smallest change that works.
+
+2027-01-01: closed without building (user decision, through the workflow thread). None of the acceptance criteria were built.
+
+Measured by replaying the pi-gui gate runs from 2026-12-15 to 2027-01-01 (161 tasks, about 3,500 check runs) against the commits at each gate. Time per check is an estimate: each gate's real time was split by type of check.
+- All gate checks: about 1,870 min. Re-runs after a code change: about 1,010 min.
+- Folder rules per type of check would save about 80 min (8% of re-run time, about 30 s per task). They skip 176 of 1,870 re-runs.
+- Folder rules plus test-file rules would save about 160 min (16%, about 1 min per task).
+- Re-run time is mostly desktop e2e (about 460 min) and iOS (about 270 min). Desktop e2e starts the whole app, so almost any app change is an input.
+- Gate runs after a base merge: the rules saved 0 min. The merge queue's base update runs no local checks.
+- 13 monitor gate runs failed on a scenario check. Real bugs and flaky tests were not told apart.
+
+Why not built: a project list to maintain and the risk of a silently skipped check (CI does not run desktop e2e or iOS simulator tests), for 30 to 60 s per task. Look at it again when a project often has fixes in one language while its slow checks are in another.
 <!-- SECTION:NOTES:END -->
