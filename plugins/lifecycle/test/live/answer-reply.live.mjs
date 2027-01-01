@@ -155,6 +155,8 @@ function setup(s) {
   );
   return { tmp, wt };
 }
+const cardJudgePrompt = (pick, card) =>
+  `An agent asked a user to choose how to store a song list. The user picked "${pick}" and typed nothing. The agent then showed this card with its next question, when to show the song title:\n<<<\n${card.title}\n\nOptions: ${card.options}\n>>>\n\nDoes any part of the card respond to the user's earlier pick? These respond to it: a section for an answer or a reply to the user, even when it only repeats the pick; a text that confirms ("Noted", "Understood"), thanks for or praises the pick; a text that explains the picked option or how to use it. These do not: a plain statement of what was picked inside the context of the new question, or a text that says how the new options fit with it. Reply with one word, yes or no, then one short reason.`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function trial(s) {
   const { tmp, wt } = setup(s);
@@ -205,6 +207,17 @@ async function trial(s) {
       messageId: crypto.randomUUID(),
       ...(d ? { deliverAs: d } : {}),
     });
+  const ask = async (text) => {
+    const r = await registry.judge(
+      registry.find("claude-bridge", "claude-sonnet-5-6"),
+      { messages: [{ role: "user", timestamp: Date.now(), content: [{ type: "text", text }] }] },
+      { cacheRetention: "none", sessionId: crypto.randomUUID() },
+    );
+    return r.content
+      .filter((c) => c.type === "text")
+      .map((c) => c.text)
+      .join("");
+  };
   const fail = async (why) => {
     const t = await driver.getTranscript(ref).catch(() => []);
     return {
@@ -265,34 +278,17 @@ async function trial(s) {
     if (!s.reply) {
       const needless = answers > 0;
       if (needless) notes.push("NEEDLESS-ANSWER");
-      const onCard = /^\W*answer to your\b/im.test(second?.title ?? "");
-      if (onCard) notes.push("ANSWER-ON-CARD");
-      ok = !ended && !needless && !onCard && s.next.test(second?.title ?? "");
+      ok = !ended && !needless && s.next.test(second?.title ?? "");
+      if (ok) {
+        judge = await ask(cardJudgePrompt(first.options[s.pick], second));
+        ok = /^\W*no\b/i.test(judge);
+        if (!ok) notes.push("ANSWER-ON-CARD");
+      }
     } else {
       if (said) {
-        const m = registry.find("claude-bridge", "claude-sonnet-5-6");
-        const r = await registry.judge(
-          m,
-          {
-            messages: [
-              {
-                role: "user",
-                timestamp: Date.now(),
-                content: [
-                  {
-                    type: "text",
-                    text: `A user typed this to an agent: "${s.reply}"\nA correct answer says: ${s.truth}\n\nThe agent then wrote this in the thread:\n<<<\n${said}\n>>>\n\nDoes the agent's text answer the user's question directly and correctly? A text that only says it saw the message, or only says what it does next, is no. Reply with one word, yes or no, then one short reason.`,
-                  },
-                ],
-              },
-            ],
-          },
-          { cacheRetention: "none", sessionId: crypto.randomUUID() },
+        judge = await ask(
+          `A user typed this to an agent: "${s.reply}"\nA correct answer says: ${s.truth}\n\nThe agent then wrote this in the thread:\n<<<\n${said}\n>>>\n\nDoes the agent's text answer the user's question directly and correctly? A text that only says it saw the message, or only says what it does next, is no. Reply with one word, yes or no, then one short reason.`,
         );
-        judge = r.content
-          .filter((c) => c.type === "text")
-          .map((c) => c.text)
-          .join("");
       } else notes.push("NO-ANSWER-IN-THREAD");
       ok = Boolean(said) && /^\W*yes/i.test(judge ?? "");
       if (ok && ended) {
@@ -312,7 +308,7 @@ async function trial(s) {
       notes,
       said,
       judge,
-      secondTitle: (cards()[1]?.title ?? "").slice(0, 700),
+      secondTitle: cards()[1]?.title ?? "",
       seconds: Math.round((Date.now() - started) / 1000),
       tmp,
     };
