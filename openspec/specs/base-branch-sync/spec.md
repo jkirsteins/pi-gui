@@ -92,10 +92,10 @@ Before it starts a subtask lead, the epic workflow SHALL fetch the base branch w
 
 Each state SHALL have one sentence: "Up to date with <upstream>.", "<base> has <n> not pushed to <upstream>.", "<upstream> has <n> not in your local <base>.", or "<base> and <upstream> have diverged. <base> has <a> not pushed, and <upstream> has <b> not in your local <base>." The counts read "1 commit" or "<N> commits".
 
-#### Scenario: A state is described
+#### Scenario: The base is only ahead
 
-- **WHEN** the base is in sync, ahead, behind or diverged
-- **THEN** the sentence for that state is used
+- **WHEN** the base has commits that its upstream lacks and lacks none of the upstream's
+- **THEN** the sentence says how many commits of the base are not pushed to the upstream
 
 ### Requirement: No state is shown by colour or icon alone
 

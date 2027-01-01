@@ -1387,7 +1387,7 @@ The user decided on the three findings that round 1 refuted: F14 is fixed as G1,
 
 ### S1. `base-branch-sync`
 
-- [ ] S1.1 (G1) The scenario is one state. The body keeps the four sentences.
+- [x] S1.1 (G1) The scenario is one state. The body keeps the four sentences.
 
   In "Each state has one plain sentence", replace:
 
