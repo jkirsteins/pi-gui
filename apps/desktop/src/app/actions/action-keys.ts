@@ -126,7 +126,6 @@ export const quickAnswerKey = (workspaceId: string, sessionId: string) =>
 export const SETTINGS_THEME_MODE_KEY = "settings-theme-mode";
 export const SETTINGS_THEME_PRESET_KEY = "settings-theme-preset";
 export const SETTINGS_TRANSPARENCY_KEY = "settings-transparency";
-export const SETTINGS_QUICK_ANSWERS_KEY = "settings-quick-answers";
 export const leadDecisionDefaultKey = (workspaceId: string, type: string) =>
   `lead-decision-default:${workspaceId}:${type}`;
 export const threadLeadDecisionKey = (workspaceId: string, sessionId: string, type: string) =>

@@ -197,7 +197,6 @@ interface SidebarProps {
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
   readonly threadSidebarModel: ThreadSidebarModel;
   readonly threadGrouping: ThreadGrouping;
-  readonly quickAnswers: boolean;
   readonly pausedThreadCount: number;
   /** The merge queue's lanes and its last merges, newest first. */
   readonly mergeQueue: {
@@ -327,7 +326,6 @@ const ThreadListContext = createContext<
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
       readonly threadsViewActive: boolean;
-      readonly quickAnswersOn: boolean;
       readonly answering: ReadonlyMap<string, AnsweringQuickAnswer>;
       readonly sendQuickAnswer: (
         thread: ThreadListEntry,
@@ -395,7 +393,6 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     visibleWorkspaces,
     threadSidebarModel,
     threadGrouping,
-    quickAnswers,
     pausedThreadCount,
     mergeQueue,
     providerLimits,
@@ -586,7 +583,6 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expanded: expandedThreads,
       toggle: toggleThread,
       threadsViewActive: activeView === "threads",
-      quickAnswersOn: quickAnswers,
       answering,
       sendQuickAnswer,
       backlogWorkspaceIds: backlog.workspaceIds,
@@ -602,7 +598,6 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expandedThreads,
       toggleThread,
       activeView,
-      quickAnswers,
       answering,
       sendQuickAnswer,
       backlog.workspaceIds,
@@ -2163,11 +2158,7 @@ const ThreadSessionRow = memo(
       thread.isWorkflow,
     );
     const quickAnswerShown =
-      tree?.quickAnswersOn &&
-      !overlay &&
-      !archived &&
-      !hideQuickAnswer &&
-      !(tree?.threadsViewActive && active);
+      !overlay && !archived && !hideQuickAnswer && !(tree?.threadsViewActive && active);
     const answeringEntry = quickAnswerShown
       ? tree?.answering.get(sessionThreadKey(thread))
       : undefined;

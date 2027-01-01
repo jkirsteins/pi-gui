@@ -112,7 +112,7 @@ export default function scriptedProvider(pi) {
 }
 `;
 
-async function launchLead(stage: "monitor", options: { quickAnswers: boolean }) {
+async function launchLead(stage: "monitor") {
   const question = MERGE_QUESTION;
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
@@ -187,7 +187,6 @@ async function launchLead(stage: "monitor", options: { quickAnswers: boolean }) 
     workspaceId: state.selectedWorkspaceId,
     sessionId: state.selectedSessionId,
   };
-  if (options.quickAnswers) await turnOnQuickAnswers(window);
   const modelInputs = async () =>
     (await readFile(modelLog, "utf8").catch(() => ""))
       .split("\n")
@@ -214,23 +213,6 @@ async function launchLead(stage: "monitor", options: { quickAnswers: boolean }) 
     releaseReply,
     releaseFinalReply,
   };
-}
-
-async function turnOnQuickAnswers(window: Page): Promise<void> {
-  await window.keyboard.press(desktopShortcut(","));
-  const surface = window.getByTestId("settings-surface");
-  await expect(surface).toBeVisible();
-  await surface
-    .getByRole("navigation", { name: "Settings sections" })
-    .getByRole("button", { name: "Experimental features" })
-    .click();
-  const toggle = surface.getByRole("switch", {
-    name: "Answer simple questions from the sidebar and phone notifications",
-  });
-  await toggle.click();
-  await expect(toggle).toBeChecked();
-  await window.keyboard.press("Escape");
-  await expect(surface).toBeHidden();
 }
 
 async function pendingDialogIds(window: Page): Promise<string[]> {
@@ -414,9 +396,7 @@ async function expectNewThreadScreen(window: Page): Promise<void> {
 
 test("the quick answer is part of the thread row", async () => {
   test.setTimeout(120_000);
-  const { harness, window, row, quickAnswer, groupInRow } = await launchLead("monitor", {
-    quickAnswers: true,
-  });
+  const { harness, window, row, quickAnswer, groupInRow } = await launchLead("monitor");
   try {
     await openNewThread(window);
     await expect(quickAnswer).toHaveCount(1);
@@ -507,9 +487,7 @@ const mergeMessages = (window: Page, type: string) =>
 
 test("merge from the sidebar joins the merge queue and closes the card", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, row, groupInRow, modelInputs } = await launchLead("monitor", {
-    quickAnswers: true,
-  });
+  const { harness, window, lead, row, groupInRow, modelInputs } = await launchLead("monitor");
   try {
     await openNewThread(window);
     await expect(groupInRow).toBeVisible();
@@ -545,7 +523,7 @@ test("merge from the sidebar joins the merge queue and closes the card", async (
 test("merge and archive from the open lead keeps the window on it until the task is done", async () => {
   test.setTimeout(120_000);
   const { harness, window, lead, card, readTaskState, releaseReply, releaseFinalReply } =
-    await launchLead("monitor", { quickAnswers: false });
+    await launchLead("monitor");
   try {
     await holdTaskArchive(harness);
     await answerCard(window, "Merge and archive", undefined, card);
@@ -571,9 +549,7 @@ test("merge and archive from the open lead keeps the window on it until the task
 
 test("not yet from the sidebar shows its answer until the card closes", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, row, groupInRow, modelInputs } = await launchLead("monitor", {
-    quickAnswers: true,
-  });
+  const { harness, window, lead, row, groupInRow, modelInputs } = await launchLead("monitor");
   try {
     await openNewThread(window);
     await expect(groupInRow).toBeVisible();
@@ -598,9 +574,7 @@ test("not yet from the sidebar shows its answer until the card closes", async ()
 
 test("a press on a quick answer does not answer the card that replaces it", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, groupInRow } = await launchLead("monitor", {
-    quickAnswers: true,
-  });
+  const { harness, window, lead, groupInRow } = await launchLead("monitor");
   try {
     await openNewThread(window);
     const [answeredId] = await pendingDialogIds(window);
@@ -649,7 +623,7 @@ test("a press on a quick answer does not answer the card that replaces it", asyn
 
 test("a runtime failure of a sidebar answer keeps the card and asks again", async () => {
   test.setTimeout(120_000);
-  const { harness, window, groupInRow } = await launchLead("monitor", { quickAnswers: true });
+  const { harness, window, groupInRow } = await launchLead("monitor");
   try {
     await openNewThread(window);
     await expect(groupInRow).toBeVisible();
@@ -679,7 +653,7 @@ test("a runtime failure of a sidebar answer keeps the card and asks again", asyn
 test("a failed archive after merge and archive keeps the thread listed", async () => {
   test.setTimeout(120_000);
   const { harness, window, lead, row, groupInRow, releaseReply, releaseFinalReply } =
-    await launchLead("monitor", { quickAnswers: true });
+    await launchLead("monitor");
   try {
     await openNewThread(window);
     await expect(groupInRow).toBeVisible();
@@ -707,10 +681,7 @@ test("a failed archive after merge and archive keeps the thread listed", async (
 
 test("the quick answer is hidden for the open thread and in a collapsed folder", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, card, row, quickAnswer, groupInRow } = await launchLead(
-    "monitor",
-    { quickAnswers: true },
-  );
+  const { harness, window, lead, card, row, quickAnswer, groupInRow } = await launchLead("monitor");
   try {
     await chooseThreadGrouping(window, "workspace");
     await expect(card).toBeVisible();
@@ -776,39 +747,53 @@ test("the quick answer is hidden for the open thread and in a collapsed folder",
   }
 });
 
-test("with the switch off a pending merge card stays out of the sidebar", async () => {
+test("a fresh profile has sidebar quick answers and no switch", async () => {
   test.setTimeout(120_000);
-  const { harness, window, row, quickAnswer, groupInRow } = await launchLead("monitor", {
-    quickAnswers: false,
-  });
+  const { harness, window, lead, row, quickAnswer, groupInRow } = await launchLead("monitor");
   try {
-    await openNewThread(window);
-    await expect(row).toHaveAttribute("data-sidebar-indicator", "waiting");
-    await expect(quickAnswer).toHaveCount(0);
-
-    await window.keyboard.press(desktopShortcut(","));
-    const surface = window.getByTestId("settings-surface");
-    await expect(surface).toBeVisible();
-    const nav = surface.getByRole("navigation", { name: "Settings sections" });
-    for (const word of ["quick", "answers"]) {
-      await surface.getByLabel("Search settings").fill(word);
-      await expect(nav.getByRole("button")).toHaveText(["Experimental features"]);
-    }
-    await nav.getByRole("button", { name: "Experimental features" }).click();
-    const toggle = surface.getByRole("switch", {
-      name: "Answer simple questions from the sidebar and phone notifications",
-    });
-    await expect(toggle).not.toBeChecked();
-    await toggle.click();
-    await expect(toggle).toBeChecked();
-    expect((await getDesktopState(window)).quickAnswers).toBe(true);
-    await window.keyboard.press("Escape");
-    await expect(surface).toBeHidden();
-    // Closing Settings reopens the lead thread, whose own card shows instead.
     await openNewThread(window);
     await expect(quickAnswer).toHaveCount(1);
     await expect(groupInRow).toBeVisible();
     await expect(groupInRow).toHaveAccessibleName(MERGE_QUESTION);
+
+    const [mergeId] = await pendingDialogIds(window);
+    const timestamp = new Date().toISOString();
+    await emitTestSessionEventsInOnePublish(harness, [
+      {
+        type: "hostUiRequest",
+        sessionRef: lead,
+        timestamp,
+        request: { kind: "dismiss", requestId: mergeId! },
+      },
+      {
+        type: "hostUiRequest",
+        sessionRef: lead,
+        timestamp,
+        request: {
+          kind: "select",
+          requestId: "ordinary",
+          title: "Which database?",
+          options: ["Postgres", "SQLite"],
+        },
+      },
+    ]);
+    await expect.poll(() => pendingDialogIds(window)).toEqual(["ordinary"]);
+    await expect(row).toHaveAttribute("data-sidebar-indicator", "waiting");
+    await expect(row.getByRole("group")).toHaveCount(0);
+
+    await window.keyboard.press(desktopShortcut(","));
+    const surface = window.getByTestId("settings-surface");
+    await expect(surface).toBeVisible();
+    await surface
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name: "Experimental features" })
+      .click();
+    await expect(
+      surface.getByRole("switch", { name: "Show activity on collapsed folders" }),
+    ).toBeVisible();
+    await expect(
+      surface.getByRole("switch", { name: /quick answers|simple questions/i }),
+    ).toHaveCount(0);
   } finally {
     await harness.close();
   }

@@ -53,7 +53,6 @@ const IN_SCOPE = [
   "openSystemNotificationSettings",
   "refreshRuntime",
   "setEnableTransparency",
-  "setQuickAnswers",
   "setPhoneAccessEnabled",
   "setRemoteRelayUrl",
   "createPhonePairing",

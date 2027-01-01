@@ -34,6 +34,21 @@ for (const invalid of [
   });
 }
 
+test("a saved state with the old quick answers switch loads and drops it", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "ui-state-quick-answers-")), "ui-state.json");
+  await writeFile(
+    path,
+    JSON.stringify({ version: 19, composerDraft: "unsent", quickAnswers: false }),
+  );
+  const decoded = await readPersistedUiState(path);
+  expect(decoded.composerDraft).toBe("unsent");
+  expect("quickAnswers" in decoded).toBe(false);
+  await writePersistedUiState(path, decoded);
+  const written = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+  expect(written.composerDraft).toBe("unsent");
+  expect("quickAnswers" in written).toBe(false);
+});
+
 test("reads v15 ui-state without lastInteractedAt and writes v18", async () => {
   const path = join(await mkdtemp(join(tmpdir(), "ui-state-recency-")), "ui-state.json");
   await writeFile(path, JSON.stringify({ version: 15, composerDraft: "kept" }));

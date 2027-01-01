@@ -675,8 +675,6 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   setEnableTransparency: (enabled: boolean) =>
     ipcRenderer.invoke(desktopIpc.setEnableTransparency, enabled) as Promise<DesktopAppState>,
-  setQuickAnswers: (on: boolean) =>
-    ipcRenderer.invoke(desktopIpc.setQuickAnswers, on) as Promise<DesktopAppState>,
   setLeadDecisionDefault: (workspaceId: string, type: LeadDecisionType, value: LeadDecisionValue) =>
     ipcRenderer.invoke(
       desktopIpc.setLeadDecisionDefault,

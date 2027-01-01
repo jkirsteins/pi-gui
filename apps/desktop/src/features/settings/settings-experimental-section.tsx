@@ -5,13 +5,7 @@ import { useFolderActivity, writeFolderActivity } from "../threads/folder-activi
 import { SettingsSegmented, SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
-export function SettingsExperimentalSection({
-  quickAnswers,
-  onSetQuickAnswers,
-}: {
-  readonly quickAnswers: boolean;
-  readonly onSetQuickAnswers: (on: boolean) => void;
-}) {
+export function SettingsExperimentalSection() {
   const { t } = useTranslation();
   const layout = useSpecLayout();
   const folderActivity = useFolderActivity();
@@ -40,16 +34,6 @@ export function SettingsExperimentalSection({
           label={t("settings.experimental.folderActivity.label")}
           checked={folderActivity}
           onChange={writeFolderActivity}
-        />
-      </SettingsRow>
-      <SettingsRow
-        title={t("settings.experimental.quickAnswers.title")}
-        description={t("settings.experimental.quickAnswers.description")}
-      >
-        <SettingsSwitch
-          label={t("settings.experimental.quickAnswers.label")}
-          checked={quickAnswers}
-          onChange={onSetQuickAnswers}
         />
       </SettingsRow>
       <SettingsRow

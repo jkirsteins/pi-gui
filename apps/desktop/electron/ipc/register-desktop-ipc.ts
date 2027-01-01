@@ -223,7 +223,6 @@ type SettingsOwner = Pick<
   | "setTurnSlotSettings"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
-  | "setQuickAnswers"
   | "setLeadDecisionDefault"
   | "setThreadLeadDecision"
   | "setPhoneAccessEnabled"
@@ -1021,11 +1020,6 @@ export function registerDesktopIpc({
       capabilities.setTransparency(enabled);
       return state;
     });
-  });
-
-  ipcMain.handle(desktopIpc.setQuickAnswers, (event, rawOn: unknown) => {
-    const on = expectBoolean(rawOn, "on");
-    return run(event, () => owners.settings.setQuickAnswers(on));
   });
 
   ipcMain.handle(

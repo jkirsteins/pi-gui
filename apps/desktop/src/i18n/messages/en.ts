@@ -229,11 +229,6 @@ export const en = {
   "settings.experimental.folderActivity.description":
     "A collapsed folder's name turns amber when a thread waits for you and pulses while a thread runs. A small number counts these threads.",
   "settings.experimental.folderActivity.label": "Show activity on collapsed folders",
-  "settings.experimental.quickAnswers.title": "Quick answers",
-  "settings.experimental.quickAnswers.description":
-    "Simple questions with two or three choices, like Merge it?, show under their thread in the sidebar and as actions on the phone notification. Answer them there without opening the thread.",
-  "settings.experimental.quickAnswers.label":
-    "Answer simple questions from the sidebar and phone notifications",
   "settings.experimental.baseSync.title": "Base branch sync status",
   "settings.experimental.baseSync.description":
     "Show in the top bar whether the project's base branch is ahead of or behind origin. It fetches only when you open it.",

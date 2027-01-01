@@ -147,8 +147,6 @@ export const SETTINGS_SECTIONS = [
       "folder",
       "collapsed",
       "activity",
-      "quick",
-      "answers",
       "sync",
       "origin",
       "ahead",

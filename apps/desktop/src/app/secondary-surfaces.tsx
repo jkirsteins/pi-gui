@@ -14,7 +14,6 @@ import {
   SETTINGS_TERMINAL_SHELL_KEY,
   SETTINGS_THEME_MODE_KEY,
   SETTINGS_THEME_PRESET_KEY,
-  SETTINGS_QUICK_ANSWERS_KEY,
   leadDecisionDefaultKey,
   SETTINGS_TRANSPARENCY_KEY,
   TURN_SLOT_SETTINGS_KEY,
@@ -412,15 +411,6 @@ export function SecondarySurfaces({
     }).catch(logUnexpectedActionError);
   };
 
-  const handleSetQuickAnswers = (on: boolean) => {
-    void runStateAction({
-      key: SETTINGS_QUICK_ANSWERS_KEY,
-      label: "Saving quick answers...",
-      optimistic: (state) => ({ ...state, quickAnswers: on }),
-      run: () => api.setQuickAnswers(on),
-    }).catch(logUnexpectedActionError);
-  };
-
   const handleSetLeadDecisionDefault = (type: LeadDecisionType, value: LeadDecisionValue) => {
     if (!settingsWorkspace) return;
     void runStateAction({
@@ -634,7 +624,6 @@ export function SecondarySurfaces({
           themeMode={snapshot.themeMode}
           themePresetId={snapshot.themePresetId}
           enableTransparency={snapshot.enableTransparency}
-          quickAnswers={snapshot.quickAnswers}
           leadDecisions={snapshot.leadDecisions}
           onSetLeadDecisionDefault={handleSetLeadDecisionDefault}
           onLoginProvider={handleLoginProvider}
@@ -659,7 +648,6 @@ export function SecondarySurfaces({
           onToggleSkillCommands={handleToggleSkillCommands}
           mcpActions={mcpActions}
           onSetEnableTransparency={handleSetEnableTransparency}
-          onSetQuickAnswers={handleSetQuickAnswers}
         />
       )}
     </SecondarySurface>

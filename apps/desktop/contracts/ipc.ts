@@ -358,7 +358,6 @@ export const desktopIpc = {
   quitNow: "pi-gui:quit-now",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
-  setQuickAnswers: "pi-gui:set-quick-answers",
   setLeadDecisionDefault: "pi-gui:set-lead-decision-default",
   setThreadLeadDecision: "pi-gui:set-thread-lead-decision",
   setPhoneAccessEnabled: "pi-gui:set-phone-access-enabled",
@@ -1135,7 +1134,6 @@ export interface PiDesktopApi {
   quitNow(): Promise<void>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
-  setQuickAnswers(on: boolean): Promise<DesktopAppState>;
   /** Sets a project's default for one lead decision type. */
   setLeadDecisionDefault(
     workspaceId: string,

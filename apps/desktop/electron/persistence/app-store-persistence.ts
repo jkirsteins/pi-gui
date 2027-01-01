@@ -71,7 +71,6 @@ export interface PersistedUiState {
   readonly collapsedWorkspaceIds?: readonly string[];
   readonly allowMultiple?: boolean;
   readonly enableTransparency?: boolean;
-  readonly quickAnswers?: boolean;
   readonly phoneAccessEnabled?: boolean;
   /** Relay for phone access; missing means the hosted relay. */
   readonly remoteRelayUrl?: string;
@@ -183,7 +182,6 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
       typeof candidate.allowMultiple === "boolean" ? candidate.allowMultiple : undefined,
     enableTransparency:
       typeof candidate.enableTransparency === "boolean" ? candidate.enableTransparency : undefined,
-    quickAnswers: typeof candidate.quickAnswers === "boolean" ? candidate.quickAnswers : undefined,
     phoneAccessEnabled:
       typeof candidate.phoneAccessEnabled === "boolean" ? candidate.phoneAccessEnabled : undefined,
     remoteRelayUrl:
@@ -263,6 +261,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "collapsedWorkspaceIds",
       "allowMultiple",
       "enableTransparency",
+      // No longer used; older saved files still have it.
       "quickAnswers",
       "phoneAccessEnabled",
       "remoteRelayUrl",
@@ -327,7 +326,6 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "sidebarCollapsed",
     "allowMultiple",
     "enableTransparency",
-    "quickAnswers",
     "phoneAccessEnabled",
   ])
     optional(root, key, boolean);

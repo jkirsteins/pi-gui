@@ -783,8 +783,6 @@ export interface DesktopAppState {
   /** Folder groups the user collapsed in the sidebar, by workspace id. */
   readonly collapsedWorkspaceIds: readonly string[];
   readonly enableTransparency: boolean;
-  /** Quick answers on sidebar rows and phone notifications. Experimental, off by default. */
-  readonly quickAnswers: boolean;
   /** Lead decision defaults per project and pins per thread; see `resolveDecisions`. */
   readonly leadDecisions: LeadDecisionSettings;
   /** Set only on macOS, where Settings shows the Phone access row. */
@@ -880,7 +878,6 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     threadGrouping: "time",
     collapsedWorkspaceIds: [],
     enableTransparency: false,
-    quickAnswers: false,
     leadDecisions: { defaultsByWorkspace: {}, pinsBySession: {} },
     pausedThreadCount: 0,
     pauseAllAvailable: false,

@@ -466,7 +466,6 @@ test("a held quick answer runs once and a failure shows under its group", async 
     await window.evaluate(async () => {
       const app = globalThis.window.piApp;
       if (!app) throw new Error("piApp IPC bridge is unavailable");
-      await app.setQuickAnswers(true);
     });
     await openNewThread(window);
     const group = window.locator(".sidebar").getByRole("group", { name: "Ship it?" });

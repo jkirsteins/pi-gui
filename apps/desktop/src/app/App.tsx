@@ -989,7 +989,6 @@ export default function App() {
           threadShortcutOrderRef={threadShortcutOrderRef}
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
-          quickAnswers={snapshot.quickAnswers}
           pausedThreadCount={snapshot.pausedThreadCount}
           mergeQueue={{ lanes: snapshot.mergeQueue, merged: snapshot.mergeQueueMerged }}
           providerLimits={snapshot.providerLimits}
