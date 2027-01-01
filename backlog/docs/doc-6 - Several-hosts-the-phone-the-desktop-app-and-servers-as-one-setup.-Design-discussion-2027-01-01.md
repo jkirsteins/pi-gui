@@ -280,7 +280,7 @@ Each milestone is useful by itself. The user's words: "consider how to move towa
 
 | Milestone | What the user can do then | Tasks |
 | --- | --- | --- |
-| 1. The server is a host | Work on pi-gui itself from the phone, on a server, while the Mac is off | Epic TASK-563, unchanged. Its proof is TASK-563.8 |
+| 1. The server is a host | Work on pi-gui itself from the phone, on a server, while the Mac is off | Epic TASK-563. Its proof is TASK-563.8. TASK-563.14 was added on 2027-01-01 at the user's word: the phone configures the server fully, and the terminal is needed only for install, the first pairing and recovery |
 | 2. Two hosts on the phone | Keep the Mac and the server on the phone at once. A host that restarts keeps its pairings | TASK-584.1, TASK-584.4 |
 | 3. iOS work on the server | Run an iOS task on the server: agents, edits, review and Linux checks there, macOS checks on a Mac through CI | TASK-584.5 (needs TASK-206) |
 | 4. Heavy commands leave the host | Tests and builds run on a registered executor, also from the desktop host. A burst is a larger executor for a while | TASK-584.8 (measure), then TASK-584.7 and TASK-584.3 |

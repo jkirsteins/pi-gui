@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T10:12:13Z'
-updated_date: '2027-01-01T18:20:00Z'
+updated_date: '2027-01-01T20:30:00Z'
 labels:
   - server
   - remote
@@ -89,6 +89,8 @@ The user's rule (2026-12-23, in the TASK-360 notes): "I want all branding to be 
 
 ## Order
 TASK-566 -> the host needs no Electron (TASK-563.10) -> the host apart from the windows, and the host without Electron (TASK-563.11, TASK-563.12) -> headless start and the phone bridge on Linux (TASK-563.1, TASK-563.13) -> pairing, setup in the terminal, service install and threat model -> setup on the phone, projects, and lifecycle work on the server -> proof from the phone alone (TASK-563.8). Dependencies are recorded on each subtask. Not an epic workflow yet: the user decides when to run it.
+
+Added on 2027-01-01, at the user's word ("it might be preferable to allow configuring the host fully via the phone instead of requiring ssh connections"): TASK-563.14, the phone configures a server fully after install and the first pairing. It comes after TASK-563.9. The proof TASK-563.8 does not wait for it, unless the user says so.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
