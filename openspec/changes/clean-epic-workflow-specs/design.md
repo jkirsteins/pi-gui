@@ -8,7 +8,7 @@ Work on one requirement at a time. Do not write from memory: keep the old text o
 
 ### Step 1: list the rules
 
-Read the requirement and all its scenarios. List each product rule in them. A rule can hide in test data: a `Makefile` line in a test can be the only place that says "variable assignments are not targets".
+Read the requirement and all its scenarios. Write a list of each product rule in them, and mark the rules that only a scenario states. Write down the limits of each rule too: "in a git project", "only other projects", "when the user removes it". A rule can hide in test data: a `Makefile` line in a test can be the only place that says "variable assignments are not targets".
 
 These are product rules. Keep them:
 
@@ -37,7 +37,7 @@ Keep an exact text only when it is the contract itself:
 - A tool name, a tool parameter, a command, a flag, an event name or a saved file name that another part reads.
 - A short text the user reads, such as a button, a status or an error message. State it once, in the requirement.
 
-Otherwise say what the text tells the reader. Write "the message names the silent threads and says it may be a false alarm". Do not quote the sentence.
+Otherwise say what the text tells the reader. First list each fact and instruction in the text: who it is from, what to do, with which tool, parameter or command, what to check, and when to stop. The new text keeps each of them. The same holds for the result of a tool and for a refusal. Write "the message names the silent threads and says it may be a false alarm". Do not quote the sentence.
 
 ### Step 3: write the requirements
 
@@ -53,14 +53,22 @@ Otherwise say what the text tells the reader. Write "the message names the silen
 - One scenario covers one case: one WHEN and one THEN.
 - Use AND only to add to the same condition or the same result.
 - Write a scenario for the normal case and for each important edge case. Inputs with the same result share one scenario.
-- Use general words: "a subtask", "the newest record". Use a number only when it is the limit itself.
+- A scenario about instructions or a message says what the text says. It does not say that the agent obeys.
+- Say the result itself. Do not write "as before", "as usual" or "one of these holds".
+- Use general words, also in the scenario's name: "a subtask", "the newest record". Use a number only when it is the limit itself.
 - A scenario that only says the body again in other words is enough for the normal case. Do not write a second one.
 
 ### Step 5: check
 
-- Go through the list from step 1. Each rule is in the new text, or it is in `## Proposed rule drops` and the user said yes.
+- Go through the list from step 1 with the old text open. Write next to each rule where it is in the new text. A rule without a place is lost. Compare its limits too: a rule that became wider or narrower is changed.
+- Read the new requirements of the file together. No two of them contradict each other.
+- Each rule is in the new text, or it is in `## Proposed rule drops` and the user said yes.
 - The smallest text that keeps every rule wins. There is no word target.
 - Write one line for the commit message body for each thing you removed or merged, with the reason. The pull request uses these lines.
+
+### Why the review found losses
+
+The first review found 63 problems, and 60 of them were right. The method caused most of them. Step 1 did not ask for a written list, so step 5 had nothing to check against, and rules that only a scenario stated were lost. Step 2 said to describe a message, but not to keep each instruction in it, so tool names, parameters and checks were lost. No step compared the limits of a rule, so some rules became wider. No step covered scenarios about instructions, and the left-over search did not look for "as before". Steps 1, 2, 4 and 5 now say this.
 
 ### When something is wrong
 
@@ -196,7 +204,7 @@ After:
 ````markdown
 ### Requirement: The Run menu lists the scripts of the project folder
 
-The app SHALL list the scripts of the root `package.json`, then those of each named package in `pnpm-workspace.yaml`, then the targets of the root `Makefile`. Each entry SHALL show its name and command. A workspace folder without a `package.json` SHALL add nothing. A changed file SHALL show the next time the scripts are listed.
+The app SHALL list the scripts of the root `package.json`, then those of each named package in `pnpm-workspace.yaml`, then the targets of the root `Makefile`. Each script SHALL show its name and its command as the file has it, and each target `make <target>`. A workspace folder without a `package.json` SHALL add nothing. A changed file SHALL show the next time the scripts are listed.
 
 #### Scenario: A project has all three sources
 
@@ -241,6 +249,7 @@ What happened to each part:
 | "each workspace package" | Now "each named package" (D5). |
 | The `Makefile` lines `:=`, `.PHONY`, a recipe line, `%.o: %.c`, `.hidden:` | Now one requirement that says which lines give targets. |
 | `test lint: build` | Now "also when one line names several". |
+| "runs `pnpm run build`, shows `tsc -b`" | Now a rule: a script shows its command as the file has it. |
 | `vite --port 4173`, `@acme/web`, `tsc -b` | Removed. Test data. |
 | Four folders for pnpm and npm | Two scenarios: a sign of pnpm, or none. |
 
