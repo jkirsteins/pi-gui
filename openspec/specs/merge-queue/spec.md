@@ -4,308 +4,603 @@
 
 A local merge queue in the desktop app. It merges approved tasks one at a time per repository and base branch, so each task updates its branch, runs CI and fixes conflicts once instead of again after every other merge.
 
+A **lane** is the tasks of one repository and base branch. The **head** is the one task of a lane that is being updated, checked or merged. A **check** is a required check. A task is **green** when every check passed. The **base tip** is the newest commit of the base branch. A **fixing** task is outside the lane's order until its pull request is ready again. To **eject** a task is to make it fixing: it stays approved, its lead gets one message and one eject notice is raised.
+
 ## Requirements
 
 ### Requirement: A merge approval joins its lane at the back
 
-When a lead's lifecycle plugin reports a merge approval, the queue SHALL add the task to the lane of its pull request's repository and base branch, at the back. A task already in the queue SHALL keep its place. Each lane SHALL have at most one head, and lanes SHALL work at the same time. In one pass each head SHALL make at most one step.
+When a lead's lifecycle plugin reports a merge approval, the queue SHALL add the task at the back of the lane of its pull request's repository and base branch. A task already in the queue SHALL keep its place.
 
-#### Scenario: Joins go to the back of their lane, and lanes work in parallel
+#### Scenario: A new approval
 
-- **WHEN** the queue owner, with a fake host and a fake `gh` that reports every pull request open, not a draft, mergeable, with every check passed and a head commit that holds its base tip, gets joins in this order: A (PR #21 of acme/widgets into jk), B (PR #22 of acme/widgets into jk), C (PR #23 of acme/widgets into main), D (PR #24 of acme/tools into jk), and A again; and then runs one pass
-- **THEN** it has exactly three lanes: "acme/widgets into jk" with A then B, "acme/widgets into main" with C, and "acme/tools into jk" with D
-- **AND** after the pass A, C and D are each the head of their lane at step checks, and B is waiting at position 2 of 2 with the step text "Waiting for its turn"
+- **WHEN** a task is approved
+- **THEN** it joins the back of its own lane
 
-### Requirement: The head is told to update, then to merge only the tested commit
+#### Scenario: A second approval of a queued task
 
-The head SHALL be the first green task of a lane in join order, or, when none is green, the first waiting task whose branch lacks the base tip. A head that lacks the base tip SHALL go to updating, and its lead alone SHALL get one update message. A head that holds it SHALL go to checks, and to merging when every required check passed. Its lead SHALL then get one message to confirm the base tip and merge with `--match-head-commit`. The queue SHALL never merge or edit code.
+- **WHEN** a queued task is approved again
+- **THEN** it keeps its place
 
-#### Scenario: Two tasks in one lane merge one after the other, and the second updates once
+### Requirement: Lanes work side by side, one head each
 
-- **WHEN** A (PR #21) and B (PR #22) of acme/widgets into jk are in the queue in that order, both green, the base tip is "b1" and neither branch holds it, and the owner runs a pass after each of these changes of the fake `gh`: none; A's head becomes "a2", which holds "b1"; every check of "a2" passed; A's pull request is MERGED and the base tip becomes "b2"; B's head becomes "b3", which holds "b2"; every check of "b3" passed; B's pull request is MERGED
-- **THEN** A's lead got exactly two messages: first one that contains "at the head of the merge queue" and "merge origin/jk into the branch", then one that contains "git ls-remote origin refs/heads/jk", "b1" and "gh pr merge 21 --merge --match-head-commit a2"
-- **AND** B's lead got no message before the pass that saw A merged; in that pass B became the head at step updating and got the update message; and B's lead got exactly two messages in all, the second containing "b2" and "gh pr merge 22 --merge --match-head-commit b3"
-- **AND** the commands the owner ran contain no `pr merge`, no `push` and no `git` command
-- **AND** after the last pass the queue has no lane
+Each lane SHALL have at most one head, and lanes SHALL work at the same time. In one pass each head SHALL make at most one step.
 
-#### Scenario: A head that conflicts with its base is updated at the head
+#### Scenario: Several lanes have work
 
-- **WHEN** A (PR #21) of acme/widgets into jk is alone in the queue, open, with every check passed and `mergeable` CONFLICTING, the base tip is "b1" and its branch does not hold it, and the owner runs one pass
-- **THEN** A is the head at step updating, and its lead got exactly one message, which contains "at the head of the merge queue", "merge origin/jk into the branch", "never rebase, never force-push" and "Run no local checks: CI on the pushed commit is the check."
+- **WHEN** tasks of different repositories or bases are queued
+- **THEN** each lane has its own head, and the other tasks of a lane wait
 
-#### Scenario: A conflicting task behind the head keeps its place and is not asked to update
+### Requirement: The head is the first task that can go next
 
-- **WHEN** A (PR #21) and B (PR #22) of acme/widgets into jk are in the queue in that order, B has every check passed and `mergeable` CONFLICTING, neither branch holds the base tip, and the owner runs a pass, then A's pull request is MERGED, the base tip moves and the owner runs a pass
-- **THEN** after the first pass A is the head at updating, B is waiting at position 2 of 2 with the step text "Waiting for its turn", and B's lead got no message
-- **AND** after the second pass B is the head at updating and its lead got exactly one message, which contains "merge origin/jk into the branch"
+The head SHALL be the first green task of a lane in join order, or, when none is green, the first waiting task whose branch lacks the base tip.
 
-#### Scenario: A task with red checks that is behind its base is updated when no green task waits
+#### Scenario: A green task waits behind a red one
 
-- **WHEN** B (PR #22) and A (PR #21) of acme/widgets into jk are in the queue in that order, the base tip is "b1", B has the failed checks "lint" and "unit" and its branch holds "b1", A has the failed check "pnpm check" and one passed check and its branch does not hold "b1", and the owner runs a pass after each of these changes of the fake `gh`: none; A's head becomes "a2", which holds "b1", with one check in progress; every check of "a2" passed
-- **THEN** after the first pass B is fixing with the step text "Fixing CI", and B's lead got one message that contains "lint, unit"
-- **AND** after the first pass A is the head at step updating, its lead got exactly one message, which contains "merge origin/jk into the branch", and no check was re-run
-- **AND** after the second pass A is at step checks with the step text "Waiting for CI - 0 of 1 checks done" and the status line "Approved for merge - waiting for CI, 0 of 1 checks done", and after the third pass A is at merging
+- **WHEN** the first task has a failed check and a later one is green, and neither holds the base tip
+- **THEN** the green one is the head, and the red one waits without a message
 
-#### Scenario: A green task goes before a red task that is behind its base
+#### Scenario: No task is green
 
-- **WHEN** A (PR #21, the failed check "pnpm check") and B (PR #22, every check passed) of acme/widgets into jk are in the queue in that order, neither branch holds the base tip, and the owner runs one pass
-- **THEN** B is the head at step updating, A is waiting with the step text "Checks failing: pnpm check", and A's lead got no message
+- **WHEN** no task is green and a waiting task with a failed check lacks the base tip
+- **THEN** it is the head and is asked to update, and no check is run again
+
+#### Scenario: A conflicting task is behind the head
+
+- **WHEN** a task behind the head conflicts with the base
+- **THEN** it keeps its place and is not asked to update until it is the head
+
+### Requirement: A head behind its base is told to update
+
+A head whose branch lacks the base tip, also one that conflicts with it, SHALL go to updating, and its lead alone SHALL get one update message. It SHALL say to merge the base branch into the branch, never to rebase or force-push, and to run no local checks, because CI on the pushed commit is the check.
+
+#### Scenario: A head lacks the base tip
+
+- **WHEN** the head's branch is behind or conflicting
+- **THEN** its lead gets that message once
+
+### Requirement: A head is merged only at the tested commit
+
+A head that holds the base tip SHALL go to checks, and to merging when every check passed. Its lead SHALL then get one message to confirm the base tip with `git ls-remote` and merge with `gh pr merge <pr> --merge --match-head-commit <commit>`.
+
+#### Scenario: Every check passed
+
+- **WHEN** the head holds the base tip and its checks passed
+- **THEN** it is at merging and its lead gets the merge message for that commit
+
+### Requirement: The queue never merges or edits code
+
+The queue SHALL never run a merge, a push or a git command.
+
+#### Scenario: Two tasks merge one after the other
+
+- **WHEN** a lane works through two tasks
+- **THEN** each lead does its own update and merge, and the second updates once
 
 ### Requirement: A push or a base move at the head starts its checks again
 
-While the head is at checks or merging, a new head commit that holds the base tip SHALL restart checks for that commit. A base tip that its branch does not hold SHALL send it back to updating with one update message that says the base moved. A waiting task whose checks still run, or whose failed checks ran without the base tip, SHALL keep its place, and a green task behind it SHALL become the head before it.
+While the head is at checks or merging, a new head commit that holds the base tip SHALL restart the checks for that commit. A base tip that its branch does not hold SHALL send it back to updating with one update message that says the base moved and not to merge.
 
-#### Scenario: A new push or a base move resets the head, and a red waiting task keeps its place
+#### Scenario: The head gets a new commit
 
-- **WHEN** the lane acme/widgets into jk holds A (the head, at merging for commit "a2" with base tip "b1"), B (waiting, one check in progress) and C (waiting, green), and the owner runs a pass after each of these changes of the fake `gh`: A's head becomes "a3", which holds "b1", with one check in progress; every check of "a3" passed; the base tip becomes "b2", which "a3" does not hold; A's pull request is MERGED
-- **THEN** after the first pass A is at step checks for "a3" and its lead got no message
-- **AND** after the second pass A is at merging and its lead got one message that contains "--match-head-commit a3"
-- **AND** after the third pass A is at updating and its lead got one more message, which contains "The base branch moved" and "Do not merge"
-- **AND** after the last pass C is the head and its lead got the update message, B is waiting at position 1 of 2 with the step text "Checks running - 0 of 1 done" and the status line "Approved for merge - 1 of 2 in queue, checks running, 0 of 1 done", and B's lead got no message
+- **WHEN** a head at merging gets a new commit that holds the base tip
+- **THEN** it is at checks for that commit, and its lead gets no message until the checks passed
 
-### Requirement: Failed checks are re-run once, then the head is ejected to fixing
+#### Scenario: The base moves
 
-When a required check of the head's tested commit fails, the queue SHALL re-run its GitHub Actions run once with `gh run rerun <run> --failed`, and the old failed jobs SHALL count as pending. When a new job fails, a failed check has no run, or the re-run is refused, the queue SHALL eject the head to fixing CI: it stays approved, its lead gets one message that names the checks, and one eject notice is raised. The lane SHALL go on in the same pass.
+- **WHEN** the base tip moves to a commit the head lacks
+- **THEN** the head is at updating and its lead gets the "base moved" message
 
-#### Scenario: Failed checks are re-run once, then the head is ejected to fixing and the next task starts
+### Requirement: A waiting task whose checks may still pass keeps its place
 
-- **WHEN** the lane acme/widgets into jk holds A (the head, at checks for commit "a2") and B (waiting, green), the fake `gh` reports the check run "lint" of "a2" failed with the details URL `https://github.com/acme/widgets/actions/runs/555/job/1`, and the owner runs a pass; then the fake still reports that same failed job and the owner runs a pass; then the fake reports "lint" in progress and the owner runs a pass; then it reports "lint" failed with the details URL `https://github.com/acme/widgets/actions/runs/555/job/2` and the owner runs a pass
-- **AND** a second lane acme/tools into jk holds D (the head, at checks for commit "d2") whose only failed check is a commit status "deploy" in state FAILURE, and the owner runs one pass
-- **AND** a third lane acme/site into jk holds E (the head, at checks for commit "e2") whose check run "test" failed with the details URL `https://github.com/acme/site/actions/runs/777/job/1`, the fake `gh` fails `gh run rerun 777`, and the owner runs one pass
-- **THEN** after A's first pass the owner had run `gh run rerun 555 --failed --repo acme/widgets` exactly once, A is still the head and its step text is "Re-running failed checks"
-- **AND** after A's second pass A is still the head at checks, no eject notice was raised and A's lead got no message
-- **AND** after A's last pass A is fixing with no position and the step text "Fixing CI"; A's lead got one message that contains "lint", "a2", "stays approved", "Do not merge" and "fix the cause, or re-run the check when its cause is outside the code"; no command ran in A's lead; one eject notice was raised for A's thread; B is the head; the lane's eject count is 1; and the rerun command was run only once in all
-- **AND** after D's pass D is fixing, no rerun command names the acme/tools repository, and D's message contains "deploy"
-- **AND** after E's pass E is fixing CI, the owner ran `gh run rerun 777` exactly once, and E's message contains "test" and "re-run refused"
+A waiting task whose checks still run, or whose failed checks ran without the base tip, SHALL keep its place, and a green task behind it SHALL become the head before it.
+
+#### Scenario: A green task is behind a running one
+
+- **WHEN** the head is done and the next task's checks still run
+- **THEN** the later green task is the head, and the running one keeps its place without a message
+
+### Requirement: A failed check of the head is re-run once
+
+When a check of the head's tested commit fails, the queue SHALL re-run its GitHub Actions run once with `gh run rerun <run> --failed`, and the old failed jobs SHALL count as pending.
+
+#### Scenario: A check fails the first time
+
+- **WHEN** a check of the head fails
+- **THEN** its run is re-run once, the head stays and its lead gets no message
+
+#### Scenario: The old failed job is still reported
+
+- **WHEN** GitHub still reports the job that failed before the re-run
+- **THEN** nothing happens
+
+### Requirement: A head that still fails is ejected to fixing CI
+
+When a new job fails, a failed check has no run, or the re-run is refused, the queue SHALL eject the head to fixing CI, and the lane SHALL go on in the same pass. The message SHALL name the failed checks and the commit, say that the task stays approved, not to merge, and to fix the cause, or re-run the check when its cause is outside the code.
+
+#### Scenario: The re-run job fails too
+
+- **WHEN** a new job of the re-run fails
+- **THEN** the head is ejected and the next task becomes the head
+
+#### Scenario: A check has no run
+
+- **WHEN** a failed commit status has no run to re-run
+- **THEN** the head is ejected and no re-run is asked
+
+#### Scenario: The re-run is refused
+
+- **WHEN** GitHub refuses the re-run
+- **THEN** the head is ejected and the message says the re-run was refused
 
 ### Requirement: Time limits eject a stuck head
 
-The queue SHALL eject a head that stays at updating for 30 minutes (to fixing the update with base), at checks for 60 minutes (to fixing CI), or at merging for 30 minutes (to fixing the merge), counted from the start of the step. A rerun or a new tested commit SHALL start the checks step again. When a required check did not end within the 60 minutes, the message SHALL name it, also when GitHub never reported it.
+The queue SHALL eject a head that stays 30 minutes at updating (to fixing the update with base), 60 minutes at checks (to fixing CI) or 30 minutes at merging (to fixing the merge), counted from the start of the step. The message SHALL give the limit. A re-run or a new tested commit SHALL start the checks step again.
 
-#### Scenario: A head that passes a time limit is ejected
+#### Scenario: A step takes too long
 
-- **WHEN** with a fake clock three lanes have heads at updating (never up to date), at checks (one check always in progress) and at merging (never merged), a fourth lane has a head at checks whose base requires "build" and whose head commit has no checks at all, and a fifth lane has a head at checks whose base requires no check and whose head commit has none, and the owner runs a pass at 1 minute, 29 minutes, 30 minutes and 60 minutes after each step started
-- **THEN** the fifth head is at merging after the 1-minute pass
-- **AND** no head is ejected after the 29-minute pass, and the fourth head is still at checks after the 30-minute pass
-- **AND** after the 30-minute pass the updating head is fixing with the step text "Fixing the update with base" and a message that contains "30 minutes", and the merging head is fixing with the step text "Fixing the merge" and a message that contains "30 minutes"
-- **AND** the second lane's head and the fourth head are ejected only after the 60-minute pass, to the step text "Fixing CI", with a message that contains "60 minutes"; the fourth head's message also contains "build"
+- **WHEN** a head passes the limit of its step
+- **THEN** it is ejected to the fixing of that step
+
+#### Scenario: The limit is not reached
+
+- **WHEN** the step is shorter than its limit
+- **THEN** the head stays
+
+### Requirement: A check time-out names the checks that did not end
+
+When a check did not end within the 60 minutes, the message SHALL name it, also when GitHub never reported it.
+
+#### Scenario: A required check never appears
+
+- **WHEN** a required check is never reported and the head passes 60 minutes
+- **THEN** the message names that check
 
 ### Requirement: An ejected task rejoins at the back when its pull request is ready again
 
-A fixing task SHALL stay in the queue, approved, outside the lane's order. When its pull request is green again, the queue SHALL put it at the back of its lane as a waiting task, with no message to its lead and no new approval from the user. A task ejected because its update with the base took too long SHALL count as green again only when its checks passed and GitHub reports its branch mergeable, so it does not go back to the head while it still conflicts. Its eject message SHALL say to finish the update the queue asked for, with no local checks.
+A fixing task SHALL stay in the queue, approved, without a position. When its pull request is green again, the queue SHALL put it at the back of its lane as waiting, with no message to its lead and no new approval from the user.
 
-#### Scenario: A fixing task rejoins at the back by itself
+#### Scenario: The checks pass again
 
-- **WHEN** the lane acme/widgets into jk holds B (the head, at updating) and C (waiting, green), and A is fixing CI; the owner runs a pass while A's pull request has a failing check; then A's checks all pass and the owner runs a pass
-- **THEN** after the first pass A is still fixing with no position
-- **AND** after the second pass A is waiting at position 3 of 3 with the step text "Waiting for its turn", after C, and A's lead got no message in either pass
+- **WHEN** a fixing task's checks all pass
+- **THEN** it waits at the back of its lane and gets no message
 
-#### Scenario: A head ejected for its update rejoins only when its branch no longer conflicts
+#### Scenario: The checks still fail
 
-- **WHEN** A (PR #21) of acme/widgets into jk is alone in the queue with every check passed and `mergeable` CONFLICTING, its branch does not hold the base tip "b1", and the owner runs a pass, a pass 30 minutes later, three more passes one minute apart, and then one pass after A's head becomes "a2", which holds "b1", with `mergeable` MERGEABLE
-- **THEN** after the first pass A is at updating and its update message contains "you finish this update outside the lane's order"
-- **AND** after the second pass A is fixing with the step text "Fixing the update with base", and its eject message contains "It stays approved for merge", "finish the update the queue asked for", "merge origin/jk into the branch", "Run no local checks" and "when the branch no longer conflicts with jk and its checks pass", and does not contain "fix the cause"
-- **AND** after the three further passes A is still fixing, its lead got two messages in all, and one eject notice was raised
-- **AND** after the last pass A is the head at step checks and its lead got no further message
+- **WHEN** a check still fails
+- **THEN** it stays fixing
+
+### Requirement: An update ejection rejoins only without conflicts
+
+A task ejected because its update took too long SHALL count as green again only when its checks passed and GitHub reports its branch mergeable, so it does not go back to the head while it still conflicts.
+
+#### Scenario: Checks pass but the branch conflicts
+
+- **WHEN** such a task's checks passed and its branch conflicts
+- **THEN** it stays fixing with no new message or notice
+
+#### Scenario: The branch no longer conflicts
+
+- **WHEN** its checks passed and it is mergeable
+- **THEN** it rejoins its lane
+
+### Requirement: An update ejection asks for the update to be finished
+
+The update message SHALL say that a task that takes too long finishes the update outside the lane's order. The eject message SHALL say the task stays approved, to finish the update the queue asked for by merging the base branch in, with no local checks, and that it rejoins when the branch no longer conflicts and its checks pass.
+
+#### Scenario: An update times out
+
+- **WHEN** a head passes 30 minutes at updating
+- **THEN** its lead is told to finish the update, not to fix a cause
 
 ### Requirement: A lane pauses after 3 ejects in a row
 
-A lane SHALL count the ejects of its head since its last merge. At 3 the lane SHALL pause: it picks no head and stays listed with the text "Paused after 3 ejects in a row" until the user resumes it or an eject is taken off the count. A fixing task that is green again SHALL rejoin a paused lane as waiting, not as its head. Resume SHALL clear the pause and the count. A merge SHALL set the count to 0.
+A lane SHALL count the ejects of its head since its last merge. At 3 it SHALL pause: it picks no head and stays listed with the text "Paused after 3 ejects in a row" until the user resumes it or an eject is taken off the count. A merge SHALL set the count to 0.
 
-#### Scenario: Three ejects in a row pause the lane until it is resumed
+#### Scenario: Three heads are ejected in a row
 
-- **WHEN** a lane holds A, B, C, D, E and F, all green, and in turn A is ejected, B is merged, and C, D and E are each ejected with a failing check that stays failing, with a pass after each; then the owner runs one more pass; then the lane is resumed and the owner runs a pass
-- **THEN** after B merged the lane's eject count is 0
-- **AND** after E is ejected and after the extra pass the lane is paused, shows "Paused after 3 ejects in a row", has no head, and F is waiting and its lead got no message
-- **AND** after the resume pass the lane is not paused, its eject count is 0, and F is the head
+- **WHEN** the third eject happens with no merge between
+- **THEN** the lane is paused and the waiting tasks get no message
+
+#### Scenario: A merge happens in between
+
+- **WHEN** a head merges after an eject
+- **THEN** the count is 0
+
+### Requirement: Resume restarts a paused lane
+
+Resume SHALL clear the pause and the count. A fixing task that is green again SHALL rejoin a paused lane as waiting, not as its head.
+
+#### Scenario: The user resumes
+
+- **WHEN** the user resumes a paused lane
+- **THEN** it picks a head again
+
+#### Scenario: A fixing task turns green during the pause
+
+- **WHEN** it turns green while the lane is paused
+- **THEN** it waits
 
 ### Requirement: A task leaves the queue when it is removed, finished or archived
 
-A task, waiting, at the head or fixing, SHALL leave the queue when the user removes it, its pull request is merged or closed, its task state is not at monitor or records no merge approval for its pull request, or its thread is archived. A merged head SHALL count as a merge even when its task left monitor. Only a removed task's lead SHALL get the leave command, `/lifecycle-merge-queue-left removed`, which clears its approval. A head that leaves SHALL let the next head start in the same pass.
+A task, waiting, at the head or fixing, SHALL leave the queue when the user removes it, its pull request is merged or closed, its task is not at monitor or records no merge approval for its pull request, or its thread is archived. A merged head SHALL count as a merge even when its task left monitor. A head that leaves SHALL let the next head start in the same pass.
 
-#### Scenario: Each way out removes the task and the lane goes on
+#### Scenario: A task is finished, closed or archived
 
-- **WHEN** the lane acme/widgets into jk holds A (the head, at updating), B, C, D and G (waiting, green), and E and F (fixing), and the lane acme/tools into jk, with eject count 2, holds H (the head, at merging); the user removes A; then the user removes F; then the fake `gh` reports C's pull request CLOSED, D's task state is changed to stage review, G's task state loses its merge approval, E's thread is archived, the fake `gh` reports H's pull request MERGED and H's task state is changed to stage done, and the owner runs a pass
-- **THEN** right after A's removal A is not in the queue, the owner ran `/lifecycle-merge-queue-left removed` once in A's lead, and B is the head at updating with one update message
-- **AND** after F's removal F is not in the queue and the owner ran `/lifecycle-merge-queue-left removed` once in F's lead
-- **AND** after the pass the widgets lane holds only B, still the head, and no command ran in the leads of C, D, E and G
-- **AND** H is not in the queue, no command ran in H's lead, and the tools lane's eject count is 0
+- **WHEN** one of these holds for a task
+- **THEN** it leaves the queue and its lead gets no command
+
+#### Scenario: The head leaves
+
+- **WHEN** the head leaves
+- **THEN** the next head starts in the same pass
+
+### Requirement: Removing a task clears its approval
+
+Only a task the user removes SHALL get the command `/lifecycle-merge-queue-left removed` in its lead, which clears its approval.
+
+#### Scenario: The user removes a task
+
+- **WHEN** the user removes a task
+- **THEN** its lead runs the command once and the task is gone from the queue
 
 ### Requirement: The queue survives a restart
 
-The queue SHALL save its lanes, its tasks and its last merges to `merge-queue.json` in the app's data folder after each change and load them at start. Time while the app was closed SHALL NOT count toward a time limit. The last merges are the optional key `merged`; a file without it SHALL load with an empty list, and the file version SHALL stay 1. A file that does not decode SHALL turn the queue off and stay unchanged, and each join SHALL then get the leave command with `off` and a reason that names the file.
+The queue SHALL save its lanes, tasks and last merges, with their checks and re-runs, to `merge-queue.json` in the app's data folder after each change, and load them at start. Time while the app was closed SHALL NOT count toward a time limit.
 
-#### Scenario: A new owner picks up the saved queue, and a bad file turns the queue off
+#### Scenario: The app restarts later
 
-- **WHEN** an owner with a fake clock holds a lane whose head A is at checks for commit "a2" with its failed runs re-run once, whose second task B is waiting and whose task E is fixing CI, and a second lane that is paused; then a new owner is created on the same data folder 2 hours later and runs a pass while A's checks are still in progress and E's checks still fail
-- **THEN** the new owner has the same two lanes, A and B in that order, A at checks for "a2" with its rerun recorded, E fixing CI, the second lane paused, and A was not ejected
-- **AND** when `merge-queue.json` holds `{"version":1,"entries":"x"}` and a new owner starts and gets a join for C, the file's bytes are unchanged, the owner has no lane, and it ran `/lifecycle-merge-queue-left off <reason>` in C's lead with a reason that contains "merge-queue.json"
+- **WHEN** the app starts hours later
+- **THEN** lanes, order, steps, re-runs and pauses are as saved, and no head is ejected for the time the app was closed
 
-#### Scenario: The recently merged list survives a restart, and a file without it loads
+### Requirement: An older queue file loads
 
-- **WHEN** `merge-queue.json` is written with one merged record and read back, a new owner loads it, and a second file holds only `version`, `entries` and `lanes`
-- **THEN** the file read back holds the same record, the new owner publishes that record at start, and the second file loads with an empty merged list
-- **AND** a file whose `merged` holds an object without a pull request number fails to load with an error that names `merge-queue.json`, and its bytes are unchanged
+A file without the key `merged` or other newer keys SHALL load, with an empty merged list, and the file version SHALL stay 1.
+
+#### Scenario: A file from an older version
+
+- **WHEN** an older file is loaded and saved again
+- **THEN** it holds the same lanes and tasks as version 1
+
+### Requirement: A broken queue file turns the queue off
+
+A file that does not decode, such as one with a value of the wrong type or a merged record without a pull request number, SHALL turn the queue off and stay unchanged. Each join SHALL then get the leave command with `off` and a reason that names the file.
+
+#### Scenario: A broken file and an approval
+
+- **WHEN** the file does not decode and a task is approved
+- **THEN** the file is unchanged, there is no lane, and the lead is told the queue is off and why
 
 ### Requirement: An approved task's row and thread say it is approved for merge and what it does
 
-While a task is in the queue, its lead's thread row SHALL show the stage pill "Queued" in place of its title's stage, with a queue mark inside it: an icon and the task's place in its lane, "Head" at the head, or "Fixing" (marked for attention) while it is being fixed. The mark's accessible name and tooltip SHALL be the line "Approved for merge - <what>", which the row SHALL NOT show as text. The row SHALL NOT carry the ready mark, because the task waits for the queue, not for the user. Its thread SHALL show the line in its queue status. The phone SHALL get the stage `queued` for such a lead. The texts are in design.md, decision 6, for example "Approved for merge - 2 of 3 in queue", "Approved for merge - updating with base" and "Approved for merge - fixing CI". No other row SHALL show the pill or the mark.
+While a task is in the queue, its lead's row SHALL show the stage pill "Queued" in place of its title's stage, and no ready mark, because the task waits for the queue and not for the user. No other row SHALL show the pill.
 
-#### Scenario: The approved line names what the task is doing
+#### Scenario: A queued lead
 
-- **WHEN** the sidebar model is built from a state whose merge queue holds, in the lane "acme/widgets into jk": A (head, updating), B (waiting, green, position 2 of 4), C (waiting, not green, position 3 of 4), D (waiting, green, position 4 of 4), E (fixing CI), F (fixing the update with base) and G (fixing the merge); in three more lanes, one head each: H (checks), I (checks after a rerun) and J (merging); in a paused lane: K (waiting, position 1 of 1); and the state also has A's PR Babysitter thread and a lead L that is not queued
-- **THEN** the rows' merge status lines are: A "Approved for merge - updating with base", B "Approved for merge - 2 of 4 in queue", C "Approved for merge - 3 of 4 in queue, checks not passing", D "Approved for merge - 4 of 4 in queue", E "Approved for merge - fixing CI", F "Approved for merge - fixing the update with base", G "Approved for merge - fixing the merge", H "Approved for merge - waiting for CI", I "Approved for merge - re-running failed checks", J "Approved for merge - merging" and K "Approved for merge - 1 of 1 in queue, lane paused"
-- **AND** the babysitter's row and L's row have no merge status line
-- **AND** the rows' queue marks are: A "Head", B "2", D "4", E "Fixing" marked for attention, and none for L and the babysitter
+- **WHEN** a queued lead is titled with the stage Ready or Merge
+- **THEN** it shows "Queued" and is not marked ready, and a lead that is not queued is shown as before
 
-#### Scenario: A queued lead shows the stage Queued and is not marked ready
+#### Scenario: A merged task
 
-- **WHEN** the shown stage is worked out for the title stages "Ready" and "Merge" of a queued task, for "Ready" of a task that is not queued, for "Merged" of a queued task, and for a queued task with a merged pull request; the sidebar model holds a queued lead and a lead that is not queued, both titled "[Ready] ..."; and the phone projection holds the same two leads
-- **THEN** the shown stages are "Queued", "Queued", "Ready", "Merged" and "Merged"
-- **AND** the queued lead's row indicator is not "ready" and the other lead's is "ready"
-- **AND** the phone gets the stage `queued` for the queued lead, with its title without the tag, and `ready` for the other
+- **WHEN** a queued task has a merged title or pull request
+- **THEN** it shows "Merged"
+
+#### Scenario: A worker of a queued task
+
+- **WHEN** a queued task has a worker thread
+- **THEN** the worker's row has no pill, mark or line
+
+### Requirement: A queued row carries a queue mark
+
+The pill SHALL hold a queue mark: an icon and the task's place in its lane, "Head" at the head, or "Fixing", marked for attention, while it is fixing. The mark's accessible name and tooltip SHALL be the line "Approved for merge - <what>", which the row SHALL NOT show as text.
+
+#### Scenario: The mark
+
+- **WHEN** tasks are at the head, waiting second and fixing
+- **THEN** their marks read "Head", "2" and "Fixing"
+
+### Requirement: The phone shows the stage queued
+
+The phone SHALL get the stage `queued` for a queued lead, with the title without its stage tag.
+
+#### Scenario: The phone lists a queued lead
+
+- **WHEN** the lead is queued
+- **THEN** its stage is `queued`
+
+### Requirement: A waiting task says its place
+
+A waiting task that is green SHALL have the step text "Waiting for its turn" and the status line "Approved for merge - `<p> of <n> in queue`", its place. In a paused lane every waiting task's line SHALL be "Approved for merge - `<p> of <n> in queue, lane paused`".
+
+#### Scenario: A green task waits second of four
+
+- **WHEN** the user looks at it
+- **THEN** its line is "Approved for merge - 2 of 4 in queue"
+
+#### Scenario: The lane is paused
+
+- **WHEN** the task is first of one in a paused lane
+- **THEN** its line is "Approved for merge - 1 of 1 in queue, lane paused"
+
+### Requirement: A waiting task that is not green says its checks
+
+Its texts SHALL be these (`<d> of <t>`: ended of all checks; `<names>`: failed checks). The line follows "Approved for merge - <p> of <n> in queue, ".
+
+| Checks | Step text | Line |
+|---|---|---|
+| One failed | Checks failing: `<names>`, then ` - <d> of <t> done` while some run | failing: `<names>` |
+| Running | Checks running - `<d> of <t>` done | checks running, `<d> of <t>` done |
+| None known | Waiting for its checks to pass | checks not passing |
+
+#### Scenario: Two checks failed
+
+- **WHEN** it is first of one, all 4 checks ended and "lint" and "unit" failed
+- **THEN** its line is "Approved for merge - 1 of 1 in queue, failing: lint, unit"
+
+### Requirement: A head says what its step is doing
+
+A head SHALL have these texts:
+
+| State | Step text | Status line |
+|---|---|---|
+| Updating | Updating the branch | updating with base |
+| Checks | Waiting for CI, then ` - <d> of <t> checks done` when known | waiting for CI, then `, <d> of <t> checks done` when known |
+| Checks after a re-run | Re-running failed checks | re-running failed checks |
+| Merging | Merging | merging |
+
+#### Scenario: A head waits for CI
+
+- **WHEN** 1 of 4 checks of the head ended
+- **THEN** its line is "Approved for merge - waiting for CI, 1 of 4 checks done"
+
+### Requirement: A fixing task says what it is fixing
+
+A fixing task SHALL have these texts:
+
+| State | Step text | Status line |
+|---|---|---|
+| Fixing CI | Fixing CI | fixing CI |
+| Fixing CI, waits to retry | Waiting to retry `<names>` | waiting to retry `<names>` |
+| Fixing the update | Fixing the update with base | fixing the update with base |
+| Fixing the merge | Fixing the merge | fixing the merge |
+
+#### Scenario: A task is fixing its merge
+
+- **WHEN** the merge step timed out
+- **THEN** its line is "Approved for merge - fixing the merge"
 
 ### Requirement: The thread shows its place in the queue
 
-A queued task's thread SHALL show a status above its composer: the lane, the "Approved for merge" text, "Head" at the head, the minutes the step has run, and "Leave queue". Other threads SHALL show none. The step texts are "Waiting for its turn", "Waiting for its checks to pass", "Updating the branch", "Waiting for CI", "Re-running failed checks", "Merging", "Fixing CI", "Waiting to retry <checks>", "Fixing the update with base" and "Fixing the merge", and the ones that name checks.
+A queued task's thread SHALL show a status above its composer: the lane, the "Approved for merge" line, "Head" at the head, the minutes the step has run, and "Leave queue". Other threads SHALL show none.
 
-#### Scenario: The thread and the sidebar show each task's place in the queue
+#### Scenario: A head and a waiting task
 
-- **WHEN** in the desktop app with the real lifecycle plugin, a scripted model and a fake `gh` first on `PATH`, project P1 (repository acme/widgets) has task worktrees A and B and project P2 (repository acme/tools) has task worktree C, each with task state at monitor and a ready pull request into jk (A #21, B #22, C #23); A's branch does not hold the base tip, and C's branch holds it; and the user answers the merge card of A, then of B, then of C with "Merge, keep open"
-- **THEN** before any answer the sidebar's Merge queue row reads "Empty", is collapsed and shows no lane; after the answers and with the row opened, the sidebar has exactly one section named "Merge queue", placed above the first project folder, whose toggle has the accessible name "Merge queue, 2 merging, 1 waiting" and whose summary shows the chips merging "2" and waiting "1", each with an icon, in two different colors and with no word, with two lane groups in this order: "acme/widgets into jk" with the rows of A then B, and "acme/tools into jk" with the row of C
-- **AND** the widgets group's activity mark has `data-activity="active"`; in the section A's row shows "Updating the branch", B's row shows "Waiting for its turn", and C's row comes to show "Merging"
-- **AND** no section row contains a stage tag in square brackets; collapsed again, the section keeps its summary and shows no lane
-- **AND** in the project folders each of the three thread rows shows the pill "Queued" and no text "Approved for merge"; A's queue mark reads "Head" with the accessible name "Approved for merge - updating with base" and holds an icon, B's reads "2" with "Approved for merge - 2 of 2 in queue", and C's reads "Head" with "Approved for merge - merging"
-- **AND** A's thread shows a merge queue status that contains "acme/widgets into jk", "Approved for merge - updating with base", "Head", a time matching `\d+ min` and a "Leave queue" button; B's thread shows one that contains "Approved for merge - 2 of 2 in queue" and not "Head"
-- **AND** A's transcript has one message from pi-gui that contains "at the head of the merge queue", C's has one that contains "--match-head-commit", and B's has none
-- **AND** a click on B's row in the section opens B's thread, and after the user switches the sidebar grouping to time the section and the queue marks are still shown
+- **WHEN** the user opens each thread
+- **THEN** both show their lane and line, and only the head shows "Head"
 
-#### Scenario: A task that waits to retry a check says so in the sidebar and the thread
+#### Scenario: Leave queue from the thread
 
-- **WHEN** in the desktop app with the real lifecycle plugin, a scripted model and a fake `gh` first on `PATH`, task A (PR #21 of acme/widgets into jk) is approved for merge, its branch holds the base tip and its required commit status "Vercel" failed; and then the test writes a valid retry record for "Vercel" into A's task folder
-- **THEN** before the record A's section row shows "Fixing CI", and A's transcript has one message from pi-gui that contains "left the line of the merge queue" and "Vercel"
-- **AND** after the record A's section row shows "Waiting to retry Vercel", and A's thread status contains "Approved for merge - waiting to retry Vercel" and not "fixing CI"
+- **WHEN** the user clicks "Leave queue"
+- **THEN** the task leaves the queue, its approval is cleared and its thread says it was removed
 
 ### Requirement: The sidebar has one Merge queue section for all projects
 
-The sidebar SHALL always show one "Merge queue" row above the project folders in every grouping, also when the queue is empty. The row SHALL show a summary and SHALL be collapsed until the user opens it; the open state is not saved. The summary text SHALL read "Empty", or "Empty - last merge <ago>" when a merge is recorded, for a queue with no lane; else the parts that are not zero, in this order and joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging" (tasks at the head), "<n> waiting" and "<n> fixing". The summary SHALL be marked for attention when a lane is paused or a task is being fixed. The shared client core SHALL give the summary its chips: one per count above zero, in the order paused, merging, waiting, fixing. The row SHALL draw the chips as they come (`merge-queue-chip-<kind>`), each an icon and the number with no word: paused and fixing in the warning color, merging in the accent color, waiting muted. With no chip the row SHALL show the summary text. The toggle's accessible name SHALL be "Merge queue, <summary text>". Open, the row SHALL show the lanes and then "Recently merged". Each lane SHALL be a group named "<repository> into <base>" with an activity mark (`active` with a head, `waiting` without one, `paused`), one row per task in lane order, then its fixing tasks, each with the task's title without its stage tag and backlog id, the backlog id when there is one, the step text and "Leave queue". A row click SHALL open its thread. A paused lane SHALL show its pause text and "Resume". A "Recently merged" row SHALL show the title, the backlog id when there is one, "#<pull request>", the time of the merge and "<time> in queue"; a click SHALL open its thread only while the sidebar lists that thread, which includes leads in task worktrees and their workers and excludes archived threads.
+The sidebar SHALL always show one "Merge queue" row above the project folders in every grouping, also when the queue is empty. The row SHALL be collapsed until the user opens it, and the open state is not saved. Open, it SHALL show the lanes and then "Recently merged".
 
-#### Scenario: Leave queue and Resume work from the thread and the sidebar
+#### Scenario: Tasks of several projects are queued
 
-- **WHEN** the set-up of "The thread and the sidebar show each task's place in the queue" also starts with a saved `merge-queue.json` that holds a paused lane "acme/old into jk" with no tasks and one merged record (pull request #270, "Shared client core", TASK-473.17, 23 seconds in the queue, of a thread that no longer exists), and after the three merge card answers the user clicks "Leave queue" in B's thread status, then "Leave queue" in C's section row, then "Resume" in the "acme/old into jk" group
-- **THEN** at start the collapsed row's toggle has the accessible name "Merge queue, Lane paused", its summary shows the one chip paused "1" and is marked for attention, and no lane shows; with the row opened, "Recently merged" has one row that contains "Shared client core", "TASK-473.17", "#270" and "23 s in queue", and a click on it changes no selection because its thread is gone
-- **AND** before the clicks the old group's activity mark has `data-activity="paused"`, and the group shows "Paused after 3 ejects in a row" and a "Resume" button
-- **AND** after the first click B's section row and B's merge status line are gone, B's thread shows no merge queue status, B's task state has no merge approval, and B's transcript has one `merge-queue-left` message that contains "removed"
-- **AND** after the second click the "acme/tools into jk" group is gone, and after the Resume click the "acme/old into jk" group is gone
-- **AND** the section still shows the "acme/widgets into jk" group with A's row
+- **WHEN** the row is collapsed
+- **THEN** there is one section, with its summary and no lane
 
-#### Scenario: The summary names what is merging, waiting, fixing and paused
+### Requirement: The Merge queue row shows a summary
 
-- **WHEN** the summary is worked out for: no lane and no merged record; no lane and a record merged 4 hours ago; one lane with a head at checks and two waiting tasks; one lane with only a task fixing CI; one paused lane with two waiting tasks and one fixing; and two paused lanes with one waiting task each
-- **THEN** the texts are "Empty", "Empty - last merge 4 h ago", "1 merging, 2 waiting", "1 fixing", "Lane paused, 2 waiting, 1 fixing" and "2 lanes paused, 2 waiting"
-- **AND** the summary is marked for attention only in the three cases with a fixing task or a paused lane
-- **AND** times read "just now" under a minute, then "<n> min ago", "<n> h ago" and "<n> d ago", and a queued time reads "<n> s", "<n> min" or "<n> h"
+The summary text SHALL be "Empty", or "Empty - last merge <ago>" when a merge is recorded, with no lane; else the non-zero parts in this order, joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging" (tasks at the head), "<n> waiting" and "<n> fixing". A paused lane or a fixing task SHALL mark it for attention. The toggle's accessible name SHALL be "Merge queue, <summary text>".
 
-#### Scenario: The summary carries its chips, and the window gets them
+#### Scenario: A paused lane with work
 
-- **WHEN** the shared client core's `summary` runs over no lane with a record merged 4 hours ago; over three lanes (one active with a head task, two waiting tasks and one fixing task; one paused with a head task; one paused with no task); and over one lane with one fixing and one waiting task; and the window's binding gives the view of a paused lane with one fixing task, and of no lane
-- **THEN** with no lane the summary has no chip and its plain text is "Empty - last merge 4 h ago"
-- **AND** for the three lanes the chips are paused 2, merging 2, waiting 2 and fixing 1, in that order, and the plain text is empty
-- **AND** for the one lane the chips are waiting 1 and fixing 1, in that order
-- **AND** the window's view of the paused lane has the summary `{"text":"Lane paused, 1 fixing","attention":true,"chips":[{"kind":"paused","count":1},{"kind":"fixing","count":1}],"emptyText":""}`, and of no lane `{"text":"Empty","attention":false,"chips":[],"emptyText":"Empty"}`
+- **WHEN** one paused lane has two waiting tasks and one fixing
+- **THEN** the text is "Lane paused, 2 waiting, 1 fixing", marked for attention
+
+### Requirement: Times since an event read short
+
+A time since an event SHALL read "just now" under a minute, then "<n> min ago", "<n> h ago" and "<n> d ago".
+
+#### Scenario: The last merge was hours ago
+
+- **WHEN** the queue is empty and the last merge was 4 hours ago
+- **THEN** the summary is "Empty - last merge 4 h ago"
+
+### Requirement: The summary is drawn as chips
+
+The shared client core SHALL give one chip per count above zero, in the order paused, merging, waiting, fixing, and the row SHALL draw them as they come, each an icon and the number with no word: paused and fixing in the warning color, merging in the accent color, waiting muted. With no chip the row SHALL show the summary text.
+
+#### Scenario: There is work
+
+- **WHEN** two tasks are merging and one is waiting
+- **THEN** the row shows two chips, "2" and "1", in different colors
+
+#### Scenario: The queue is empty
+
+- **WHEN** there is no lane
+- **THEN** the row shows the text
+
+### Requirement: An open section lists the lanes
+
+Each lane SHALL be a group named "<repository> into <base>" with an activity mark (active with a head, waiting without one, paused), one row per task in lane order and then its fixing tasks. A task row SHALL show the title without its stage tag and backlog id, the backlog id when there is one, the step text and "Leave queue". A row click SHALL open its thread.
+
+#### Scenario: Two lanes
+
+- **WHEN** the user opens the row
+- **THEN** each lane lists its own tasks in order
+
+#### Scenario: Leave queue from the row
+
+- **WHEN** the user removes a lane's only task
+- **THEN** the lane's group is gone
+
+### Requirement: A paused lane has a Resume button
+
+A paused lane SHALL show its pause text and "Resume".
+
+#### Scenario: The user resumes an empty paused lane
+
+- **WHEN** the user clicks "Resume" on a paused lane with no task
+- **THEN** its group is gone
+
+### Requirement: The section lists recent merges
+
+A "Recently merged" row SHALL show the title, the backlog id when there is one, "#<pull request>", the time of the merge and "<time> in queue" as "<n> s", "<n> min" or "<n> h". A click SHALL open its thread only while the sidebar lists that thread, which includes leads in task worktrees and their workers and excludes archived threads.
+
+#### Scenario: The merged thread is gone
+
+- **WHEN** the user clicks its row
+- **THEN** the selection does not change
 
 ### Requirement: The queue keeps its last 10 merges
 
-Whenever the queue drops a task because its pull request is merged, also one that was merged by hand while it waited, it SHALL record the merge: the lead thread, the task's title as its thread row shows it, the backlog id when there is one, the repository, the base, the pull request, when it joined and when the queue saw it merged. It SHALL keep the newest 10, newest first, and publish them with the lanes. A record whose thread is gone SHALL get the title "PR #<number>", and the queue file SHALL NOT be written with a record that would not load.
+Whenever the queue drops a task because its pull request is merged, also one merged by hand while it waited, it SHALL record the merge: the lead thread, the title as its row shows it, the backlog id when there is one, the repository, the base, the pull request, when it joined and when the queue saw it merged. It SHALL keep the newest 10, newest first, and publish them with the lanes.
 
-#### Scenario: A merged task joins the recently merged list
+#### Scenario: A head merges
 
-- **WHEN** A (PR #21 of acme/widgets into jk) joins at T0 and is the head, the fake `gh` reports it MERGED, and the owner runs a pass 23 seconds after T0
-- **THEN** the owner publishes no lane and one merged record with the pull request 21, the title "Task A", `joinedAt` T0 and `mergedAt` T0 plus 23 seconds, and the saved file holds the same record
+- **WHEN** the queue sees it merged
+- **THEN** it leaves its lane and is the first record, also in the saved file
 
-#### Scenario: A task merged by hand while it waits is listed, and the list keeps the newest 10
+#### Scenario: A waiting task is merged by hand
 
-- **WHEN** B waits behind a head and the fake `gh` reports B MERGED; and, in another run, 11 tasks (pull requests 101 to 111) join and merge one after the other
-- **THEN** after the pass B is gone from the queue and the list holds pull request 22
-- **AND** in the other run the list holds the pull requests 111 down to 102, in that order
+- **WHEN** it is merged while it waits
+- **THEN** it is recorded
 
-#### Scenario: A merged task whose thread is gone is recorded under its pull request number
+#### Scenario: An eleventh merge
 
-- **WHEN** A (PR #21) joins a queue whose host returns an empty thread title, the fake `gh` reports it MERGED and the owner runs a pass, with the real file store; then B joins; and, separately, the file store is asked to write a merged record with an empty title
-- **THEN** the merged record's title is "PR #21", the saved file loads again with that record, and B's join is saved
-- **AND** the write of the record with the empty title is refused with an error that names `merge-queue.json`, and the file's bytes are unchanged
+- **WHEN** 11 tasks merged
+- **THEN** the oldest is dropped
+
+### Requirement: A merge record always loads again
+
+A record whose thread is gone SHALL get the title "PR #<number>", and the queue file SHALL NOT be written with a record that would not load.
+
+#### Scenario: The merged thread has no title
+
+- **WHEN** the queue records the merge
+- **THEN** the title is "PR #<number>" and later changes are saved
+
+#### Scenario: A record would not load
+
+- **WHEN** a record with an empty title is to be written
+- **THEN** the write is refused with an error that names the file, and the file is unchanged
 
 ### Requirement: A task's row says what its checks are doing
 
-In every pass the queue SHALL record, for each task whose pull request it could read, the required checks of the head commit: how many there are, with the ones GitHub has not reported, how many ended (passed or not) and the names of the failed ones. The record SHALL be saved with the queue. The step text and the status line of a waiting task that is not green, and of a head at checks, SHALL be made from it.
+In every pass the queue SHALL record, for each task whose pull request it could read, the checks of the head commit: how many there are, with the ones GitHub has not reported, how many ended (passed or not) and the names of the failed ones. The record SHALL be saved with the queue. The texts of a waiting task that is not green, and of a head at checks, SHALL be made from it.
 
-#### Scenario: The last seen checks of a task survive a restart, and malformed ones do not load
+#### Scenario: The app restarts
 
-- **WHEN** a `merge-queue.json` is written with A (PR #21 of acme/widgets into jk, waiting, not green) whose recorded checks are 4 in all, 3 ended and the failed check "pnpm check", then read; the same file is written again with A's ended count set to -1; and an owner starts from the first file
-- **THEN** the read file holds the same recorded checks, the second write is refused with an error that names "merge-queue.json", and the owner shows A with the step text "Checks failing: pnpm check - 3 of 4 done" and the status line "Approved for merge - 1 of 1 in queue, failing: pnpm check"
-
-#### Scenario: The texts name the recorded checks
-
-- **WHEN** the views are built for a waiting task that is not green (position 1 of 1) with the records 4 checks, 4 ended, "lint" and "unit" failed; the same with 3 ended; 4 checks, 1 ended, none failed; and no checks; and for a head at checks with 4 checks, 1 ended; with no checks; and with 4 checks, 1 ended after a re-run
-- **THEN** the step texts are "Checks failing: lint, unit", "Checks failing: lint, unit - 3 of 4 done", "Checks running - 1 of 4 done", "Waiting for its checks to pass", "Waiting for CI - 1 of 4 checks done", "Waiting for CI" and "Re-running failed checks"
-- **AND** the status lines are "Approved for merge - " followed by "1 of 1 in queue, failing: lint, unit" for the first two, then "1 of 1 in queue, checks running, 1 of 4 done", "1 of 1 in queue, checks not passing", "waiting for CI, 1 of 4 checks done", "waiting for CI" and "re-running failed checks"
+- **WHEN** the app starts with saved checks
+- **THEN** the task shows its texts from them
 
 ### Requirement: Only required checks block the merge queue
 
-The queue SHALL judge a pull request only by its required checks (task-stages, Merge readiness rule). An optional check SHALL NOT hold back, re-run or eject a task. A required check that GitHub has not reported SHALL count as pending. With no required check, the checks SHALL count as passed at once. When the required checks cannot be read, no task SHALL pass them. In this capability's scenarios a check is required unless the scenario says otherwise.
+The queue SHALL judge a pull request only by its required checks (see `task-stages`, Merge readiness rule). An optional check SHALL NOT hold back, re-run or eject a task. With no required check, the checks SHALL count as passed at once.
 
-#### Scenario: PR #16 merges with a failed optional Vercel status, and not with a required one
+#### Scenario: A failed optional check
 
-- **WHEN** A (PR #16 of acme/widgets into main) joins an empty queue, the base branch requires no check, its head "h16" holds the base tip, `mergeable` is MERGEABLE and its only check is the commit status "Vercel", not required, in state FAILURE with the description "Deployment rate limited — retry in 24 hours."; and the owner runs 2 passes
-- **THEN** after the first pass A is the head at step checks, and after the second pass it is at merging and its lead got exactly one message, which contains "gh pr merge 16 --merge --match-head-commit h16"
-- **AND** no re-run command ran and no eject notice was raised
-- **AND** in a second run of the same set-up with "Vercel" required, A is never at merging in either pass, and its lead got no message that contains "gh pr merge"
+- **WHEN** only an optional check failed
+- **THEN** the head goes on to merging, with no re-run and no eject
 
-#### Scenario: Missing or unreadable required checks never pass
+#### Scenario: A failed required check
 
-- **WHEN** three lanes each hold one task whose branch holds the base tip: A's base requires "build" and "lint" and GitHub reports only "build", passed; B's checks answer comes with a `gh` error exit; C's base requires "build" and GitHub reports no check at all; and the owner runs a pass now, 3 minutes later and 10 minutes later
-- **THEN** after each pass none of the three is at merging, B is not the head, no lead got a message, and A's step text is "Checks running - 1 of 2 done"
+- **WHEN** a required check failed
+- **THEN** the task does not get to merging
+
+### Requirement: Missing or unreadable checks never pass
+
+A required check that GitHub has not reported SHALL count as pending. When the required checks cannot be read, no task SHALL pass them.
+
+#### Scenario: A required check is not reported
+
+- **WHEN** one required check is missing
+- **THEN** the task is not at merging
+
+#### Scenario: The checks cannot be read
+
+- **WHEN** the check answer is an error
+- **THEN** no task passes
 
 ### Requirement: A waiting task that cannot pass by itself is sent to fixing
 
-In each pass, also behind a head and in a paused lane, the queue SHALL send a waiting task whose branch holds the base tip to fixing CI when a required check failed, or when its required checks did not all end for 60 minutes on one head commit. Its lead SHALL get one message that names the checks, and one eject notice SHALL be raised. This SHALL NOT count as an eject of the lane. Time while the app was closed SHALL NOT count.
+In each pass, also behind a head and in a paused lane, the queue SHALL eject to fixing CI a waiting task whose branch holds the base tip when a check failed, or when its checks did not all end for 60 minutes on one head commit. The message SHALL say it left the line and stays approved, and name the checks. Time while the app was closed SHALL NOT count.
 
-#### Scenario: A red waiting task is sent to fixing while a green task is the head
+#### Scenario: Red tasks wait behind a green head
 
-- **WHEN** the lane acme/widgets into jk has eject count 1 and holds A (the head, at checks with one check in progress), B, C and D (waiting, each with the failed check "unit" and a branch that holds the base tip) and F (waiting, green), and the owner runs 2 passes
-- **THEN** after the first pass B, C and D are fixing with fix `ci`, each of their leads got exactly one message, which contains "left the line of the merge queue", "unit" and "stays approved", and three eject notices were raised
-- **AND** A is still the head at checks, F is waiting at position 2 of 2, the lane is not paused and its eject count is 1
-- **AND** the second pass sends no further message, and no re-run command ran
+- **WHEN** waiting tasks with failed checks hold the base tip
+- **THEN** each is ejected once, and no check is run again
 
-#### Scenario: A waiting task whose required check never ends is sent to fixing
+#### Scenario: A check never ends
 
-- **WHEN** with a fake clock A waits alone, its branch holds the base tip, its base requires "build" and "lint" and GitHub reports only "build", passed; the owner runs a pass at 0, 59 and 60 minutes; and in a second run A's head commit changes at 30 minutes
-- **THEN** in the first run A is waiting after the 59-minute pass, and after the 60-minute pass it is fixing with fix `ci` and its lead got one message that contains "lint" and "60 minutes"
-- **AND** in the second run A is still waiting after the 60-minute pass
+- **WHEN** 60 minutes pass on one head commit with a check not ended
+- **THEN** the task is ejected and the message names the check and the time
+
+#### Scenario: The commit changes before the limit
+
+- **WHEN** the head commit changes
+- **THEN** the 60 minutes start again
+
+### Requirement: Ejecting a waiting task does not count toward the pause
+
+Ejecting a waiting task SHALL NOT count as an eject of its lane.
+
+#### Scenario: Several waiting tasks are ejected
+
+- **WHEN** three waiting tasks are ejected
+- **THEN** the lane's count and head are unchanged
 
 ### Requirement: The queue shows that a failed check waits for a new run
 
-The queue SHALL read `check-retries.json` in the task's lifecycle folder in each pass for a task that is fixing CI. A record SHALL cover the failed check of its name when its `head` is the pull request's head commit, `retryAt` is a time and `tries` is a whole number below 3. While every failed required check is covered, the row and the thread SHALL say that the task waits to retry them. A file that does not decode SHALL count as no record. A record SHALL NOT make a check pass.
+The queue SHALL read `check-retries.json` in the task's lifecycle folder in each pass for a task that is fixing CI. A record SHALL cover the failed check of its name when its `head` is the pull request's head commit, `retryAt` is a time and `tries` is a whole number below 3. While every failed check is covered, the row and the thread SHALL say that the task waits to retry them. A file that does not decode SHALL count as no record. The task stays fixing.
 
-#### Scenario: Only a valid record changes the row
+#### Scenario: A valid record covers every failed check
 
-- **WHEN** A is fixing CI with the failed required check "Vercel" on head "a2", and the owner runs a pass with each of these in `check-retries.json`: no file; `{"Vercel":{"head":"a2","retryAt":"2026-12-29T15:29:48Z","tries":0,"reason":"rate limit"}}`; the same with `head` "a1"; the same with `tries` 3; text that is not JSON; and the valid record again while "unit" failed too
-- **THEN** the step texts are "Fixing CI", "Waiting to retry Vercel", "Fixing CI", "Fixing CI", "Fixing CI" and "Fixing CI", and with the valid record alone the status line is "Approved for merge - waiting to retry Vercel"
-- **AND** A stays fixing in every pass and its lead got no message
+- **WHEN** the queue reads it
+- **THEN** the task says it waits to retry them
 
-#### Scenario: A queue file from an older version loads
+#### Scenario: A record does not count
 
-- **WHEN** a `merge-queue.json` written before this change, with a waiting, a head and a fixing task and none of the new keys, is loaded by a new owner that runs a pass; and a file whose task has a new key with a value of the wrong type is loaded
-- **THEN** the first file loads with the same tasks and lanes, and version 1 is written back
-- **AND** the second is refused with an error that names `merge-queue.json`, and its bytes are unchanged
+- **WHEN** it is for another commit, has 3 tries or the file does not decode
+- **THEN** the task says "Fixing CI"
+
+#### Scenario: Another check failed too
+
+- **WHEN** a failed check has no record
+- **THEN** the task says "Fixing CI"
+
+### Requirement: A retry record changes only the texts
+
+A record SHALL NOT make a check pass, and it SHALL NOT send the lead a message.
+
+#### Scenario: A record appears
+
+- **WHEN** the queue reads a valid record
+- **THEN** the task stays fixing and its lead gets no message
 
 ### Requirement: An eject that needs only a later re-run does not count
 
-An eject to fixing CI SHALL NOT count toward the pause while the retry record covers every failed required check of the task. When the record comes after the eject, while the task is still fixing, the queue SHALL take that eject off the count once, and SHALL end the pause when the count is below 3. An eject from before a merge or a Resume SHALL NOT be taken off a later count.
+An eject to fixing CI SHALL NOT count toward the pause while the retry record (see "The queue shows that a failed check waits for a new run") covers every failed check of the task.
 
-#### Scenario: Ejects that need only a later re-run do not pause the lane
+#### Scenario: The record is there at the eject
 
-- **WHEN** a lane holds A, B, C and D, all green, and in turn A, B and C are the head and are ejected because the required commit status "Vercel" failed, with no retry record; then a valid retry record for "Vercel" appears in A's and B's task folders and the owner runs a pass; then the owner runs one more pass
-- **THEN** after C's eject the lane is paused with eject count 3
-- **AND** after the next pass the lane is not paused, its eject count is 1 and D is the head; and after the last pass the eject count is still 1
-- **AND** in a second run, where A's record is already there when A is ejected, the eject count stays 0; and in a third run, where the user resumes the paused lane before the records appear, the count stays 0
+- **WHEN** a task is ejected and its record already covers the failed checks
+- **THEN** the count does not grow
+
+### Requirement: A later retry record takes an eject off the count
+
+When the record comes after the eject, while the task is still fixing, the queue SHALL take that eject off the count once, and end the pause when the count is below 3. An eject from before a merge or a Resume SHALL NOT be taken off a later count.
+
+#### Scenario: Records appear for a paused lane
+
+- **WHEN** records for two of the three ejected tasks appear
+- **THEN** the lane is not paused, the count is 1 and it picks a head
+
+#### Scenario: The user resumed first
+
+- **WHEN** a record appears after a Resume
+- **THEN** the count stays 0
