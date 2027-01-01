@@ -21,8 +21,8 @@ Write each test first and see it fail. Commit and push after each scenario that 
 
 ## 4. Real app
 
-- [ ] 4.1 Let `scripted-openai-server.ts` give a test each request's `model` and `reasoning_effort`.
-- [ ] 4.2 Write `apps/desktop/tests/core/helper-settings.spec.ts` with the test "a confirmed helper runs its first request on the chosen settings". Use `startStopWorkRig` with a second thinking model in `models.json`.
+- [x] 4.1 Let `scripted-openai-server.ts` give a test each request's `model` and `reasoning_effort`.
+- [x] 4.2 Write `apps/desktop/tests/core/helper-settings.spec.ts` with the test "a confirmed helper runs its first request on the chosen settings". Use `startStopWorkRig` with a second thinking model in `models.json`.
 
 ## Scenario checks
 
