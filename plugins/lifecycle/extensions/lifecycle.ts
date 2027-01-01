@@ -325,6 +325,8 @@ function lifecycle(
   let firstRunDone = false;
   /** The lead's decisions on helper settings, posted once the helper exists, by tool call id. */
   const helperDecisions = new Map<string, () => void>();
+  /** Aborts the card of a helper call, by tool call id. */
+  const helperCards = new Map<string, AbortController>();
   /** The last setup failure the user has not recovered from or opted out of. */
   let setupFailure: SetupResult | undefined;
 
@@ -1503,6 +1505,8 @@ function lifecycle(
       if ("error" in checked) return checked.error;
       ref = checked.ref;
     }
+    const card = new AbortController();
+    helperCards.set(event.toolCallId, card);
     const lead = await decider(ctx);
     const verdict = lead.decide("worker_model", leadInput(event.input));
     if ("refusal" in verdict) return verdict.refusal;
@@ -1519,6 +1523,7 @@ function lifecycle(
     } else {
       if (!ctx.hasUI)
         return "The user must confirm a helper's model or effort on a card, and no UI is available.";
+      const signal = ctx.signal ? AbortSignal.any([ctx.signal, card.signal]) : card.signal;
       const approved = await ctx.ui.confirm(
         title,
         [
@@ -1526,9 +1531,9 @@ function lifecycle(
           `Effort: ${level ?? "your default"}`,
           `Task: ${prompt.trim()}`,
         ].join("\n"),
-        { signal: ctx.signal, decisionType: "worker_model" } as ExtensionUIDialogOptions,
+        { signal, decisionType: "worker_model" } as ExtensionUIDialogOptions,
       );
-      if (!approved || ctx.signal?.aborted) return "The user declined.";
+      if (!approved || signal.aborted) return "The user declined.";
     }
     pi.events.emit("pi-gui:helper-settings", {
       sessionId: ctx.sessionManager.getSessionId(),
@@ -1588,6 +1593,9 @@ function lifecycle(
   pi.on("tool_execution_end", (event) => {
     reserved.delete(event.toolCallId);
     helperDecisions.delete(event.toolCallId);
+    helperCards.delete(event.toolCallId);
+    // A codemode script that ended can no longer run its calls, so their cards close with it.
+    for (const [id, card] of helperCards) if (id.startsWith(`${event.toolCallId}/`)) card.abort();
   });
 
   type ProgressUpdate = (update: {
