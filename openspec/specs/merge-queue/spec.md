@@ -52,25 +52,43 @@ The head SHALL be the first green task of a lane in join order, or, when none is
 
 ### Requirement: A head behind its base is told to update
 
-A head whose branch lacks the base tip, also one that conflicts with it, SHALL go to updating, and its lead alone SHALL get one update message. It SHALL say to merge the base branch into the branch, never to rebase or force-push, and to run no local checks, because CI on the pushed commit is the check.
+A head whose branch lacks the base tip, also one that conflicts with it, SHALL go to updating, and its lead alone SHALL get one update message. It SHALL say that the task is at the head of the merge queue, to merge `origin/<base>` into the branch, never to rebase or force-push, and to run no local checks, because CI on the pushed commit is the check.
 
 #### Scenario: A head lacks the base tip
 
 - **WHEN** the head's branch is behind or conflicting
 - **THEN** its lead gets that message once
 
+### Requirement: The queue's messages come from pi-gui
+
+A message of the queue SHALL show in the lead's thread as a message from pi-gui.
+
+#### Scenario: A lead is told to update
+
+- **WHEN** the update message arrives
+- **THEN** the lead's transcript shows it as from pi-gui
+
 ### Requirement: A head is merged only at the tested commit
 
-A head that holds the base tip SHALL go to checks, and to merging when every check passed. Its lead SHALL then get one message to confirm the base tip with `git ls-remote` and merge with `gh pr merge <pr> --merge --match-head-commit <commit>`.
+A head that holds the base tip SHALL go to checks, and to merging when every check passed. Its lead SHALL then get one message to merge with `gh pr merge <pr> --merge --match-head-commit <commit>`.
 
 #### Scenario: Every check passed
 
 - **WHEN** the head holds the base tip and its checks passed
 - **THEN** it is at merging and its lead gets the merge message for that commit
 
+### Requirement: The lead confirms the base tip before it merges
+
+The merge message SHALL give the expected base tip, say to read the current one with `git ls-remote origin refs/heads/<base>`, and say not to merge when they differ.
+
+#### Scenario: The base moved after the checks
+
+- **WHEN** the lead reads another base tip than the message gives
+- **THEN** the message tells it not to merge
+
 ### Requirement: The queue never merges or edits code
 
-The queue SHALL never run a merge, a push or a git command.
+The queue SHALL never edit code, and SHALL never run a merge, a push or a git command.
 
 #### Scenario: Two tasks merge one after the other
 
@@ -209,12 +227,16 @@ A lane SHALL count the ejects of its head since its last merge. At 3 it SHALL pa
 
 ### Requirement: Resume restarts a paused lane
 
-Resume SHALL clear the pause and the count. A fixing task that is green again SHALL rejoin a paused lane as waiting, not as its head.
+Resume SHALL clear the pause and the count.
 
 #### Scenario: The user resumes
 
 - **WHEN** the user resumes a paused lane
 - **THEN** it picks a head again
+
+### Requirement: A task that rejoins a paused lane waits
+
+A fixing task that is green again SHALL rejoin a paused lane as waiting, not as its head.
 
 #### Scenario: A fixing task turns green during the pause
 
@@ -227,7 +249,7 @@ A task, waiting, at the head or fixing, SHALL leave the queue when the user remo
 
 #### Scenario: A task is finished, closed or archived
 
-- **WHEN** one of these holds for a task
+- **WHEN** a task's pull request is merged or closed, its task left monitor or lost its approval, or its thread is archived
 - **THEN** it leaves the queue and its lead gets no command
 
 #### Scenario: The head leaves
@@ -278,7 +300,7 @@ While a task is in the queue, its lead's row SHALL show the stage pill "Queued" 
 #### Scenario: A queued lead
 
 - **WHEN** a queued lead is titled with the stage Ready or Merge
-- **THEN** it shows "Queued" and is not marked ready, and a lead that is not queued is shown as before
+- **THEN** it shows "Queued" and is not marked ready, and a lead that is not queued shows the stage of its title and its ready mark
 
 #### Scenario: A merged task
 
@@ -312,15 +334,15 @@ The phone SHALL get the stage `queued` for a queued lead, with the title without
 
 A waiting task that is green SHALL have the step text "Waiting for its turn" and the status line "Approved for merge - `<p> of <n> in queue`", its place. In a paused lane every waiting task's line SHALL be "Approved for merge - `<p> of <n> in queue, lane paused`".
 
-#### Scenario: A green task waits second of four
+#### Scenario: A green task waits
 
-- **WHEN** the user looks at it
-- **THEN** its line is "Approved for merge - 2 of 4 in queue"
+- **WHEN** a green task waits in a lane that is not paused
+- **THEN** its line gives its place and the number of tasks in the lane's order
 
 #### Scenario: The lane is paused
 
-- **WHEN** the task is first of one in a paused lane
-- **THEN** its line is "Approved for merge - 1 of 1 in queue, lane paused"
+- **WHEN** a task waits in a paused lane
+- **THEN** its line gives its place and says that the lane is paused
 
 ### Requirement: A waiting task that is not green says its checks
 
@@ -328,14 +350,14 @@ Its texts SHALL be these (`<d> of <t>`: ended of all checks; `<names>`: failed c
 
 | Checks | Step text | Line |
 |---|---|---|
-| One failed | Checks failing: `<names>`, then ` - <d> of <t> done` while some run | failing: `<names>` |
+| At least one failed | Checks failing: `<names>`, then ` - <d> of <t> done` while some run | failing: `<names>` |
 | Running | Checks running - `<d> of <t>` done | checks running, `<d> of <t>` done |
 | None known | Waiting for its checks to pass | checks not passing |
 
-#### Scenario: Two checks failed
+#### Scenario: Some checks failed
 
-- **WHEN** it is first of one, all 4 checks ended and "lint" and "unit" failed
-- **THEN** its line is "Approved for merge - 1 of 1 in queue, failing: lint, unit"
+- **WHEN** every check of the task ended and some failed
+- **THEN** its line gives its place and the names of the failed checks
 
 ### Requirement: A head says what its step is doing
 
@@ -350,8 +372,8 @@ A head SHALL have these texts:
 
 #### Scenario: A head waits for CI
 
-- **WHEN** 1 of 4 checks of the head ended
-- **THEN** its line is "Approved for merge - waiting for CI, 1 of 4 checks done"
+- **WHEN** some checks of the head ended
+- **THEN** its line says it waits for CI and how many of its checks are done
 
 ### Requirement: A fixing task says what it is fixing
 
@@ -385,7 +407,7 @@ A queued task's thread SHALL show a status above its composer: the lane, the "Ap
 
 ### Requirement: The sidebar has one Merge queue section for all projects
 
-The sidebar SHALL always show one "Merge queue" row above the project folders in every grouping, also when the queue is empty. The row SHALL be collapsed until the user opens it, and the open state is not saved. Open, it SHALL show the lanes and then "Recently merged".
+The sidebar SHALL always show one "Merge queue" row above the project folders in every grouping, also when the queue is empty. The row SHALL be collapsed until the user opens it, and the open state is not saved. Open, it SHALL show the lanes and then "Recently merged". The lane whose task joined first SHALL be first, and lanes with no task last.
 
 #### Scenario: Tasks of several projects are queued
 
@@ -398,8 +420,8 @@ The summary text SHALL be "Empty", or "Empty - last merge <ago>" when a merge is
 
 #### Scenario: A paused lane with work
 
-- **WHEN** one paused lane has two waiting tasks and one fixing
-- **THEN** the text is "Lane paused, 2 waiting, 1 fixing", marked for attention
+- **WHEN** a paused lane has waiting and fixing tasks
+- **THEN** the text gives the paused lane, then the waiting count, then the fixing count, and is marked for attention
 
 ### Requirement: Times since an event read short
 
@@ -407,8 +429,8 @@ A time since an event SHALL read "just now" under a minute, then "<n> min ago", 
 
 #### Scenario: The last merge was hours ago
 
-- **WHEN** the queue is empty and the last merge was 4 hours ago
-- **THEN** the summary is "Empty - last merge 4 h ago"
+- **WHEN** the queue is empty and the last merge was some hours ago
+- **THEN** the summary gives the time since it in hours
 
 ### Requirement: The summary is drawn as chips
 
@@ -416,8 +438,8 @@ The shared client core SHALL give one chip per count above zero, in the order pa
 
 #### Scenario: There is work
 
-- **WHEN** two tasks are merging and one is waiting
-- **THEN** the row shows two chips, "2" and "1", in different colors
+- **WHEN** tasks are merging and waiting
+- **THEN** the row shows one chip for each of the two counts, in different colors
 
 #### Scenario: The queue is empty
 
@@ -491,7 +513,7 @@ A record whose thread is gone SHALL get the title "PR #<number>", and the queue 
 
 ### Requirement: A task's row says what its checks are doing
 
-In every pass the queue SHALL record, for each task whose pull request it could read, the checks of the head commit: how many there are, with the ones GitHub has not reported, how many ended (passed or not) and the names of the failed ones. The record SHALL be saved with the queue. The texts of a waiting task that is not green, and of a head at checks, SHALL be made from it.
+In every pass the queue SHALL record, for each task whose pull request it could read, the checks of the head commit: how many there are, with the ones GitHub has not reported, how many ended (passed or not) and the names of the failed ones. The record SHALL be saved with the queue. A write with counts that are not valid SHALL be refused with an error that names `merge-queue.json`. The texts of a waiting task that is not green, and of a head at checks, SHALL be made from it.
 
 #### Scenario: The app restarts
 

@@ -593,7 +593,7 @@ Refuted, no change:
 
 ### R11. `merge-queue`
 
-- [ ] R11.1 (F41) What the update message says, and who it is from. Add the second requirement after the first.
+- [x] R11.1 (F41) What the update message says, and who it is from. Add the second requirement after the first.
 
   Replace the requirement "A head behind its base is told to update" with:
 
@@ -617,7 +617,7 @@ Refuted, no change:
   - **THEN** the lead's transcript shows it as from pi-gui
   ````
 
-- [ ] R11.2 (F42) The merge message gives the check of the base tip and what to do when it differs.
+- [x] R11.2 (F42) The merge message gives the check of the base tip and what to do when it differs.
 
   Replace the requirement "A head is merged only at the tested commit" with:
 
@@ -641,7 +641,7 @@ Refuted, no change:
   - **THEN** the message tells it not to merge
   ````
 
-- [ ] R11.3 (F43) The rule of the heading is also in the body.
+- [x] R11.3 (F43) The rule of the heading is also in the body.
 
   In "The queue never merges or edits code", replace:
 
@@ -655,7 +655,7 @@ Refuted, no change:
   The queue SHALL never edit code, and SHALL never run a merge, a push or a git command.
   ````
 
-- [ ] R11.4 (F45) The order of the lanes.
+- [x] R11.4 (F45) The order of the lanes.
 
   In "The sidebar has one Merge queue section for all projects", replace:
 
@@ -669,7 +669,7 @@ Refuted, no change:
   Open, it SHALL show the lanes and then "Recently merged". The lane whose task joined first SHALL be first, and lanes with no task last.
   ````
 
-- [ ] R11.5 (F46) A broken record of checks is not written.
+- [x] R11.5 (F46) A broken record of checks is not written.
 
   In "A task's row says what its checks are doing", replace:
 
@@ -683,7 +683,7 @@ Refuted, no change:
   The record SHALL be saved with the queue. A write with counts that are not valid SHALL be refused with an error that names `merge-queue.json`.
   ````
 
-- [ ] R11.6 (F53) Say what an unqueued lead shows.
+- [x] R11.6 (F53) Say what an unqueued lead shows.
 
   In "An approved task's row and thread say it is approved for merge and what it does", replace:
 
@@ -697,7 +697,7 @@ Refuted, no change:
   a lead that is not queued shows the stage of its title and its ready mark
   ````
 
-- [ ] R11.7 (F56) Two behaviours become two requirements.
+- [x] R11.7 (F56) Two behaviours become two requirements.
 
   Replace the requirement "Resume restarts a paused lane" with:
 
@@ -721,7 +721,7 @@ Refuted, no change:
   - **THEN** it waits
   ````
 
-- [ ] R11.8 (F57) The scenario excludes the removal, which does send a command.
+- [x] R11.8 (F57) The scenario excludes the removal, which does send a command.
 
   In "A task leaves the queue when it is removed, finished or archived", replace:
 
@@ -735,7 +735,7 @@ Refuted, no change:
   a task's pull request is merged or closed, its task left monitor or lost its approval, or its thread is archived
   ````
 
-- [ ] R11.9 (F58) One or more failed checks.
+- [x] R11.9 (F58) One or more failed checks.
 
   In "A waiting task that is not green says its checks", replace:
 
@@ -749,7 +749,7 @@ Refuted, no change:
   | At least one failed |
   ````
 
-- [ ] R11.10 (F59) Test data leaves the scenarios.
+- [x] R11.10 (F59) Test data leaves the scenarios.
 
   In "A waiting task says its place", replace:
 
