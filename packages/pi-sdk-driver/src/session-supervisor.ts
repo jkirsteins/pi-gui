@@ -416,7 +416,19 @@ interface BilledRequest {
 const preparing = new AsyncLocalStorage<BilledRequest>();
 
 /** Set in the work of a user's slash command, which raises cards of its own while a run is active. */
-const userCommand = new AsyncLocalStorage<{ startedRun: boolean }>();
+const userCommand = new AsyncLocalStorage<boolean>();
+const runsLeaveCommand = new WeakSet<object>();
+
+/** A run that a command starts inherits the command's context, but its cards are the agent's. */
+function leaveCommandInRuns({ agent }: AgentSession): void {
+  if (runsLeaveCommand.has(agent)) return;
+  runsLeaveCommand.add(agent);
+  const prompt = agent.prompt.bind(agent) as (...args: unknown[]) => Promise<void>;
+  agent.prompt = ((...args: unknown[]) =>
+    userCommand.run(false, () => prompt(...args))) as typeof agent.prompt;
+  const resume = agent.continue.bind(agent);
+  agent.continue = () => userCommand.run(false, resume);
+}
 
 /** The thread's type for a credential read, noted on the request that sends the credential. */
 function billingForRead(
@@ -1996,7 +2008,7 @@ export class SessionSupervisor {
     if (isExtensionCommand) record.extensionCommandsRunning += 1;
     try {
       const send = () => this.sendCheckedMessage(record, session, input, isExtensionCommand);
-      await (isExtensionCommand ? userCommand.run({ startedRun: false }, send) : send());
+      await (isExtensionCommand ? userCommand.run(true, send) : send());
     } finally {
       if (isExtensionCommand) {
         record.extensionCommandsRunning -= 1;
@@ -3903,6 +3915,7 @@ export class SessionSupervisor {
     this.watchBillingStop(record, session);
     useSseTransport(session);
     installMessageId(session);
+    leaveCommandInRuns(session);
     installStepEnd(session, (turn) => {
       if (!record.pauseRequested) return false;
       record.pauseEndedStep = turn.toolResults.length > 0;
@@ -4068,9 +4081,8 @@ export class SessionSupervisor {
       const replayed = question ? this.takeRestoredAnswer(record, requestId, question) : undefined;
       if (replayed !== undefined) return Promise.resolve(parseResponse(replayed));
       const session = record.session;
-      const command = userCommand.getStore();
       // Only a tool call can hand the refusal to the model; a hook before the first one cannot.
-      if (session?.agent.state.pendingToolCalls.size && (!command || command.startedRun)) {
+      if (session?.agent.state.pendingToolCalls.size && !userCommand.getStore()) {
         const heading = owedReply(session.sessionManager.getBranch());
         if (heading !== undefined) return Promise.reject(new Error(replyOwedText(heading)));
       }
@@ -4838,9 +4850,6 @@ export class SessionSupervisor {
 
     switch (event.type) {
       case "agent_start": {
-        // A run that a command starts inherits the command's context, but its cards are the agent's.
-        const command = userCommand.getStore();
-        if (command) command.startedRun = true;
         // A turn that did not come through the gate (an extension's) withdraws a pending request.
         this.abortQueuedStartWait(record);
         if (record.abortOnRunStart && record.session) {

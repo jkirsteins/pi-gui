@@ -68,8 +68,8 @@ Tasks:
 
 Findings of the review at `65432f0d2`. Both are accepted. The fixes were built and run in a clone at that commit. Apply `fix-round-2.patch` from the task's scratch folder with `git apply`. It holds all of 7.1 to 7.3.
 
-- [ ] 7.1 (slash command, rule 1) In `session-supervisor.ts`, make `userCommand` an `AsyncLocalStorage<boolean>`. Remove `startedRun` and its lines in `agent_start`. Add `leaveCommandInRuns(session)`, called after `installMessageId(session)`. It wraps `agent.prompt` and `agent.continue` once per agent, so that they run with the mark `false`. `createDialogPromise` checks when a tool call is pending and `userCommand.getStore()` is not true (Decision 2).
-- [ ] 7.2 Tests in `reply-owed.test.mts`. Let the command `hold` start or queue a message, and remove the command `begin`.
+- [x] 7.1 (slash command, rule 1) In `session-supervisor.ts`, make `userCommand` an `AsyncLocalStorage<boolean>`. Remove `startedRun` and its lines in `agent_start`. Add `leaveCommandInRuns(session)`, called after `installMessageId(session)`. It wraps `agent.prompt` and `agent.continue` once per agent, so that they run with the mark `false`. `createDialogPromise` checks when a tool call is pending and `userCommand.getStore()` is not true (Decision 2).
+- [x] 7.2 Tests in `reply-owed.test.mts`. Let the command `hold` start or queue a message, and remove the command `begin`.
   - New, under "What needs no answer": "a slash command's own card while a tool of the run it started runs". It fails before 7.1: the command's card never shows.
   - Extended, under "Every kind of card is refused after every kind of typed reply": "in a run that a slash command started". It covers the run, a message queued at the end of the run, and a later run while the command is open. It fails when the wrap of `agent.continue`, or the whole wrap, is removed.
   - New, in the same group: "after a message that a slash command queued into the run". It passes before 7.1 too and guards that direction.

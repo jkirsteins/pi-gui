@@ -80,6 +80,7 @@ async function fixture(t: TestContext, script: Step[] = []) {
     holding: false,
     release: undefined as (() => void) | undefined,
     commandPick: undefined as unknown,
+    moreAtEnd: false,
   };
   let ui!: ExtensionUIContext;
   let context: unknown[] = [];
@@ -149,18 +150,12 @@ async function fixture(t: TestContext, script: Step[] = []) {
         ]),
       );
     pi.registerCommand("hold", {
-      description: "A command that stays open and shows its own card",
-      handler: async () => {
+      description: "A command that may start a run, stays open and shows its own card",
+      handler: async (args) => {
+        if (args) pi.sendUserMessage(args, { deliverAs: "followUp" });
         state.holding = true;
         await new Promise<void>((resolve) => (state.release = resolve));
         state.commandPick = await ui.select("Command card?", ["ok"]);
-      },
-    });
-    pi.registerCommand("begin", {
-      description: "A command that starts a run and waits for it",
-      handler: async () => {
-        pi.sendUserMessage("begin");
-        await new Promise<void>((resolve) => (state.release = resolve));
       },
     });
     pi.on("before_agent_start", async (_event, ctx) => {
@@ -174,6 +169,11 @@ async function fixture(t: TestContext, script: Step[] = []) {
     pi.on("tool_call", async (event, ctx) => {
       if (event.toolName !== "hooked") return undefined;
       return (await ctx.ui.confirm("Hook?", "m")) ? undefined : { block: true, reason: "declined" };
+    });
+    pi.on("agent_end", () => {
+      if (!state.moreAtEnd) return;
+      state.moreAtEnd = false;
+      pi.sendUserMessage("more", { deliverAs: "followUp" });
     });
     pi.on("agent_settled", () => {
       if (!state.cardAtSettle) return;
@@ -399,12 +399,30 @@ await test("Every kind of card is refused after every kind of typed reply", asyn
   await t.test("in a run that a slash command started", async (t) => {
     const h = await fixture(t, [{ text: "" }]);
     await (await h.ask("pick", { cancelled: true, replied: true }, "what about c?")).finished();
-    h.state.steps.push(...everyCard());
+    h.state.steps.push({ text: "" }, ...everyCard(), { text: "" }, ...everyCard());
+    h.state.moreAtEnd = true;
     const before = h.ended();
-    const command = h.send("/begin");
+    const command = h.send("/hold begin");
     await h.until("the run", () => h.ended() > before);
     assertAllRefused(h, 1);
+    await h.run("a later run while the command is still open");
+    assertAllRefused(h, 1);
     h.state.release!();
+    await h.answer(1, { value: "ok" });
+    await command;
+  });
+  await t.test("after a message that a slash command queued into the run", async (t) => {
+    const h = await fixture(t, [call("open_pair"), { text: "" }, ...everyCard()]);
+    const run = h.run("go");
+    await h.card(1);
+    const command = h.send("/hold more");
+    await h.until("the command", () => h.state.holding);
+    await h.answer(1, { value: "x" });
+    await h.answer(0, { value: "Left", replied: true });
+    await run;
+    assertAllRefused(h, 2);
+    h.state.release!();
+    await h.answer(2, { value: "ok" });
     await command;
   });
   await t.test("after the thread is opened again", async (t) => {
@@ -484,6 +502,18 @@ await test("What needs no answer", async (t) => {
     assert.equal(h.state.commandPick, "ok");
     await h.answer(1, { value: "x" });
     await run;
+  });
+  await t.test("a slash command's own card while a tool of the run it started runs", async (t) => {
+    const h = await fixture(t, [call("open_pair")]);
+    const command = h.send("/hold go");
+    await h.card(1);
+    await h.answer(0, { value: "Left", replied: true });
+    h.state.release!();
+    await h.answer(2, { value: "ok" });
+    await command;
+    assert.equal(h.state.commandPick, "ok");
+    await h.answer(1, { value: "x" });
+    await h.until("the run", () => h.ended() > 0);
   });
   await t.test("a card raised while no run is active", async (t) => {
     const h = await fixture(t, [{ text: "" }]);
